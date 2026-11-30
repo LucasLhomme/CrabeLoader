@@ -4,7 +4,7 @@
 -- A character is keyed by sku, and a name lookup exists only because skus are unreadable by hand.
 -- Does not swap the played character -- Game.SetCharacter in src/api/11_avatar.lua does.
 --
--- Authors: @LucasLhomme
+-- Authors: @LucasLhomme, @Weresthebeef
 
 Crabe.VirtualReader = Crabe.VirtualReader or {}
 
@@ -137,6 +137,10 @@ end
 function Crabe.VirtualReader.addCharacter(entry)
     if type(entry) ~= "table" or type(entry.Name) ~= "string" or entry.Name == "" then
         error("Crabe.VirtualReader.addCharacter: expected a table with at least Name (string)", 2)
+    end
+
+    if entry.SkillTree ~= nil then
+        Crabe.SkillTree.setPolicy(entry.Name, entry.SkillTree)
     end
 
     if not (VirtualReaderPC_Data and VirtualReaderPC_Data.AvatarData) then
@@ -272,6 +276,10 @@ function Crabe.VirtualReader.exposeCharacter(entry)
             "character has its own model. Use addCharacter for a borrowed-model identity", 2)
     end
 
+    if entry.SkillTree ~= nil then
+        Crabe.SkillTree.setPolicy(entry.Name, entry.SkillTree)
+    end
+
     if not (VirtualReaderPC_Data and VirtualReaderPC_Data.AvatarData) then
         table.insert(pendingExposes, entry)
         return entry
@@ -303,6 +311,9 @@ function Crabe.VirtualReader.editCharacter(nameOrSkuId, patch)
     local row = Crabe.VirtualReader.findCharacter(nameOrSkuId)
     if not row then
         error("Crabe.VirtualReader.editCharacter: no character found for '" .. tostring(nameOrSkuId) .. "'", 2)
+    end
+    if patch.SkillTree ~= nil then
+        Crabe.SkillTree.setPolicy(row.Name, patch.SkillTree)
     end
     for k, v in pairs(patch) do row[k] = v end
     return row
