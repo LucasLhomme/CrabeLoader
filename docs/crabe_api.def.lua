@@ -862,3 +862,31 @@ function Game.ZoneString(key, zone) end
 --- Changes the active player avatar to the specified SKU ID.
 ---@param skuId number
 function Avatar_ChangeAvatar(skuId) end
+
+---@class CrabeSkillTreePolicy
+---@field enabled boolean
+---@field message? string
+
+--- Registers an availability policy owned by the current mod.
+---@param name string Character catalog Name.
+---@param policy CrabeSkillTreePolicy
+---@return CrabeSkillTreePolicy
+function Crabe.SkillTree.setPolicy(name, policy) end
+
+--- Returns a copy of the effective character policy, or nil.
+---@param name string
+---@return CrabeSkillTreePolicy?
+function Crabe.SkillTree.getPolicy(name) end
+
+--- Subscribes to skillTreeUnavailable; set context.handled to replace the popup.
+---@param handler fun(context: table)
+---@return function handler
+function Crabe.SkillTree.onUnavailable(handler) end
+
+--- Checks availability and responds before the caller opens a native tree.
+---@param screen table
+---@param selectedCharacter? table
+---@param playerId? integer
+---@return boolean blocked
+---@return any popupHandle
+function Crabe.SkillTree.requestUnavailable(screen, selectedCharacter, playerId) end
