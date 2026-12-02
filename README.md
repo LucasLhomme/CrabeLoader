@@ -213,3 +213,11 @@ If you find this project helpful and want to support ongoing Disney Infinity 3.0
 ## License
 
 CrabeLoader is distributed under the terms of the **[GNU General Public License v3.0](LICENSE)**.
+
+Copyright (C) 2026 **Lucas Lhomme ("Crabe")** and CrabeLoader contributors.
+
+Under the additional terms permitted by section 7 of the GPLv3 (see the top of [LICENSE](LICENSE)):
+
+- Any copy, fork or modified version must keep the copyright notice and credit the original author: *"Based on CrabeLoader by Lucas Lhomme (Crabe) - https://github.com/LucasLhomme/CrabeLoader"*.
+- Modified versions must be clearly marked as such and must not be presented as the original work or misrepresent its authorship.
+- The name "CrabeLoader" may not be used to promote modified versions without written permission.
