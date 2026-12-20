@@ -1,0 +1,11 @@
+{
+  "manifestVersion": 1,
+  "id": "local.di2.example",
+  "name": "DI2 UI demo",
+  "version": "0.1.0",
+  "games": [
+    "di2"
+  ],
+  "entry": "main.lua",
+  "enabled": false
+}

@@ -1,0 +1,15 @@
+{
+  "manifestVersion": 1,
+  "id": "local.di2.clu-art",
+  "name": "CLU - DI2 clean artwork",
+  "version": "0.2.1",
+  "games": [
+    "di2"
+  ],
+  "entry": "main.lua",
+  "enabled": true,
+  "dependencies": [
+    "local.di2.clu"
+  ],
+  "allowLooseMaterials": true
+}

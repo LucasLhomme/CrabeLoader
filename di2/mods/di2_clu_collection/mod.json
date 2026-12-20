@@ -1,0 +1,27 @@
+{
+  "manifestVersion": 1,
+  "id": "local.di2.clu-collection",
+  "name": "CLU - DI2 My Collection adapter",
+  "version": "0.1.1",
+  "games": [
+    "di2"
+  ],
+  "entry": "main.lua",
+  "enabled": true,
+  "dependencies": [
+    "local.di2.clu"
+  ],
+  "luaPatches": [
+    {
+      "file": "patches/collection.lua",
+      "matchConstants": [
+        "VirtualReader",
+        "BuildCharacterList",
+        "Player_IsCharacterValid"
+      ],
+      "targets": [
+        "presentation/virtualreader.lua"
+      ]
+    }
+  ]
+}

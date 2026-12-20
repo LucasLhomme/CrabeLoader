@@ -1,0 +1,33 @@
+{
+  "manifestVersion": 1,
+  "id": "local.di2.clu",
+  "name": "CLU - DI2 experimental restoration",
+  "version": "0.1.2",
+  "games": [
+    "di2"
+  ],
+  "entry": "main.lua",
+  "enabled": true,
+  "luaPatches": [
+    {
+      "file": "patches/actor.lua",
+      "matchConstants": [
+        "ActorList",
+        "trn_clu"
+      ],
+      "targets": [
+        "gamedb/core/toybox_actors.lua"
+      ]
+    },
+    {
+      "file": "patches/datamap.lua",
+      "matchConstants": [
+        "DataMap",
+        "trn_clu"
+      ],
+      "targets": [
+        "gamedb/core/toyboxdatamap.lua"
+      ]
+    }
+  ]
+}

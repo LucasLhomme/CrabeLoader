@@ -1,0 +1,1 @@
+Historical local research/installation scripts. These retain original machine paths and workspace assumptions; they are not portable installers and are not invoked by CMake. Use the top-level README for the supported source build.

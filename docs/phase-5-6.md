@@ -1,0 +1,9 @@
+# Phase 5/6: offline VAO foundation
+
+Based on Phase4-F10. Existing native hooks and startup are unchanged. The shared static library is a build target; no game startup calls it yet. Capability flags describe compiled code, not runtime success. VAO native is unavailable for all profiles.
+
+Manifest `vao.json` schema 1: entries array, each with archive, member, file (relative to manifest root), sha256 (lowercase hex). The converter retains stockSha256 for future use; stock archives are not verified yet. Registry validates payloads and caches exact bytes, with 64 MiB per file and 256 MiB per load limits. Higher integer priority wins, ties use lexicographic mod ID. Duplicate keys within the same mod are rejected. Registration is transactional; resolve returns null on miss. Returned pointers remain valid until next successful registration. Register only before publishing to readers; no concurrent writes. No game archive is opened or modified. Payloads remain in their supplied encoding; native decoding stage is unresolved.
+
+Run `python tools/convert_catalyst_vao.py <Catalyst-Changes-Only.zip> <new-fixture-directory>` then `build-phase4/Release/crabe_vao_tests.exe <fixture-directory>`. Fixture contains only the 17 archive members, not the existing loose artwork or a playable mod. Do not install it as a mod yet.
+
+Portable test build requires OpenSSL development headers on non-Windows; Windows uses BCrypt. Native Windows build and in-game tests pending. Next: wire registry to mod catalog, diagnostics, stock archive verification and verified archive-qualified tracing. Existing priority policy is not yet wired to the registry. No native hooks, enumeration, injection or Lua API added. Path checks are intended for ordinary local mod directories, not a sandbox against hostile concurrent filesystem changes.

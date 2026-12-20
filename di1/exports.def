@@ -1,0 +1,3 @@
+EXPORTS
+    InitializeASI=_InitializeASI@0
+    CrabeLoaderBootstrap

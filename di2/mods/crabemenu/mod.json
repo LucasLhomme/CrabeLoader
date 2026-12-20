@@ -1,0 +1,12 @@
+{
+  "manifestVersion": 1,
+  "id": "local.crabemenu.di2",
+  "name": "CrabeMenu (DI2 compatibility preview)",
+  "version": "0.7.0-preview.1",
+  "author": "DI2 compatibility work; original CrabeMenu by Lucas Lhomme",
+  "games": [
+    "di2"
+  ],
+  "enabled": true,
+  "entry": "main.lua"
+}

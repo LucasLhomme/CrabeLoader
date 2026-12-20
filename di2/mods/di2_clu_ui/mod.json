@@ -1,0 +1,23 @@
+{
+  "manifestVersion": 1,
+  "id": "local.di2.clu-ui",
+  "name": "CLU - DI2 skill screenshot repairs",
+  "version": "0.1.1",
+  "games": [
+    "di2"
+  ],
+  "entry": "main.lua",
+  "enabled": true,
+  "luaPatches": [
+    {
+      "file": "patches/progression.lua",
+      "matchConstants": [
+        "IN2_TRN_Clu",
+        "CLU_CHARGE_DISC_UNLOCK"
+      ],
+      "targets": [
+        "gamedb/core/in2_trn_clu.lua"
+      ]
+    }
+  ]
+}

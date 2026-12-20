@@ -1,0 +1,5 @@
+# Phase 8.6B — DNAX experiment
+
+Based on Phase 8.6A. Marker crabe_test_vao86b.txt enables the four prior Lua paths and three observed DNAX paths (Winter Soldier, CLU, Lightning McQueen). Keep all three probe markers and the changes-only Catalyst VAO mod. Jack Sparrow remains observation-only. No new hooks or changes to loose VFS. Native caller RVA 3888CC, args 0,0,127,1; allocation site 1F410/tag 127; observed release caller 380991. Stock hash, capacity and ownership guards remain unchanged. DNAX payloads use the existing extra-byte terminator convention; native parsing and long-lived enlarged allocations require runtime validation.
+
+Expected old/new/capacity: Winter Soldier 17074/34045/34046; CLU 17150/34513/34514; McQueen 17625/26331/26332. Match VAO85 applied equal=1 to release by request and pointer, including successful pool free and zero drops/reuse. Switch characters, leave disposable Toy Box, exit normally. Windows build and runtime unverified; portable profile and registry tests passed, but do not compile the Windows detour.

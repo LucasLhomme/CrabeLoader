@@ -1,0 +1,35 @@
+{
+  "manifestVersion": 1,
+  "id": "local.di2.captain-marvel",
+  "name": "Captain Marvel - DI2 experimental unlock",
+  "version": "0.1.2",
+  "games": [
+    "di2"
+  ],
+  "entry": "main.lua",
+  "enabled": true,
+  "luaPatches": [
+    {
+      "file": "patches/actor.lua",
+      "matchConstants": [
+        "ActorList",
+        "avg_captainmarvel_teamup"
+      ],
+      "targets": [
+        "gamedb/core/avengers_actors.lua",
+        "gamedb/core/guardians_actors.lua"
+      ]
+    },
+    {
+      "file": "patches/datamap.lua",
+      "matchConstants": [
+        "DataMap",
+        "avg_captainmarvel_teamup"
+      ],
+      "targets": [
+        "gamedb/core/avengersdatamap.lua",
+        "gamedb/core/guardiansdatamap.lua"
+      ]
+    }
+  ]
+}

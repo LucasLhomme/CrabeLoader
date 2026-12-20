@@ -1,0 +1,2 @@
+# Phase 8.6C — character Lua
+Based on 8.6B. Marker crabe_test_vao86c.txt enables the previous seven plans plus Winter Soldier Lua/toolset and CLU Lua. Requests 3329, 3330, 3652 in di2-probe(8).log establish caller 341740, args 0,0,0,1, allocation site 1F410 tag 0 and release caller 341784. No new hooks. Captain America and Jack Sparrow remain observation-only. McQueen remains enabled but runtime substitution unverified. Existing stock hash, payload hash, ownership and capacity guards unchanged. Windows build and gameplay pending.

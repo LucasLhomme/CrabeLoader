@@ -1,0 +1,57 @@
+{
+  "id": "di2_clu_audio",
+  "name": "Clu separate audio (experimental)",
+  "version": "0.1.0",
+  "games": [
+    "di2"
+  ],
+  "enabled": false,
+  "entry": "main.lua",
+  "audioAliases": [
+    {
+      "name": "trn_clu.fev",
+      "profile": "trn_sam.fev"
+    },
+    {
+      "name": "trn_cluvoice.fev",
+      "profile": "trs_samflynn.fev"
+    },
+    {
+      "name": "cluvoice.fsb",
+      "profile": "samflynn.fsb"
+    },
+    {
+      "name": "cluvoice_str.fsb",
+      "profile": "samflynn.fsb"
+    },
+    {
+      "name": "cluvoice_tb.fsb",
+      "profile": "samflynn.fsb"
+    },
+    {
+      "name": "cluvoice_ps.fsb",
+      "profile": "samflynn.fsb"
+    },
+    {
+      "name": "trn_clu_se.fsb",
+      "profile": "samflynn.fsb"
+    },
+    {
+      "name": "trn_cluvoice_se.fsb",
+      "profile": "samflynn.fsb"
+    }
+  ],
+  "luaPatches": [
+    {
+      "file": "patches/identity.lua",
+      "matchConstants": [
+        "AV_Clu",
+        "Identification"
+      ],
+      "targets": []
+    }
+  ],
+  "loadAfter": [
+    "catalyst_project_di2"
+  ]
+}
