@@ -13,6 +13,7 @@
 
 #include <windows.h>
 
+#include <atomic>
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
@@ -21,6 +22,7 @@
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -30,6 +32,9 @@ using crabe::infrastructure::CrashReporter;
 using crabe::infrastructure::FilterDecision;
 using crabe::infrastructure::classifyException;
 using crabe::infrastructure::exceptionName;
+using crabe::infrastructure::isAcceptableSymbolDisplacement;
+using crabe::infrastructure::isPrecededByCallInstruction;
+using crabe::infrastructure::kMaxSymbolDisplacement;
 
 namespace fs = std::filesystem;
 
@@ -183,6 +188,114 @@ void testExceptionNames()
             "unknown code name");
 }
 
+void testSymbolDisplacementCap()
+{
+    require(kMaxSymbolDisplacement == 0x10000u, "kMaxSymbolDisplacement is 0x10000");
+    require(isAcceptableSymbolDisplacement(0u), "displacement 0 is accepted");
+    require(isAcceptableSymbolDisplacement(0x42u), "small displacement is accepted");
+    require(isAcceptableSymbolDisplacement(0x10000u), "displacement 0x10000 is accepted");
+    require(!isAcceptableSymbolDisplacement(0x10001u), "displacement 0x10001 is rejected");
+    require(!isAcceptableSymbolDisplacement(0xDD44BBu), "large bogus displacement is rejected");
+}
+
+void testCallSiteDetection()
+{
+    // Near relative call: E8 rel32 (5 bytes).
+    const std::uint8_t nearCall[] = { 0x90, 0x90, 0xE8, 0x11, 0x22, 0x33, 0x44 };
+    require(isPrecededByCallInstruction(nearCall, sizeof(nearCall)), "E8 rel32 detected (7B buffer)");
+    require(isPrecededByCallInstruction(nearCall + 2, 5), "E8 rel32 detected (5B buffer)");
+    require(!isPrecededByCallInstruction(nearCall + 3, 4), "E8 rel32 rejected when truncated");
+
+    // Indirect call register: FF D0 (call eax, 2 bytes).
+    const std::uint8_t callReg[] = { 0xFF, 0xD0 };
+    require(isPrecededByCallInstruction(callReg, sizeof(callReg)), "FF D0 (call eax) detected");
+
+    // Indirect call [reg]: FF 10 (call [eax], 2 bytes).
+    const std::uint8_t callDeref[] = { 0xFF, 0x10 };
+    require(isPrecededByCallInstruction(callDeref, sizeof(callDeref)), "FF 10 (call [eax]) detected");
+
+    // Indirect call [reg+disp8]: FF 55 08 (call [ebp+8], 3 bytes).
+    const std::uint8_t callDisp8[] = { 0xFF, 0x55, 0x08 };
+    require(isPrecededByCallInstruction(callDisp8, sizeof(callDisp8)), "FF 55 08 (call [ebp+8]) detected");
+
+    // Indirect call [SIB]: FF 14 24 (call [esp], 3 bytes).
+    const std::uint8_t callSib[] = { 0xFF, 0x14, 0x24 };
+    require(isPrecededByCallInstruction(callSib, sizeof(callSib)), "FF 14 24 (call [esp]) detected");
+
+    // Indirect call [SIB+disp8]: FF 54 24 04 (call [esp+4], 4 bytes).
+    const std::uint8_t callSibDisp8[] = { 0xFF, 0x54, 0x24, 0x04 };
+    require(isPrecededByCallInstruction(callSibDisp8, sizeof(callSibDisp8)), "FF 54 24 04 detected");
+
+    // Indirect call [disp32]: FF 15 xx xx xx xx (IAT call, 6 bytes).
+    const std::uint8_t callIat[] = { 0xFF, 0x15, 0x10, 0x20, 0x40, 0x00 };
+    require(isPrecededByCallInstruction(callIat, sizeof(callIat)), "FF 15 disp32 (IAT call) detected");
+
+    // Indirect call [reg+disp32]: FF 90 xx xx xx xx (vtable call, 6 bytes).
+    const std::uint8_t callVtable[] = { 0xFF, 0x90, 0x80, 0x00, 0x00, 0x00 };
+    require(isPrecededByCallInstruction(callVtable, sizeof(callVtable)), "FF 90 disp32 (vtable call) detected");
+
+    // Indirect call [SIB+disp32]: FF 94 24 xx xx xx xx (7 bytes).
+    const std::uint8_t callSibDisp32[] = { 0xFF, 0x94, 0x24, 0x00, 0x01, 0x00, 0x00 };
+    require(isPrecededByCallInstruction(callSibDisp32, sizeof(callSibDisp32)), "FF 94 sib disp32 detected");
+
+    // Non-call instructions must be rejected.
+    const std::uint8_t jmpReg[] = { 0xFF, 0xE0 }; // jmp eax (reg == 4)
+    require(!isPrecededByCallInstruction(jmpReg, sizeof(jmpReg)), "FF E0 (jmp eax) rejected");
+    const std::uint8_t pushMem[] = { 0xFF, 0x35, 0x10, 0x20, 0x40, 0x00 }; // push [disp32] (reg == 6)
+    require(!isPrecededByCallInstruction(pushMem, sizeof(pushMem)), "FF 35 (push [disp32]) rejected");
+    const std::uint8_t nops[] = { 0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90 };
+    require(!isPrecededByCallInstruction(nops, sizeof(nops)), "NOP sequence rejected");
+    require(!isPrecededByCallInstruction(nullptr, 5), "null buffer rejected");
+    require(!isPrecededByCallInstruction(callReg, 0), "zero length rejected");
+}
+
+void testThreadSlotCapacity()
+{
+    require(CrashReporter::kMaxThreadSlots == 64, "CrashReporter::kMaxThreadSlots is 64");
+
+    // Keep all 64 threads alive simultaneously so Windows cannot recycle thread IDs.
+    std::atomic<std::size_t> ready{0};
+    std::atomic<std::size_t> claimed{0};
+    std::atomic<bool> release{false};
+    std::vector<std::thread> workers;
+    workers.reserve(CrashReporter::kMaxThreadSlots);
+
+    for (std::size_t i = 0; i < CrashReporter::kMaxThreadSlots; ++i) {
+        workers.emplace_back([&ready, &claimed, &release, i]() {
+            const std::string label = "slot-" + std::to_string(i);
+            CrashReporter::setActiveHook(label);
+            char out[CrashReporter::kLabelCapacity]{};
+            CrashReporter::currentHook(out, sizeof(out));
+            if (label == out)
+                claimed.fetch_add(1, std::memory_order_relaxed);
+            ready.fetch_add(1, std::memory_order_release);
+            while (!release.load(std::memory_order_acquire))
+                Sleep(1);
+        });
+    }
+
+    while (ready.load(std::memory_order_acquire) < CrashReporter::kMaxThreadSlots)
+        Sleep(1);
+
+    // A 65th distinct live thread must fail gracefully without crashing or overwriting slots.
+    bool overflowEmpty = false;
+    std::thread overflowThread([&overflowEmpty]() {
+        CrashReporter::setActiveHook("slot-overflow");
+        char out[CrashReporter::kLabelCapacity]{};
+        CrashReporter::currentHook(out, sizeof(out));
+        overflowEmpty = (out[0] == '\0');
+    });
+    overflowThread.join();
+
+    release.store(true, std::memory_order_release);
+    for (std::thread& worker : workers)
+        worker.join();
+
+    require(claimed.load(std::memory_order_relaxed) == CrashReporter::kMaxThreadSlots,
+            "all 64 distinct thread slots can be claimed and read back");
+    require(overflowEmpty, "thread beyond kMaxThreadSlots degrades gracefully");
+}
+
 void testCaughtExceptionsAndQuota(const fs::path& tempDir)
 {
     const LPTOP_LEVEL_EXCEPTION_FILTER originalFilter =
@@ -328,6 +441,9 @@ int main()
 
     testClassifyException();
     testExceptionNames();
+    testSymbolDisplacementCap();
+    testCallSiteDetection();
+    testThreadSlotCapacity();
     testCaughtExceptionsAndQuota(tempDir);
 
     fs::remove_all(tempDir, ec);

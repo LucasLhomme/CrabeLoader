@@ -41,6 +41,24 @@ namespace crabe::infrastructure {
     // Returns the human-readable name of an exception code, or UNKNOWN.
     [[nodiscard]] const char* exceptionName(std::uint32_t code) noexcept;
 
+    // Maximum plausible symbol displacement accepted from SymFromAddr.
+    inline constexpr std::uint64_t kMaxSymbolDisplacement = 0x10000u;
+
+    // Returns true when a symbol displacement is small enough to trust over module+RVA.
+    [[nodiscard]] constexpr bool isAcceptableSymbolDisplacement(
+        std::uint64_t displacement) noexcept
+    {
+        return displacement <= kMaxSymbolDisplacement;
+    }
+
+    // Maximum bytes inspected before a candidate return address for an x86 call site.
+    inline constexpr std::size_t kMaxCallSiteBytes = 7;
+
+    // Returns true when the bytes immediately preceding a return address encode an x86
+    // near relative call (E8 rel32) or near indirect call (FF /2).
+    [[nodiscard]] bool isPrecededByCallInstruction(const std::uint8_t* bytesBeforeReturn,
+                                                   std::size_t length) noexcept;
+
     class BreadcrumbRing final {
     public:
         static constexpr std::size_t kCapacity = 64;
@@ -83,6 +101,7 @@ namespace crabe::infrastructure {
         static constexpr std::size_t kLabelCapacity = 64;
         static constexpr std::size_t kMaxReports = 3;
         static constexpr std::size_t kMaxRegisteredMods = 64;
+        static constexpr std::size_t kMaxThreadSlots = 64;
 
         CrashReporter() = delete;
 
