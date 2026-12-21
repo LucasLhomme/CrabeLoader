@@ -8,6 +8,8 @@
 ** Authors: @LucasLhomme
 */
 
+#include <cctype>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -23,7 +25,7 @@ namespace crabe::application {
 
 namespace {
 
-    using Rules = std::vector<Loader::ChunkRule>;
+    using Rules = std::vector<ChunkRule>;
 
     // Adds a rule, replacing the source if `key` is already registered.
     void upsert(Rules& rules, std::string key, std::string source, std::string label)
@@ -51,7 +53,11 @@ namespace {
         for (auto& rule : rules) {
             if (rule.key == key) {
                 rule.source += "\n" + source;
-                rule.label += " + " + label;
+                if (!label.empty()) {
+                    if (!rule.label.empty())
+                        rule.label += " + ";
+                    rule.label += label;
+                }
                 return;
             }
         }
@@ -61,7 +67,7 @@ namespace {
     // First rule whose key appears anywhere in the chunk source, or nullptr.
     // Reads the caller's buffer in place -- this runs on every chunk the game
     // compiles, ~1500 per boot.
-    const Loader::ChunkRule* findByContent(const Rules& rules, const char* buff, size_t size)
+    const ChunkRule* findByContent(const Rules& rules, const char* buff, size_t size)
     {
         if (!buff || size == 0 || rules.empty())
             return nullptr;
@@ -114,67 +120,155 @@ const std::string* Loader::findLoadOverride(const char* buff, size_t size) const
     return rule ? &rule->source : nullptr;
 }
 
-void Loader::registerChunkPatch(std::string matchSubstring, std::string patchSource,
-                                std::string label)
+std::string ChunkPatchStore::normalizeChunkName(std::string_view raw)
+{
+    if (!raw.empty() && raw.front() == '@')
+        raw.remove_prefix(1);
+
+    std::string out;
+    out.reserve(raw.size());
+    for (char ch : raw) {
+        if (ch == '\\')
+            out.push_back('/');
+        else
+            out.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(ch))));
+    }
+
+    while (out.size() >= 2 && out[0] == '.' && out[1] == '/')
+        out.erase(0, 2);
+
+    return out;
+}
+
+void ChunkPatchStore::registerChunkPatch(std::string matchSubstring, std::string patchSource,
+                                         std::string label)
 {
     appendPatchRule(_chunkPatches, std::move(matchSubstring), std::move(patchSource), std::move(label));
 }
 
-void Loader::armPatchIfMatched(const char* buff, size_t size, int depth)
+void ChunkPatchStore::registerNamedPatch(std::string exactName, std::string patchSource,
+                                         std::string label)
 {
-    if (const ChunkRule* rule = findByContent(_chunkPatches, buff, size))
-        _armedPatches.push_back(ArmedPatch{ *rule, depth });
+    std::string normalizedKey = normalizeChunkName(exactName);
+    if (normalizedKey.empty())
+        return;
+
+    _namedPatches.push_back(ChunkRule{ std::move(normalizedKey), std::move(patchSource), std::move(label) });
 }
 
-std::optional<Loader::ChunkRule> Loader::takePatchForDepth(int depth)
+void ChunkPatchStore::armPatchIfMatched(const char* buff, size_t size, int depth)
+{
+    if (!buff || size == 0 || _chunkPatches.empty())
+        return;
+
+    std::string_view haystack(buff, size);
+    for (const ChunkRule& rule : _chunkPatches) {
+        if (haystack.find(rule.key) != std::string_view::npos)
+            _armedPatches.push_back(ArmedPatch{ rule, depth });
+    }
+}
+
+void ChunkPatchStore::armPatchIfNameMatched(const char* name, int depth)
+{
+    if (!name || _namedPatches.empty())
+        return;
+
+    const std::string cleanName = normalizeChunkName(name);
+    if (cleanName.empty())
+        return;
+
+    for (const ChunkRule& rule : _namedPatches) {
+        if (rule.key == cleanName) {
+            crabe::shared::Logger::getInstance().debug(
+                "Loader: armed named patch '{}' for '{}' at depth {}.", rule.label, cleanName, depth);
+            _armedPatches.push_back(ArmedPatch{ rule, depth });
+        }
+    }
+}
+
+std::vector<ChunkRule> ChunkPatchStore::takePatchesForDepth(int depth)
 {
     while (!_armedPatches.empty() && _armedPatches.back().depth > depth)
         _armedPatches.pop_back();
 
     if (_armedPatches.empty() || _armedPatches.back().depth != depth)
+        return {};
+
+    size_t first = _armedPatches.size();
+    while (first > 0 && _armedPatches[first - 1].depth == depth)
+        --first;
+
+    std::vector<ChunkRule> matched;
+    matched.reserve(_armedPatches.size() - first);
+    for (size_t i = first; i < _armedPatches.size(); ++i)
+        matched.push_back(std::move(_armedPatches[i].rule));
+
+    _armedPatches.erase(_armedPatches.begin() + static_cast<std::ptrdiff_t>(first),
+                        _armedPatches.end());
+    return matched;
+}
+
+std::optional<ChunkRule> ChunkPatchStore::takePatchForDepth(int depth)
+{
+    std::vector<ChunkRule> rules = takePatchesForDepth(depth);
+    if (rules.empty())
         return std::nullopt;
 
-    ChunkRule rule = std::move(_armedPatches.back().rule);
-    _armedPatches.pop_back();
-    return rule;
+    ChunkRule combined = std::move(rules.front());
+    for (size_t i = 1; i < rules.size(); ++i) {
+        combined.source += "\n";
+        combined.source += rules[i].source;
+        if (!rules[i].label.empty()) {
+            if (!combined.label.empty())
+                combined.label += " + ";
+            combined.label += rules[i].label;
+        }
+    }
+    return combined;
+}
+
+void ChunkPatchStore::clear()
+{
+    _chunkPatches.clear();
+    _namedPatches.clear();
+    _armedPatches.clear();
+}
+
+void Loader::registerChunkPatch(std::string matchSubstring, std::string patchSource,
+                                std::string label)
+{
+    _patchStore.registerChunkPatch(std::move(matchSubstring), std::move(patchSource), std::move(label));
+}
+
+void Loader::armPatchIfMatched(const char* buff, size_t size, int depth)
+{
+    _patchStore.armPatchIfMatched(buff, size, depth);
+}
+
+std::vector<Loader::ChunkRule> Loader::takePatchesForDepth(int depth)
+{
+    return _patchStore.takePatchesForDepth(depth);
+}
+
+std::optional<Loader::ChunkRule> Loader::takePatchForDepth(int depth)
+{
+    return _patchStore.takePatchForDepth(depth);
+}
+
+void Loader::clearChunkPatches()
+{
+    _patchStore.clear();
 }
 
 void Loader::registerNamedPatch(std::string exactName, std::string patchSource,
                                 std::string label)
 {
-    appendPatchRule(_namedPatches, std::move(exactName), std::move(patchSource), std::move(label));
+    _patchStore.registerNamedPatch(std::move(exactName), std::move(patchSource), std::move(label));
 }
 
 void Loader::armPatchIfNameMatched(const char* name, int depth)
 {
-    if (!name || _namedPatches.empty())
-        return;
-
-    std::string cleanName = name;
-    if (!cleanName.empty() && cleanName[0] == '@')
-        cleanName.erase(0, 1);
-    for (char& c : cleanName) {
-        if (c == '\\') c = '/';
-    }
-
-    for (const ChunkRule& rule : _namedPatches) {
-        std::string cleanRuleKey = rule.key;
-        if (!cleanRuleKey.empty() && cleanRuleKey[0] == '@')
-            cleanRuleKey.erase(0, 1);
-        for (char& c : cleanRuleKey) {
-            if (c == '\\') c = '/';
-        }
-
-        if (cleanRuleKey == cleanName) {
-            crabe::shared::Logger::getInstance().debug(
-                "Loader: armed named patch '{}' for '{}' at depth {}.", rule.label, cleanName, depth);
-            if (!_armedPatches.empty() && _armedPatches.back().depth == depth)
-                _armedPatches.back().rule = rule;
-            else
-                _armedPatches.push_back(ArmedPatch{ rule, depth });
-            return;
-        }
-    }
+    _patchStore.armPatchIfNameMatched(name, depth);
 }
 
     // Registers load overrides and chunk patches discovered within a directory.
