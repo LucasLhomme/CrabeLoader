@@ -11,13 +11,17 @@
 #include "infrastructure/vfs_hook.hpp"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cctype>
+#include <cstring>
 #include <filesystem>
 #include <string>
 #include <string_view>
 
+#include "domain/game_profile.hpp"
 #include "infrastructure/crash_handler.hpp"
+#include "infrastructure/memory.hpp"
 #include "infrastructure/vfs_override_manager.hpp"
 #include "shared/logger.hpp"
 
@@ -42,6 +46,43 @@ using FindFirstFileExAFn = HANDLE(WINAPI*)(
 
 using FindFirstFileExWFn = HANDLE(WINAPI*)(
     LPCWSTR, FINDEX_INFO_LEVELS, LPVOID, FINDEX_SEARCH_OPS, LPVOID, DWORD);
+
+using OpenGenieFileFn = void*(__cdecl*)(
+    const char*, std::uint32_t, std::uint32_t, std::uint32_t, std::uint32_t*);
+
+constexpr const char* kOpenGenieFileOwner = "CrabeLoader:OpenGenieFile";
+constexpr const char* kOpenGenieFileSymbol = "OpenGenieFile";
+constexpr std::size_t kMaxSafePathChars = 4096;
+
+// Verified OpenGenieFile (RVA 0x1CB10) prologue with HIGHLOW-relocated SEH handler at [3..6]:
+// [0..2]  push -1; push imm32
+// [7..26] mov eax, fs:[0]; push eax; mov fs:[0], esp; sub esp, 0x310
+constexpr std::array<std::uint8_t, 3> kOpenGenieFileProloguePrefix = {
+    0x6A, 0xFF, 0x68,
+};
+constexpr std::size_t kOpenGenieFilePrologueSuffixOffset = 7;
+constexpr std::array<std::uint8_t, 20> kOpenGenieFilePrologueSuffix = {
+    0x64, 0xA1, 0x00, 0x00, 0x00, 0x00,
+    0x50,
+    0x64, 0x89, 0x25, 0x00, 0x00, 0x00, 0x00,
+    0x81, 0xEC, 0x10, 0x03, 0x00, 0x00,
+};
+constexpr std::size_t kOpenGenieFilePrologueLength =
+    kOpenGenieFilePrologueSuffixOffset + kOpenGenieFilePrologueSuffix.size();
+
+// Checks whether the target address holds the expected position-independent OpenGenieFile prologue.
+bool matchesOpenGenieFilePrologue(std::uintptr_t target) noexcept
+{
+    if (!crabe::memory::isReadable(target, kOpenGenieFilePrologueLength))
+        return false;
+
+    const auto* bytes = reinterpret_cast<const std::uint8_t*>(target);
+    return std::memcmp(bytes, kOpenGenieFileProloguePrefix.data(),
+                       kOpenGenieFileProloguePrefix.size()) == 0
+        && std::memcmp(bytes + kOpenGenieFilePrologueSuffixOffset,
+                       kOpenGenieFilePrologueSuffix.data(),
+                       kOpenGenieFilePrologueSuffix.size()) == 0;
+}
 
 thread_local bool t_reentrancyGuard = false;
 
@@ -153,12 +194,15 @@ VfsHook& VfsHook::get() noexcept
     return instance;
 }
 
-// Installs the Win32 filesystem API hooks.
-bool VfsHook::initialize()
+// Installs the Win32 filesystem API hooks and optionally the engine OpenGenieFile hook.
+bool VfsHook::initialize(bool looseOverPacked)
 {
     std::lock_guard<std::mutex> lock(_initMutex);
-    if (_initialized.load(std::memory_order_relaxed))
+    if (_initialized.load(std::memory_order_relaxed)) {
+        if (looseOverPacked && !_hookOpenGenieFile.isInstalled())
+            installOpenGenieFileHook(true);
         return true;
+    }
 
     crabe::shared::Logger& logger = crabe::shared::Logger::getInstance();
     HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
@@ -201,6 +245,53 @@ bool VfsHook::initialize()
 
     _initialized.store(true, std::memory_order_release);
     logger.info("VfsHook: CreateFile, GetFileAttributes and FindFirstFile detours successfully installed.");
+    installOpenGenieFileHook(looseOverPacked);
+    return true;
+}
+
+// Installs the OpenGenieFile detour after validating the active profile and prologue bytes.
+bool VfsHook::installOpenGenieFileHook(bool looseOverPacked)
+{
+    if (_hookOpenGenieFile.isInstalled())
+        return true;
+
+    crabe::shared::Logger& logger = crabe::shared::Logger::getInstance();
+    if (!looseOverPacked) {
+        logger.info("VfsHook: OpenGenieFile hook disabled by crabe.toml ([vfs].loose_over_packed = false).");
+        return false;
+    }
+
+    const crabe::domain::GameProfile* profile = crabe::domain::activeProfile();
+    const std::uint32_t rva = profile ? profile->openGenieFileRva() : crabe::domain::kUnmeasured;
+    if (rva == crabe::domain::kUnmeasured) {
+        logger.info("VfsHook: no OpenGenieFile RVA for active profile; loose-over-packed hook skipped.");
+        return false;
+    }
+
+    const HMODULE mainModule = GetModuleHandleW(nullptr);
+    if (!mainModule) {
+        logger.warning("VfsHook: failed to resolve main module handle for OpenGenieFile.");
+        return false;
+    }
+
+    const std::uintptr_t target = reinterpret_cast<std::uintptr_t>(mainModule) + rva;
+    if (!matchesOpenGenieFilePrologue(target)) {
+        logger.warning("VfsHook: OpenGenieFile at rva 0x{:X} does not match the expected prologue; refusing.", rva);
+        return false;
+    }
+
+    const auto installed = _hookOpenGenieFile.installChecked(
+        kOpenGenieFileOwner,
+        reinterpret_cast<void*>(target),
+        reinterpret_cast<void*>(&VfsHook::hkOpenGenieFile),
+        kOpenGenieFileSymbol);
+    if (!installed) {
+        logger.warning("VfsHook: could not hook {} at rva 0x{:X}: {}.",
+                       kOpenGenieFileSymbol, rva, describe(installed.error()));
+        return false;
+    }
+
+    logger.info("VfsHook: OpenGenieFile priority-0 loose override hook installed (rva 0x{:X}).", rva);
     return true;
 }
 
@@ -211,6 +302,7 @@ void VfsHook::uninitialize()
     if (!_initialized.load(std::memory_order_relaxed))
         return;
 
+    _hookOpenGenieFile.remove();
     _hookCreateFileA.remove();
     _hookCreateFileW.remove();
     _hookGetFileAttributesA.remove();
@@ -219,13 +311,19 @@ void VfsHook::uninitialize()
     _hookFindFirstFileExA.remove();
     _hookFindFirstFileExW.remove();
     _initialized.store(false, std::memory_order_release);
-    crabe::shared::Logger::getInstance().info("VfsHook: Win32 file detours uninstalled.");
+    crabe::shared::Logger::getInstance().info("VfsHook: Win32 file and OpenGenieFile detours uninstalled.");
 }
 
 // Checks whether the filesystem hooks are currently installed.
 bool VfsHook::isHooked() const noexcept
 {
     return _initialized.load(std::memory_order_acquire);
+}
+
+// Checks whether the OpenGenieFile hook is currently installed.
+bool VfsHook::isOpenGenieFileHooked() const noexcept
+{
+    return _hookOpenGenieFile.isInstalled();
 }
 
 // Enables or disables diagnostic texture file tracing.
@@ -347,6 +445,64 @@ HANDLE WINAPI VfsHook::hkFindFirstFileExW(
     return redirectWide(lpFileName, INVALID_HANDLE_VALUE, [&](LPCWSTR path) {
         return orig(path, fInfoLevelId, lpFindFileData, fSearchOp, lpSearchFilter, dwAdditionalFlags);
     }, "VfsHook::hkFindFirstFileExW");
+}
+
+// Intercepts engine OpenGenieFile to serve readable loose mod overrides ahead of packed archives.
+void* __cdecl VfsHook::hkOpenGenieFile(
+    const char* path,
+    std::uint32_t openFlags,
+    std::uint32_t arg2,
+    std::uint32_t arg3,
+    std::uint32_t* outArg4)
+{
+    auto orig = reinterpret_cast<OpenGenieFileFn>(get()._hookOpenGenieFile.getOriginal());
+    if (!orig)
+        return nullptr;
+
+    if (t_reentrancyGuard || !path || (openFlags & VfsOverrideManager::kOpenFlagWrite) != 0u)
+        return orig(path, openFlags, arg2, arg3, outArg4);
+
+    std::string overridePath;
+    std::uint32_t redirectedFlags = openFlags;
+    bool redirected = false;
+    void* redirectedResult = nullptr;
+
+    {
+        ReentrancyScope guard;
+        const bool executed = CrashHandler::runGuarded([&]() {
+            try {
+                std::string requestedPath;
+                requestedPath.reserve(260);
+                std::size_t len = 0;
+                while (len < kMaxSafePathChars && path[len] != '\0') {
+                    requestedPath.push_back(path[len]);
+                    ++len;
+                }
+                if (len == 0 || len == kMaxSafePathChars)
+                    return;
+
+                const auto decision = VfsOverrideManager::get().decideLooseOpen(
+                    requestedPath, openFlags, true);
+                traceTexture("VfsHook::hkOpenGenieFile", requestedPath, decision.redirect);
+                if (!decision.redirect)
+                    return;
+
+                overridePath = decision.resolvedPath.string();
+                redirectedFlags = decision.openFlags;
+                redirected = !overridePath.empty();
+            } catch (...) {
+                redirected = false;
+            }
+        }, "VfsHook::hkOpenGenieFile");
+
+        if (executed && redirected)
+            redirectedResult = orig(overridePath.c_str(), redirectedFlags, arg2, arg3, outArg4);
+    }
+
+    if (redirectedResult != nullptr)
+        return redirectedResult;
+
+    return orig(path, openFlags, arg2, arg3, outArg4);
 }
 
 } // namespace crabe::infrastructure

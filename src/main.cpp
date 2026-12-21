@@ -21,6 +21,7 @@
 #include "shared/version.hpp"
 #include "application/loader.hpp"
 #include "application/plugin_api.hpp"
+#include "domain/config.hpp"
 #include "domain/game_profile.hpp"
 #include "infrastructure/asi_loader.hpp"
 #include "infrastructure/crash_reporter.hpp"
@@ -141,8 +142,9 @@ void initEarlyVfs() {
         crabe::infrastructure::CrashReporter::pushBreadcrumb("main: early VFS init");
         const std::filesystem::path root =
             g_gameRoot.empty() ? executableDirectory() : g_gameRoot;
+        const crabe::domain::Config earlyConfig = crabe::domain::Config::peek(root);
         crabe::infrastructure::VfsOverrideManager::get().initialize(root);
-        if (!crabe::infrastructure::VfsHook::get().initialize()) {
+        if (!crabe::infrastructure::VfsHook::get().initialize(earlyConfig.looseOverPacked())) {
             crabe::shared::Logger::getInstance().warning(
                 "main: early VFS hook installation failed; Loader::initialize() will retry.");
         }

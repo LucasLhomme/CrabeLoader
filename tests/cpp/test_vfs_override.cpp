@@ -18,6 +18,8 @@
 #include <string>
 #include <vector>
 
+#include "domain/config.hpp"
+#include "domain/game_profile.hpp"
 #include "infrastructure/vfs_override_manager.hpp"
 
 namespace {
@@ -317,6 +319,74 @@ int main()
         require(!vfs.resolve((zipMod / "_root_.zip").string()).has_value(),
                 "Mod-owned file under gameRoot/mods/ must never redirect");
         std::cout << "[Test] _root_.zip isolation and sound aliases passed.\n";
+
+        std::cout << "[Test] 8. OpenGenieFile loose-open decision and config/profile gates...\n";
+        std::filesystem::path looseModFile = zipMod / "characters" / "hero.oct";
+        createDummyFile(looseModFile, "HERO_OCT");
+        vfs.scanModsDirectory(zipTestRoot / "mods");
+
+        const auto readDecision = vfs.decideLooseOpen("ASSETS\\CHARACTERS\\HERO.OCT", 0x00u, true);
+        require(readDecision.redirect, "Read open must redirect to readable loose override");
+        require(readDecision.resolvedPath == looseModFile,
+                "Read open must resolve normalized path to the loose override file");
+        require(readDecision.openFlags == VfsOverrideManager::kOpenFlagLoose,
+                "Read open with flags 0x00 must force loose flag 0x08");
+
+        const auto readExtraFlags = vfs.decideLooseOpen("characters/hero.oct", 0x04u, true);
+        require(readExtraFlags.redirect && readExtraFlags.openFlags == (0x04u | 0x08u),
+                "Read open must preserve non-write flags while setting 0x08");
+
+        for (const std::uint32_t writeFlag : {0x01u, 0x03u, 0x09u}) {
+            const auto writeDecision = vfs.decideLooseOpen("characters/hero.oct", writeFlag, true);
+            require(!writeDecision.redirect, "Write open (openFlags & 0x01) must never redirect");
+            require(writeDecision.resolvedPath.empty(), "Skipped write open must leave path empty");
+            require(writeDecision.openFlags == writeFlag, "Skipped write open must preserve flags");
+        }
+
+        const auto disabledDecision = vfs.decideLooseOpen("characters/hero.oct", 0x00u, false);
+        require(!disabledDecision.redirect && disabledDecision.openFlags == 0x00u,
+                "Disabled loose_over_packed gate must skip redirection");
+
+        const auto missingDecision = vfs.decideLooseOpen("characters/missing.oct", 0x00u, true);
+        require(!missingDecision.redirect && missingDecision.openFlags == 0x00u,
+                "Non-overridden path must fall through with original flags");
+
+        const auto emptyDecision = vfs.decideLooseOpen("", 0x00u, true);
+        require(!emptyDecision.redirect && emptyDecision.openFlags == 0x00u,
+                "Empty path must fall through with original flags");
+
+        std::filesystem::remove(looseModFile, ec);
+        const auto deletedDecision = vfs.decideLooseOpen("characters/hero.oct", 0x00u, true);
+        require(!deletedDecision.redirect && deletedDecision.openFlags == 0x00u,
+                "Deleted loose override must not force flag 0x08");
+
+        const auto profiles = crabe::domain::knownProfiles();
+        require(!profiles.empty() && profiles[0].openGenieFileRva() == 0x0001CB10u,
+                "di3-gold profile must expose OpenGenieFile RVA 0x0001CB10");
+
+        const auto defaultCfg = crabe::domain::Config::parse("", "crabe.toml");
+        require(defaultCfg.has_value() && defaultCfg->looseOverPacked(),
+                "[vfs].loose_over_packed must default to true");
+
+        const auto disabledCfg = crabe::domain::Config::parse("[vfs]\nloose_over_packed = false\n", "crabe.toml");
+        require(disabledCfg.has_value() && !disabledCfg->looseOverPacked(),
+                "[vfs].loose_over_packed must parse false");
+        require(disabledCfg->getIgnoredKeys().empty(),
+                "[vfs].loose_over_packed must be a known key");
+
+        const auto typoCfg = crabe::domain::Config::parse("[vfs]\nloose_over_pack = false\n", "crabe.toml");
+        require(typoCfg.has_value() && typoCfg->looseOverPacked(),
+                "typo in [vfs] must leave loose_over_packed at default true");
+        require(typoCfg->getIgnoredKeys().size() == 1,
+                "typo in [vfs] must be reported as an ignored key");
+
+        const auto generatedCfg = crabe::domain::Config::parse(
+            crabe::domain::buildDefaultConfigText(), "crabe.toml");
+        require(generatedCfg.has_value() && generatedCfg->looseOverPacked(),
+                "generated default crabe.toml must enable loose_over_packed");
+        require(generatedCfg->getIgnoredKeys().empty(),
+                "generated default crabe.toml must contain no unknown keys");
+        std::cout << "[Test] OpenGenieFile loose-open decisions and config/profile gates passed.\n";
 
     } catch (...) {
         std::filesystem::remove_all(tempDir, ec);

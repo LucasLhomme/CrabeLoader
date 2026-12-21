@@ -391,6 +391,38 @@ std::optional<std::filesystem::path> VfsOverrideManager::resolve(
     return std::nullopt;
 }
 
+// Evaluates whether an engine file open should redirect to a readable loose override file.
+VfsOverrideManager::LooseOpenDecision VfsOverrideManager::decideLooseOpen(
+    std::string_view requestedPath,
+    std::uint32_t openFlags,
+    bool looseOverPacked) const noexcept
+{
+    LooseOpenDecision decision{.redirect = false, .resolvedPath = {}, .openFlags = openFlags};
+    if (!looseOverPacked || requestedPath.empty() || (openFlags & kOpenFlagWrite) != 0u)
+        return decision;
+
+    try {
+        std::filesystem::path overridePath;
+        if (!resolve(requestedPath, overridePath))
+            return decision;
+
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(overridePath, ec) || ec)
+            return decision;
+
+        std::ifstream probe(overridePath, std::ios::binary);
+        if (!probe.is_open())
+            return decision;
+
+        decision.redirect = true;
+        decision.resolvedPath = std::move(overridePath);
+        decision.openFlags = openFlags | kOpenFlagLoose;
+        return decision;
+    } catch (...) {
+        return LooseOpenDecision{.redirect = false, .resolvedPath = {}, .openFlags = openFlags};
+    }
+}
+
 // Reads the full binary content of an overridden asset file into memory.
 std::optional<std::vector<std::uint8_t>> VfsOverrideManager::readOverrideBytes(
     std::string_view requestedPath, bool materialRequest) const noexcept

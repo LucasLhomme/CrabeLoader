@@ -61,6 +61,9 @@ namespace crabe::domain {
 
         // Returns the RVA for GetIGPType, or kUnmeasured if absent.
         [[nodiscard]] std::uint32_t getIgpTypeRva() const noexcept;
+
+        // Returns the RVA for OpenGenieFile, or kUnmeasured if absent.
+        [[nodiscard]] std::uint32_t openGenieFileRva() const noexcept;
     };
 
     enum class LoadDecision : std::uint8_t {
