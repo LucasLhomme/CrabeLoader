@@ -1,0 +1,54 @@
+# CrabeLoader clang-tidy profile. Run it with: python scripts/lint.py
+#
+# The enabled groups map to AGENTS.md section 3 (RAII, override/final, explicit,
+# constexpr over #define) plus bugs, performance and per-function complexity.
+# Each disabled check below is one this codebase cannot follow on purpose: hooking
+# a 32-bit game means raw addresses, reinterpret_cast and C-style ABI arrays.
+Checks: >
+  -*,
+  bugprone-*,
+  -bugprone-easily-swappable-parameters,
+  cert-err33-c,
+  cert-err58-cpp,
+  clang-analyzer-*,
+  cppcoreguidelines-macro-usage,
+  cppcoreguidelines-no-malloc,
+  cppcoreguidelines-owning-memory,
+  cppcoreguidelines-prefer-member-initializer,
+  cppcoreguidelines-special-member-functions,
+  cppcoreguidelines-virtual-class-destructor,
+  google-explicit-constructor,
+  misc-*,
+  -misc-const-correctness,
+  -misc-include-cleaner,
+  -misc-no-recursion,
+  -misc-non-private-member-variables-in-classes,
+  -misc-use-anonymous-namespace,
+  modernize-*,
+  -modernize-use-trailing-return-type,
+  -modernize-avoid-c-arrays,
+  -modernize-use-designated-initializers,
+  -modernize-return-braced-init-list,
+  performance-*,
+  -performance-no-int-to-ptr,
+  readability-*,
+  -readability-magic-numbers,
+  -readability-identifier-length,
+  -readability-uppercase-literal-suffix,
+  -readability-braces-around-statements,
+  -readability-implicit-bool-conversion
+
+WarningsAsErrors: ''
+
+# Only this project's headers; vendored and fetched code stays out.
+HeaderFilterRegex: '.*[/\\](include|src|tests)[/\\].*'
+ExcludeHeaderFilterRegex: '.*[/\\](third_party|_deps|include_shims)[/\\].*'
+
+CheckOptions:
+  readability-function-cognitive-complexity.Threshold: 25
+  readability-function-cognitive-complexity.IgnoreMacros: true
+  readability-function-size.LineThreshold: 120
+  readability-function-size.ParameterThreshold: 6
+  readability-function-size.NestingThreshold: 5
+  cppcoreguidelines-macro-usage.AllowedRegexp: '^(CRABE|CRABELOADER|WIN32|NOMINMAX|_)[A-Z0-9_]*$'
+  cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor: true
