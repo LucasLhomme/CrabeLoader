@@ -10,11 +10,14 @@
 
 #include <cstdint>
 #include <cstdlib>
+#include <cstring>
 #include <iostream>
 #include <string>
+#include <vector>
 
 #include "infrastructure/fake_hook_backend.hpp"
 #include "infrastructure/hook_registry.hpp"
+#include "shared/logger.hpp"
 
 namespace {
 
@@ -134,12 +137,170 @@ void testReservationWithExistingExternalHook()
             "findCovering reports the blocking owner");
 }
 
+std::size_t countFullTableWarnings()
+{
+    std::size_t count = 0;
+    const auto history = crabe::shared::Logger::getInstance().getHistory();
+    for (const auto& entry : history) {
+        if (entry.level == crabe::shared::LogLevel::WARNING &&
+            entry.text.find("crash-attribution table is full") != std::string::npos) {
+            ++count;
+        }
+    }
+    return count;
+}
+
+void testCrashAttributionCapacityAndOverflow()
+{
+    using namespace crabe::infrastructure;
+
+    static_assert(kMaxAttributedHooks == 256,
+                  "kMaxAttributedHooks must be 256");
+    static_assert(HookAttribution::kTextCapacity == 128,
+                  "HookAttribution::kTextCapacity must be 128");
+
+    clearCrashAttribution();
+
+    FakeHookBackend backend;
+    backend.setDefaultStolenBytes(6);
+    HookRegistry registry(backend, Attribution::PublishToCrashHandler);
+
+    constexpr std::uintptr_t kBase = 0x03000000;
+    constexpr std::uintptr_t kStride = 0x10;
+    void* orig = nullptr;
+
+    for (std::size_t i = 0; i < kMaxAttributedHooks; ++i) {
+        const std::string owner = "plugin:mod_" + std::to_string(i);
+        const std::string name = "hook_" + std::to_string(i);
+        auto handle = registry.install(owner, name, kBase + i * kStride,
+                                       reinterpret_cast<void*>(&dummyDetourA), &orig);
+        require(handle.has_value(), "installing hook within attribution capacity succeeds");
+    }
+
+    // All 256 entries (> 64) must be mirrored without saturating at 64.
+    std::vector<HookAttribution> table(kMaxAttributedHooks + 8);
+    const std::size_t mirrored = crashAttributionTable(table.data(), table.size());
+    require(mirrored == kMaxAttributedHooks,
+            "crash attribution table holds all 256 hooks without saturating at 64");
+
+    for (std::size_t i = 0; i < kMaxAttributedHooks; ++i) {
+        HookAttribution found{};
+        const std::uintptr_t addr = kBase + i * kStride + 2;
+        require(crashAttribution(addr, found),
+                "crashAttribution resolves hook inside full 256-entry mirror");
+        require(found.target == kBase + i * kStride,
+                "crashAttribution target matches installed hook");
+        require(std::string(found.owner) == "plugin:mod_" + std::to_string(i),
+                "crashAttribution owner matches installed hook");
+        require(std::string(found.name) == "hook_" + std::to_string(i),
+                "crashAttribution name matches installed hook");
+    }
+
+    const std::size_t warningsBefore = countFullTableWarnings();
+
+    // Overflowing past 256 must degrade cleanly: installs still succeed, mirror stays intact,
+    // overflow entries are not attributed, and the warning is logged only once.
+    constexpr std::size_t kOverflowCount = 4;
+    for (std::size_t j = 0; j < kOverflowCount; ++j) {
+        const std::size_t i = kMaxAttributedHooks + j;
+        auto handle = registry.install("plugin:overflow_" + std::to_string(j),
+                                       "overflow_hook_" + std::to_string(j),
+                                       kBase + i * kStride,
+                                       reinterpret_cast<void*>(&dummyDetourB), &orig);
+        require(handle.has_value(), "installing hook past attribution capacity still succeeds");
+    }
+
+    require(registry.size() == kMaxAttributedHooks + kOverflowCount,
+            "registry tracks hooks installed past attribution capacity");
+
+    const std::size_t mirroredAfter = crashAttributionTable(table.data(), table.size());
+    require(mirroredAfter == kMaxAttributedHooks,
+            "crash attribution table count stays capped at 256 after overflow");
+
+    for (std::size_t j = 0; j < kOverflowCount; ++j) {
+        HookAttribution overflowOut{};
+        const std::uintptr_t overflowAddr = kBase + (kMaxAttributedHooks + j) * kStride;
+        require(!crashAttribution(overflowAddr, overflowOut),
+                "overflow hook is not attributed in full mirror");
+    }
+
+    for (std::size_t i = 0; i < kMaxAttributedHooks; ++i) {
+        HookAttribution found{};
+        require(crashAttribution(kBase + i * kStride, found),
+                "existing mirrored entry remains intact after overflow");
+        require(std::string(found.owner) == "plugin:mod_" + std::to_string(i),
+                "existing mirrored owner remains uncorrupted after overflow");
+        require(std::string(found.name) == "hook_" + std::to_string(i),
+                "existing mirrored name remains uncorrupted after overflow");
+    }
+
+    const std::size_t warningsAfter = countFullTableWarnings();
+    require(warningsAfter - warningsBefore == 1,
+            "overflowing past 256 logs the full-table warning exactly once");
+
+    clearCrashAttribution();
+}
+
+void testCrashAttributionLongStrings()
+{
+    using namespace crabe::infrastructure;
+
+    clearCrashAttribution();
+
+    FakeHookBackend backend;
+    backend.setDefaultStolenBytes(6);
+    HookRegistry registry(backend, Attribution::PublishToCrashHandler);
+
+    constexpr std::uintptr_t kTargetExact = 0x04000000;
+    constexpr std::uintptr_t kTargetLong = 0x04000020;
+    constexpr std::size_t kMaxChars = HookAttribution::kTextCapacity - 1;
+    static_assert(kMaxChars == 127, "max null-terminated attribution text length must be 127");
+
+    const std::string exactOwner(kMaxChars, 'O');
+    const std::string exactName(kMaxChars, 'N');
+    void* orig = nullptr;
+
+    auto exactHandle = registry.install(exactOwner, exactName, kTargetExact,
+                                        reinterpret_cast<void*>(&dummyDetourA), &orig);
+    require(exactHandle.has_value(), "installing hook with 127-char owner and name succeeds");
+
+    HookAttribution exactOut{};
+    require(crashAttribution(kTargetExact, exactOut),
+            "crashAttribution resolves hook with 127-char strings");
+    require(std::strlen(exactOut.owner) == kMaxChars && exactOwner == exactOut.owner,
+            "127-char owner is preserved without truncation at 63 chars");
+    require(std::strlen(exactOut.name) == kMaxChars && exactName == exactOut.name,
+            "127-char name is preserved without truncation at 63 chars");
+
+    const std::string overOwner = std::string(kMaxChars, 'A') + "TRAILING_OWNER_CHARS";
+    const std::string overName = std::string(kMaxChars, 'B') + "TRAILING_NAME_CHARS";
+    auto overHandle = registry.install(overOwner, overName, kTargetLong,
+                                       reinterpret_cast<void*>(&dummyDetourB), &orig);
+    require(overHandle.has_value(), "installing hook with >127-char strings succeeds");
+
+    HookAttribution overOut{};
+    require(crashAttribution(kTargetLong, overOut),
+            "crashAttribution resolves hook with >127-char strings");
+    require(std::strlen(overOut.owner) == kMaxChars &&
+                overOut.owner[kMaxChars] == '\0' &&
+                overOwner.compare(0, kMaxChars, overOut.owner) == 0,
+            ">127-char owner truncates cleanly at 127 chars with NUL terminator");
+    require(std::strlen(overOut.name) == kMaxChars &&
+                overOut.name[kMaxChars] == '\0' &&
+                overName.compare(0, kMaxChars, overOut.name) == 0,
+            ">127-char name truncates cleanly at 127 chars with NUL terminator");
+
+    clearCrashAttribution();
+}
+
 } // namespace
 
 int main()
 {
     testCoreLuaReservations();
     testReservationWithExistingExternalHook();
+    testCrashAttributionCapacityAndOverflow();
+    testCrashAttributionLongStrings();
     std::cout << "[PASS] test_hook_registry" << std::endl;
     return 0;
 }

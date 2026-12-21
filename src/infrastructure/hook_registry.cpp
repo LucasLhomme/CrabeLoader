@@ -31,6 +31,7 @@ namespace crabe::infrastructure {
         };
 
         MirrorSlot g_mirror[kMaxAttributedHooks];
+        std::atomic<bool> g_mirrorOverflowWarned{false};
 
         // Performs a truncating null-terminated string copy into the destination buffer.
         void copyFixed(char* destination, std::size_t capacity, std::string_view text) noexcept
@@ -411,10 +412,12 @@ namespace crabe::infrastructure {
             return;
         }
 
-        crabe::shared::Logger::getInstance().warning(
-            "HookRegistry: the crash-attribution table is full at {} entries; '{}' will not be "
-            "named in a crash report.",
-            kMaxAttributedHooks, entry.name);
+        if (!g_mirrorOverflowWarned.exchange(true, std::memory_order_relaxed)) {
+            crabe::shared::Logger::getInstance().warning(
+                "HookRegistry: the crash-attribution table is full at {} entries; '{}' and "
+                "further hooks will not be named in a crash report.",
+                kMaxAttributedHooks, entry.name);
+        }
     }
 
     // Retires a hook entry from the crash attribution mirror.
@@ -484,6 +487,7 @@ namespace crabe::infrastructure {
             slot.owner[0] = '\0';
             slot.name[0] = '\0';
         }
+        g_mirrorOverflowWarned.store(false, std::memory_order_relaxed);
     }
 
 } // namespace crabe::infrastructure
