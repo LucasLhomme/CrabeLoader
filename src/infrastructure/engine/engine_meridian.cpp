@@ -13,6 +13,7 @@
 #include <windows.h>
 
 #include "domain/game_profile.hpp"
+#include "infrastructure/engine/engine_profile_check.hpp"
 #include "infrastructure/hooking/memory.hpp"
 #include "shared/logger.hpp"
 
@@ -22,17 +23,6 @@ namespace {
 
     constexpr const char* kAppendSymbol = "Meridian_DynArrayAppend";
     constexpr const char* kAppendPattern = "56 8B F1 8B 06 85 C0 74 06 0F B7 48 02";
-
-    bool matchesProfile(const crabe::domain::GameProfile* profile,
-                        std::uintptr_t base,
-                        const char* symbol,
-                        std::uintptr_t address) noexcept
-    {
-        if (profile == nullptr) return true;
-        const std::uint32_t expectedRva = profile->engineSymbolRva(symbol);
-        if (expectedRva == crabe::domain::kUnmeasured) return true;
-        return address == (base + expectedRva);
-    }
 
     // Validates whether the buffer pointer and header represent readable and writable memory.
     bool isSafeBuffer(void* buf) noexcept
@@ -90,7 +80,7 @@ bool EngineMeridian::resolve()
 
     if (_appendTarget == 0) {
         const std::uintptr_t match = crabe::memory::patternScan(kAppendPattern, hGame);
-        if (match != 0 && matchesProfile(profile, base, kAppendSymbol, match)) {
+        if (match != 0 && engine::symbolMatchesProfile(profile, base, kAppendSymbol, match, true)) {
             _appendTarget = match;
         }
     }

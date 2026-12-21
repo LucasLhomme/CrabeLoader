@@ -15,6 +15,7 @@
 #include "presentation/input/input_remap.hpp"
 #include "presentation/input/wheel_counter.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
 using crabe::presentation::InputRemap;
@@ -32,16 +33,7 @@ constexpr uint16_t kPadA = 0x1000;
 constexpr uint16_t kPadB = 0x2000;
 constexpr uint16_t kPadX = 0x4000;
 
-int g_checks = 0;
-
-void require(bool condition, const std::string& message)
-{
-    ++g_checks;
-    if (!condition) {
-        std::cerr << "[FAILED] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 bool isDown(const uint8_t* state, uint32_t key)
 {
@@ -309,6 +301,6 @@ int main()
     testWheelKeepsFractions();
     testWheelReadings();
 
-    std::cout << "[OK] test_input_remap: " << g_checks << " checks passed." << std::endl;
+    std::cout << "[OK] test_input_remap: " << crabe::testing::defaultContext().checkCount() << " checks passed." << std::endl;
     return 0;
 }

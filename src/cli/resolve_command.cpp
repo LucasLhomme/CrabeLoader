@@ -10,6 +10,7 @@
 
 #include "cli/resolve_command.hpp"
 
+#include "domain/mods/mod_discovery.hpp"
 #include "domain/mods/mod_id.hpp"
 #include "domain/mods/mod_manifest.hpp"
 #include "shared/version.hpp"
@@ -22,12 +23,6 @@
 namespace crabe::cli {
 
     namespace {
-
-        struct Candidate {
-            std::string name;
-            std::filesystem::path path;
-            crabe::domain::ModManifest manifest;
-        };
 
         // Returns the string identifier for a rejection reason.
         [[nodiscard]] std::string_view reasonName(crabe::domain::Rejection reason)
@@ -98,28 +93,11 @@ namespace crabe::cli {
         if (!std::filesystem::is_directory(modsDir, ec))
             return std::unexpected(std::format("'{}' is not a directory", modsDir.string()));
 
-        std::vector<Candidate> candidates;
+        std::vector<crabe::domain::DiscoveredMod> candidates =
+            crabe::domain::scanModsDirectory(modsDir);
         std::vector<std::string> notes;
 
-        for (const auto& entry : std::filesystem::directory_iterator(modsDir, ec)) {
-            if (entry.is_directory()) {
-                std::string folderName = entry.path().filename().string();
-                if (folderName.empty() || folderName[0] == '.' || folderName[0] == '_')
-                    continue;
-                Candidate candidate;
-                candidate.name = std::move(folderName);
-                candidate.path = entry.path();
-                candidate.manifest = crabe::domain::ModManifest(entry.path() / "mod.json");
-                candidates.push_back(std::move(candidate));
-            } else if (entry.is_regular_file() && entry.path().extension() == ".lua") {
-                Candidate candidate;
-                candidate.name = entry.path().stem().string();
-                candidate.path = entry.path();
-                candidates.push_back(std::move(candidate));
-            }
-        }
-
-        for (Candidate& candidate : candidates) {
+        for (crabe::domain::DiscoveredMod& candidate : candidates) {
             if (candidate.manifest.isMalformed() && candidate.manifest.diagnostic().has_value()) {
                 notes.push_back(std::format("'{}' has an unusable mod.json, treated as if it had "
                                             "none: {}",
@@ -128,34 +106,18 @@ namespace crabe::cli {
             }
         }
 
-        std::vector<crabe::domain::ModIdCandidate> idCandidates;
-        idCandidates.reserve(candidates.size());
-        for (const Candidate& candidate : candidates) {
-            idCandidates.push_back(crabe::domain::ModIdCandidate{
-                .declaredId = (candidate.manifest.isValid() && !candidate.manifest.getId().empty())
-                                  ? candidate.manifest.getId()
-                                  : std::string{},
-                .folderName = candidate.name,
-                .sortKey = candidate.path.generic_string(),
-            });
-        }
         std::vector<crabe::domain::ModIdRenumbering> renumbered;
-        const std::vector<std::string> ids = crabe::domain::assignModIds(idCandidates, &renumbered);
+        crabe::domain::assignDiscoveredModIds(candidates, &renumbered);
         for (const crabe::domain::ModIdRenumbering& collision : renumbered) {
             notes.push_back(std::format(
                 "'{}' would be called '{}', which is already taken; calling it '{}' instead",
                 candidates[collision.index].name, collision.wantedId, collision.chosenId));
         }
 
-        std::vector<crabe::domain::ResolverInput> inputs;
-        inputs.reserve(candidates.size());
-        for (std::size_t i = 0; i < candidates.size(); ++i)
-            inputs.push_back(crabe::domain::ResolverInput{ ids[i], &candidates[i].manifest });
-
         const crabe::domain::SemVer loaderVersion(crabe::version::Major, crabe::version::Minor,
                                                   crabe::version::Patch);
         const crabe::domain::ResolutionResult resolution =
-            crabe::domain::resolve(inputs, loaderVersion);
+            crabe::domain::resolveDiscoveredMods(candidates, loaderVersion);
 
         ResolveReport report;
         report.modsDir = modsDir;
@@ -165,7 +127,7 @@ namespace crabe::cli {
         for (std::size_t position = 0; position < resolution.loadOrder.size(); ++position) {
             const std::size_t index = resolution.sourceIndex[position];
             report.loadOrder.push_back(ResolvedEntry{
-                ids[index], candidates[index].name, candidates[index].manifest.getVersion() });
+                candidates[index].id, candidates[index].name, candidates[index].manifest.getVersion() });
         }
 
         std::vector<bool> loaded(candidates.size(), false);
@@ -173,9 +135,9 @@ namespace crabe::cli {
             loaded[index] = true;
 
         std::multimap<std::string, std::size_t> unranByIdThenIndex;
-        for (std::size_t i = 0; i < candidates.size(); ++i) {
-            if (!loaded[i])
-                unranByIdThenIndex.emplace(ids[i], i);
+        for (std::size_t candidateIndex = 0; candidateIndex < candidates.size(); ++candidateIndex) {
+            if (!loaded[candidateIndex])
+                unranByIdThenIndex.emplace(candidates[candidateIndex].id, candidateIndex);
         }
 
         for (const crabe::domain::RejectedMod& rejection : resolution.rejected) {

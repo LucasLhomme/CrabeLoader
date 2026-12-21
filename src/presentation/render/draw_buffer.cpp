@@ -10,6 +10,7 @@
 
 #include "presentation/render/draw_buffer.hpp"
 #include "imgui/imgui.h"
+#include "shared/text_utils.hpp"
 
 #include <atomic>
 #include <cfloat>
@@ -172,12 +173,7 @@ namespace {
     // menu that changed shape never inherits the previous layout's click.
     std::uint32_t makeWidgetId(const std::string& label, std::uint32_t sequence)
     {
-        std::uint32_t hash = 2166136261u;
-
-        for (char character : label) {
-            hash ^= static_cast<std::uint8_t>(character);
-            hash *= 16777619u;
-        }
+        std::uint32_t hash = crabe::shared::fnv1a32(label);
         hash ^= sequence * 2654435761u;
         return hash ? hash : 1u;
     }

@@ -15,6 +15,7 @@
 #include "infrastructure/scripting/lua_call.hpp"
 #include "presentation/input/dinput_hook.hpp"
 #include "presentation/input/input_remap.hpp"
+#include "shared/win32_text.hpp"
 
 namespace {
 
@@ -110,11 +111,8 @@ int __cdecl crabe::input_natives::keyName(void* L)
         LONG lParam = ((code & 0x7F) << 16) | ((code & 0x80) ? (1 << 24) : 0);
         wchar_t wide[64] = {};
         int length = GetKeyNameTextW(lParam, wide, static_cast<int>(sizeof(wide) / sizeof(wide[0])));
-        if (length > 0) {
-            int bytes = WideCharToMultiByte(CP_UTF8, 0, wide, length, nullptr, 0, nullptr, nullptr);
-            name.resize(static_cast<size_t>(bytes));
-            WideCharToMultiByte(CP_UTF8, 0, wide, length, name.data(), bytes, nullptr, nullptr);
-        }
+        if (length > 0)
+            name = crabe::shared::wideToUtf8(std::wstring_view(wide, static_cast<std::size_t>(length)));
     }
 
     lua.pushString(L, name);

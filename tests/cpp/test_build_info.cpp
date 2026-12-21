@@ -16,16 +16,10 @@
 #include "shared/build_info.hpp"
 #include "shared/version.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
-/// Asserts that a boolean condition is satisfied or exits immediately.
-void require(bool condition, const std::string& message)
-{
-    if (!condition) {
-        std::cerr << "[FAIL] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 } // namespace
 

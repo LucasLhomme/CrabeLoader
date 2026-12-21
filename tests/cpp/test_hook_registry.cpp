@@ -19,15 +19,10 @@
 #include "infrastructure/hooking/hook_registry.hpp"
 #include "shared/logger.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
-void require(bool condition, const std::string& message)
-{
-    if (!condition) {
-        std::cerr << "[FAIL] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 void dummyDetourA() {}
 void dummyDetourB() {}

@@ -13,22 +13,14 @@
 
 #include "infrastructure/runtime/http_redirect_rules.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
 using crabe::infrastructure::HttpRedirectRules;
 using crabe::infrastructure::HttpRedirectTarget;
 using crabe::infrastructure::parseHttpRedirectTarget;
 
-int g_checks = 0;
-
-void require(bool condition, const std::string& message)
-{
-    ++g_checks;
-    if (!condition) {
-        std::cerr << "[FAILED] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 void testPlainHttpTarget()
 {
@@ -87,6 +79,6 @@ int main()
     testRejectedTargets();
     testRulesLookup();
 
-    std::cout << "[OK] test_http_redirect: " << g_checks << " checks passed." << std::endl;
+    std::cout << "[OK] test_http_redirect: " << crabe::testing::defaultContext().checkCount() << " checks passed." << std::endl;
     return 0;
 }

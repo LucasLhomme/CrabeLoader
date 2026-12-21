@@ -19,6 +19,7 @@
 #include <span>
 #include <utility>
 
+#include "shared/text_utils.hpp"
 #include "third_party/toml.hpp"
 
 namespace crabe::domain {
@@ -216,12 +217,7 @@ namespace crabe::domain {
     // Formats the diagnostic into a file:line:col: message string.
     std::string ConfigDiagnostic::what() const
     {
-        std::string out = file.empty() ? std::string("<no file>") : file.string();
-        if (line != 0)
-            out += std::format(":{}:{}", line, column);
-        out += ": ";
-        out += message;
-        return out;
+        return crabe::shared::formatDiagnosticLocation(file, line, column, message);
     }
 
     // Converts a window mode enum value to its string representation.

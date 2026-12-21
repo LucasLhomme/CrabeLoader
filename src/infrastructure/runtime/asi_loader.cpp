@@ -21,6 +21,7 @@
 #include "domain/runtime/config.hpp"
 #include "shared/loader_marker.hpp"
 #include "shared/logger.hpp"
+#include "shared/text_utils.hpp"
 
 namespace crabe::infrastructure {
 
@@ -64,12 +65,7 @@ namespace crabe::infrastructure {
             return crabe::shared::containsLoaderMarker(bytes.data(), bytes.size());
         }
 
-        /// Returns a path as UTF-8 for the log and Lua, which never throws whatever the file name holds.
-        std::string utf8(const fs::path& path)
-        {
-            const std::u8string text = path.u8string();
-            return std::string(text.begin(), text.end());
-        }
+        using crabe::shared::pathToUtf8;
 
         /// Describes a Win32 error code on one line, in English when Windows has the English text.
         std::string describeWin32Error(DWORD code)
@@ -121,7 +117,7 @@ namespace crabe::infrastructure {
         void logRecord(const AsiLoadRecord& record)
         {
             crabe::shared::Logger& logger = crabe::shared::Logger::getInstance();
-            const std::string name = utf8(record.path.filename());
+            const std::string name = pathToUtf8(record.path.filename());
             switch (record.status) {
                 case AsiLoadStatus::Loaded:
                     logger.info("AsiLoader: loaded {} ({}){}.", name, record.source,

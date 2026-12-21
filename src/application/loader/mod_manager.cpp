@@ -11,6 +11,7 @@
 #include "application/loader/mod_manager.hpp"
 #include "domain/runtime/config.hpp"
 #include "domain/mods/dependency_resolver.hpp"
+#include "domain/mods/mod_discovery.hpp"
 #include "domain/mods/mod_entry.hpp"
 #include "domain/mods/mod_id.hpp"
 #include "domain/mods/mod_manifest.hpp"
@@ -66,14 +67,6 @@ namespace {
     {
         return manifest.getVersion().empty() ? std::string("(no version)") : manifest.getVersion();
     }
-
-    struct Candidate {
-        std::string id;
-        std::string name;
-        std::filesystem::path path;
-        bool isDirectory{false};
-        ModManifest manifest;
-    };
 
 } // namespace
 
@@ -215,51 +208,31 @@ void ModManager::discoverAndLoadMods(void* L, const std::filesystem::path& modsF
         return;
     }
 
-    std::vector<Candidate> candidates;
+    std::vector<DiscoveredMod> candidates = scanModsDirectory(modsFolder);
 
-    for (const auto& entry : std::filesystem::directory_iterator(modsFolder, ec)) {
-        if (entry.is_directory()) {
-            std::string folderName = entry.path().filename().string();
-            if (folderName.empty() || folderName[0] == '.' || folderName[0] == '_')
-                continue;
-            Candidate candidate;
-            candidate.name = std::move(folderName);
-            candidate.path = entry.path();
-            candidate.isDirectory = true;
-            candidate.manifest = ModManifest(entry.path() / "mod.json");
-            candidates.push_back(std::move(candidate));
-        } else if (entry.is_regular_file() && entry.path().extension() == ".lua") {
-            Candidate candidate;
-            candidate.name = entry.path().stem().string();
-            candidate.path = entry.path();
-            candidate.isDirectory = false;
-            candidates.push_back(std::move(candidate));
-        }
-    }
-
-    for (Candidate& candidate : candidates) {
+    for (DiscoveredMod& candidate : candidates) {
         if (candidate.manifest.isMalformed() && candidate.manifest.diagnostic().has_value()) {
             logger.error("ModManager: mod '{}' has an unusable mod.json, ignoring it: {}",
                          candidate.name, candidate.manifest.diagnostic()->what());
             candidate.manifest = ModManifest{};
         } else if (candidate.manifest.isValid() && !candidate.manifest.getIgnoredKeys().empty()) {
-            std::string keys;
+            std::string ignoredKeysList;
             for (const std::string& key : candidate.manifest.getIgnoredKeys()) {
-                if (!keys.empty())
-                    keys += ", ";
-                keys += key;
+                if (!ignoredKeysList.empty())
+                    ignoredKeysList += ", ";
+                ignoredKeysList += key;
             }
             logger.debug("ModManager: mod '{}': mod.json (manifestVersion {}) has keys this "
                          "loader does not read: {}",
-                         candidate.name, candidate.manifest.getManifestVersion(), keys);
+                         candidate.name, candidate.manifest.getManifestVersion(), ignoredKeysList);
         }
     }
 
     {
         crabe::domain::Config& activeConfig = crabe::domain::Config::active();
-        std::vector<Candidate> enabledCandidates;
+        std::vector<DiscoveredMod> enabledCandidates;
         enabledCandidates.reserve(candidates.size());
-        for (Candidate& candidate : candidates) {
+        for (DiscoveredMod& candidate : candidates) {
             const std::string provisionalId =
                 (candidate.manifest.isValid() && !candidate.manifest.getId().empty())
                     ? candidate.manifest.getId()
@@ -274,22 +247,8 @@ void ModManager::discoverAndLoadMods(void* L, const std::filesystem::path& modsF
         candidates = std::move(enabledCandidates);
     }
 
-    std::vector<ModIdCandidate> idCandidates;
-    idCandidates.reserve(candidates.size());
-    for (const Candidate& candidate : candidates) {
-        idCandidates.push_back(ModIdCandidate{
-            .declaredId = (candidate.manifest.isValid() && !candidate.manifest.getId().empty())
-                              ? candidate.manifest.getId()
-                              : std::string{},
-            .folderName = candidate.name,
-            .sortKey = candidate.path.generic_string(),
-        });
-    }
-
     std::vector<ModIdRenumbering> renumbered;
-    const std::vector<std::string> assignedIds = assignModIds(idCandidates, &renumbered);
-    for (std::size_t index = 0; index < candidates.size(); ++index)
-        candidates[index].id = assignedIds[index];
+    assignDiscoveredModIds(candidates, &renumbered);
 
     for (const ModIdRenumbering& collision : renumbered) {
         logger.warning("ModManager: mod '{}' would be called '{}', which is already taken; "
@@ -298,14 +257,9 @@ void ModManager::discoverAndLoadMods(void* L, const std::filesystem::path& modsF
                        candidates[collision.index].name, collision.wantedId, collision.chosenId);
     }
 
-    std::vector<ResolverInput> inputs;
-    inputs.reserve(candidates.size());
-    for (const Candidate& candidate : candidates)
-        inputs.push_back(ResolverInput{ candidate.id, &candidate.manifest });
-
     const SemVer loaderVersion(crabe::version::Major, crabe::version::Minor,
                                crabe::version::Patch);
-    const ResolutionResult resolution = resolve(inputs, loaderVersion);
+    const ResolutionResult resolution = resolveDiscoveredMods(candidates, loaderVersion);
 
     logger.info("ModManager: {} mod(s) found in '{}': {} to load, {} rejected (loader v{}).",
                 candidates.size(), modsFolder.string(), resolution.loadOrder.size(),
@@ -318,7 +272,7 @@ void ModManager::discoverAndLoadMods(void* L, const std::filesystem::path& modsF
 
     for (std::size_t position = 0; position < resolution.loadOrder.size(); ++position) {
         const std::size_t index = resolution.sourceIndex[position];
-        Candidate& candidate = candidates[index];
+        DiscoveredMod& candidate = candidates[index];
         ran[index] = true;
 
         const crabe::infrastructure::ScopedMod scopedMod(candidate.id);

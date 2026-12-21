@@ -28,6 +28,7 @@
 #include "domain/runtime/config.hpp"
 #include "infrastructure/runtime/asi_loader.hpp"
 
+#include "test_harness.hpp"
 // Verify ABI v1 and v2 prefix layout stability on Win32 (strictly append-only v3).
 static_assert(offsetof(CrabePluginApi, size) == 0);
 static_assert(offsetof(CrabePluginApi, version) == sizeof(uint32_t));
@@ -159,14 +160,7 @@ using crabe::domain::PluginBinary;
 using crabe::infrastructure::AsiLoadStatus;
 namespace fs = std::filesystem;
 
-/// Asserts that a boolean condition is satisfied or exits immediately.
-void require(bool condition, const std::string& message)
-{
-    if (!condition) {
-        std::cerr << "[FAIL] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 /// Parses crabe.toml text, failing the test when the parser refuses it.
 Config parseConfig(std::string_view text)

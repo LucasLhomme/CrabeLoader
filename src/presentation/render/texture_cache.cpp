@@ -10,6 +10,7 @@
 
 #include "presentation/render/texture_cache.hpp"
 #include "shared/logger.hpp"
+#include "shared/win32_text.hpp"
 
 #include <wincodec.h>
 #include <windows.h>
@@ -34,17 +35,6 @@ namespace {
         if (path.front() == '/' || path.front() == '\\')
             return false;
         return path.find("..") == std::string::npos;
-    }
-
-    // Converts a UTF-8 string to a wide UTF-16 string.
-    std::wstring widen(const std::string& text)
-    {
-        const int length = MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, nullptr, 0);
-        if (length <= 1)
-            return {};
-        std::wstring wide(static_cast<std::size_t>(length - 1), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, text.c_str(), -1, wide.data(), length);
-        return wide;
     }
 
     // Creates and returns a Windows Imaging Component factory instance.
@@ -135,7 +125,7 @@ ID3D11ShaderResourceView* TextureCache::load(const std::string& path) const
     std::vector<std::uint8_t> pixels;
     UINT width = 0;
     UINT height = 0;
-    if (!isConfined(path) || !decode(widen(path), pixels, width, height)) {
+    if (!isConfined(path) || !decode(crabe::shared::utf8ToWide(path), pixels, width, height)) {
         log.warning("TextureCache: cannot load image '{}'.", path);
         return nullptr;
     }

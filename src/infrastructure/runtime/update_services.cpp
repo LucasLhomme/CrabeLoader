@@ -21,6 +21,7 @@
 #include <shellapi.h>
 
 #include "shared/version.hpp"
+#include "shared/win32_text.hpp"
 
 #pragma comment(lib, "winhttp.lib")
 #pragma comment(lib, "shell32.lib")
@@ -49,42 +50,8 @@ namespace crabe::infrastructure {
 
         using WinHttpHandle = std::unique_ptr<std::remove_pointer_t<HINTERNET>, WinHttpHandleCloser>;
 
-        class ComApartment final {
-        public:
-            // Initializes COM in apartment-threaded mode.
-            ComApartment() noexcept
-                : _initialized(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)))
-            {
-            }
-
-            // Uninitializes COM if previously initialized.
-            ~ComApartment()
-            {
-                if (_initialized)
-                    CoUninitialize();
-            }
-
-            ComApartment(const ComApartment&) = delete;
-            ComApartment& operator=(const ComApartment&) = delete;
-            ComApartment(ComApartment&&) = delete;
-            ComApartment& operator=(ComApartment&&) = delete;
-
-        private:
-            bool _initialized;
-        };
-
-        // Converts a UTF-8 string to a wide character string.
-        [[nodiscard]] std::wstring widen(std::string_view text)
-        {
-            if (text.empty())
-                return {};
-            const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-            if (length <= 0)
-                return {};
-            std::wstring wide(static_cast<std::size_t>(length), L'\0');
-            MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), length);
-            return wide;
-        }
+        using crabe::shared::ComApartment;
+        using crabe::shared::utf8ToWide;
 
         // Formats an error string with the step description and GetLastError code.
         [[nodiscard]] std::string failure(std::string_view step)
@@ -146,7 +113,7 @@ namespace crabe::infrastructure {
     // Fetches the latest release metadata from the GitHub API using WinHTTP.
     std::expected<std::string, std::string> WinHttpReleaseSource::fetchLatestRelease()
     {
-        const std::wstring agent = widen(std::format("CrabeLoader/{}", crabe::version::String));
+        const std::wstring agent = utf8ToWide(std::format("CrabeLoader/{}", crabe::version::String));
         WinHttpHandle session = openSession(agent);
         if (!session)
             return std::unexpected(failure("WinHttpOpen"));
@@ -154,12 +121,12 @@ namespace crabe::infrastructure {
         WinHttpSetTimeouts(session.get(), kResolveTimeoutMs, kConnectTimeoutMs, kSendTimeoutMs, kReceiveTimeoutMs);
         restrictToModernTls(session.get());
 
-        const std::wstring host = widen(domain::kReleaseApiHost);
+        const std::wstring host = utf8ToWide(domain::kReleaseApiHost);
         WinHttpHandle connection(WinHttpConnect(session.get(), host.c_str(), INTERNET_DEFAULT_HTTPS_PORT, 0));
         if (!connection)
             return std::unexpected(failure("WinHttpConnect"));
 
-        const std::wstring path = widen(domain::kLatestReleasePath);
+        const std::wstring path = utf8ToWide(domain::kLatestReleasePath);
         WinHttpHandle request(WinHttpOpenRequest(connection.get(), L"GET", path.c_str(), nullptr,
                                                  WINHTTP_NO_REFERER, WINHTTP_DEFAULT_ACCEPT_TYPES,
                                                  WINHTTP_FLAG_SECURE));
@@ -188,8 +155,8 @@ namespace crabe::infrastructure {
     // Displays a localized message box prompting the user to update.
     bool MessageBoxUpdatePrompt::askToUpdate(std::string_view currentVersion, std::string_view latestVersion)
     {
-        const std::wstring current = widen(currentVersion);
-        const std::wstring latest = widen(latestVersion);
+        const std::wstring current = utf8ToWide(currentVersion);
+        const std::wstring latest = utf8ToWide(latestVersion);
 
         std::wstring title;
         std::wstring text;
@@ -217,8 +184,8 @@ namespace crabe::infrastructure {
         if (!url.starts_with(kHttpsPrefix))
             return false;
 
-        const std::wstring wideUrl = widen(url);
-        const ComApartment apartment;
+        const std::wstring wideUrl = utf8ToWide(url);
+        const ComApartment apartment(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
 
         SHELLEXECUTEINFOW info{};
         info.cbSize = sizeof(info);

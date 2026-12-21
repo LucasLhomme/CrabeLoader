@@ -197,6 +197,7 @@ set(CRABELOADER_CORE_SOURCES
     src/domain/mods/mod_manifest.cpp
     src/domain/mods/mod_id.cpp
     src/domain/mods/mod_entry.cpp
+    src/domain/mods/mod_discovery.cpp
     src/domain/mods/dependency_resolver.cpp
     src/domain/game_profile.cpp
     src/domain/mods/reload_generation.cpp
@@ -410,6 +411,7 @@ if(CRABELOADER_BUILD_CLI)
         src/domain/mods/mod_manifest.cpp
         src/domain/mods/mod_id.cpp
         src/domain/mods/mod_entry.cpp
+        src/domain/mods/mod_discovery.cpp
         src/domain/mods/dependency_resolver.cpp
         src/shared/version.cpp
     )
@@ -433,341 +435,202 @@ if(CRABELOADER_BUILD_CLI)
     endif()
 endif()
 
-add_executable(test_cli_validate
-    tests/cpp/test_cli_validate.cpp
-    src/cli/validate_command.cpp
-    src/domain/runtime/asi_plugins.cpp
-    src/domain/runtime/config.cpp
-    src/domain/mods/mod_entry.cpp
-    src/domain/mods/mod_manifest.cpp
-    src/domain/mods/mod_id.cpp
-    src/domain/mods/semver.cpp
-    src/shared/version.cpp
-)
-target_include_directories(test_cli_validate PRIVATE include)
-target_link_libraries(test_cli_validate PRIVATE nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus)
-target_compile_definitions(test_cli_validate PRIVATE _CRT_SECURE_NO_WARNINGS)
-if(MSVC)
-    target_compile_options(test_cli_validate PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_cli_validate PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+enable_testing()
 
-add_executable(test_vfs_override
-    tests/cpp/test_vfs_override.cpp
-    src/domain/runtime/config.cpp
-    src/domain/game_profile.cpp
-    src/infrastructure/vfs/vfs_override_manager.cpp
-    src/shared/logger.cpp
-    src/shared/version.cpp
-)
-target_include_directories(test_vfs_override PRIVATE
-    include
-    include/domain
-    include/infrastructure
-    include/shared
-    src
-)
-target_link_libraries(test_vfs_override PRIVATE
-    nlohmann_json::nlohmann_json
-    tomlplusplus::tomlplusplus
-)
-target_compile_definitions(test_vfs_override PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-if(MSVC)
-    target_compile_options(test_vfs_override PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_vfs_override PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+# Adds a C++ test or probe executable with consistent include paths, warnings, and CTest wiring.
+function(crabe_add_test_target targetName)
+    set(options NO_TEST NO_WIN32_DEFS UTF8_ONLY)
+    set(multiValueArgs SOURCES INCLUDES LIBS DEFS DEPENDS TEST_ARGS)
+    cmake_parse_arguments(TEST_ARG "${options}" "" "${multiValueArgs}" ${ARGN})
 
-add_executable(test_chunk_patches
-    tests/cpp/test_chunk_patches.cpp
-    src/application/loader/loader_content.cpp
-    src/application/scripting/gateway.cpp
-    src/shared/logger.cpp
-    src/shared/version.cpp
-)
-target_include_directories(test_chunk_patches PRIVATE
-    include
-    include/application
-    include/domain
-    include/shared
-    src
-)
-target_link_libraries(test_chunk_patches PRIVATE nlohmann_json::nlohmann_json)
-target_compile_definitions(test_chunk_patches PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-if(MSVC)
-    target_compile_options(test_chunk_patches PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_chunk_patches PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+    add_executable(${targetName} ${TEST_ARG_SOURCES})
+    if(TEST_ARG_DEPENDS)
+        add_dependencies(${targetName} ${TEST_ARG_DEPENDS})
+    endif()
+    if(TEST_ARG_INCLUDES)
+        target_include_directories(${targetName} PRIVATE ${TEST_ARG_INCLUDES})
+    endif()
+    if(TEST_ARG_LIBS)
+        target_link_libraries(${targetName} PRIVATE ${TEST_ARG_LIBS})
+    endif()
 
-add_executable(test_igp_custom_skus
-    tests/cpp/test_igp_custom_skus.cpp
-    src/application/scripting/gateway.cpp
-    src/domain/runtime/config.cpp
-    src/domain/game_profile.cpp
-)
-target_include_directories(test_igp_custom_skus PRIVATE
-    include
-    include/application
-    include/domain
-    include/shared
-    src
-)
-target_link_libraries(test_igp_custom_skus PRIVATE
-    nlohmann_json::nlohmann_json
-    tomlplusplus::tomlplusplus
-)
-target_compile_definitions(test_igp_custom_skus PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-if(MSVC)
-    target_compile_options(test_igp_custom_skus PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_igp_custom_skus PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+    set(compileDefs)
+    if(NOT TEST_ARG_NO_WIN32_DEFS)
+        list(APPEND compileDefs WIN32_LEAN_AND_MEAN NOMINMAX _CRT_SECURE_NO_WARNINGS)
+    endif()
+    if(TEST_ARG_DEFS)
+        list(APPEND compileDefs ${TEST_ARG_DEFS})
+    endif()
+    if(compileDefs)
+        target_compile_definitions(${targetName} PRIVATE ${compileDefs})
+    endif()
 
-add_executable(test_wwise_music
-    tests/cpp/test_wwise_music.cpp
-    src/domain/runtime/config.cpp
-    src/domain/game_profile.cpp
-)
-target_include_directories(test_wwise_music PRIVATE
-    include
-    include/domain
-    include/infrastructure
-    include/shared
-    src
-)
-target_link_libraries(test_wwise_music PRIVATE
-    nlohmann_json::nlohmann_json
-    tomlplusplus::tomlplusplus
-)
-target_compile_definitions(test_wwise_music PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-if(MSVC)
-    target_compile_options(test_wwise_music PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_wwise_music PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+    if(TEST_ARG_UTF8_ONLY)
+        if(MSVC)
+            target_compile_options(${targetName} PRIVATE /utf-8)
+        endif()
+    elseif(MSVC)
+        target_compile_options(${targetName} PRIVATE /W4 /utf-8)
+    else()
+        target_compile_options(${targetName} PRIVATE -Wall -Wextra -Wpedantic)
+    endif()
 
-add_executable(test_purecall_watch
-    tests/cpp/test_purecall_watch.cpp
-    src/domain/runtime/config.cpp
-    src/domain/game_profile.cpp
-)
-target_include_directories(test_purecall_watch PRIVATE
-    include
-    include/domain
-    include/infrastructure
-    include/shared
-    src
-)
-target_link_libraries(test_purecall_watch PRIVATE
-    nlohmann_json::nlohmann_json
-    tomlplusplus::tomlplusplus
-)
-target_compile_definitions(test_purecall_watch PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-if(MSVC)
-    target_compile_options(test_purecall_watch PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_purecall_watch PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+    if(NOT TEST_ARG_NO_TEST)
+        add_test(NAME ${targetName} COMMAND ${targetName} ${TEST_ARG_TEST_ARGS})
+    endif()
+endfunction()
 
-add_executable(test_bone_palette
-    tests/cpp/test_bone_palette.cpp
-    src/infrastructure/patch/patch_bone_palette.cpp
-    src/infrastructure/hooking/hook.cpp
-    src/infrastructure/hooking/hook_registry.cpp
-    src/infrastructure/hooking/minhook_backend.cpp
-    src/infrastructure/hooking/code_cave.cpp
-    src/infrastructure/hooking/memory.cpp
-    src/infrastructure/diagnostics/crash_handler.cpp
-    src/infrastructure/diagnostics/crash_reporter.cpp
-    src/domain/runtime/config.cpp
-    src/shared/logger.cpp
-    src/shared/version.cpp
-    "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+crabe_add_test_target(test_cli_validate
+    NO_WIN32_DEFS
+    SOURCES
+        tests/cpp/test_cli_validate.cpp
+        src/cli/validate_command.cpp
+        src/domain/runtime/asi_plugins.cpp
+        src/domain/runtime/config.cpp
+        src/domain/mods/mod_entry.cpp
+        src/domain/mods/mod_manifest.cpp
+        src/domain/mods/mod_id.cpp
+        src/domain/mods/semver.cpp
+        src/shared/version.cpp
+    INCLUDES include
+    LIBS nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus
+    DEFS _CRT_SECURE_NO_WARNINGS
 )
-add_dependencies(test_bone_palette crabe_build_stamp)
-target_include_directories(test_bone_palette PRIVATE
-    include
-    include/domain
-    include/infrastructure
-    include/shared
-    src
-    "${CRABE_BUILD_STAMP_DIR}"
-)
-target_link_libraries(test_bone_palette PRIVATE
-    d3d11
-    dbghelp
-    minhook
-    nlohmann_json::nlohmann_json
-    tomlplusplus::tomlplusplus
-)
-target_compile_definitions(test_bone_palette PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-if(MSVC)
-    target_compile_options(test_bone_palette PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_bone_palette PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
-add_executable(test_input_remap
-    tests/cpp/test_input_remap.cpp
-    src/presentation/input/input_remap.cpp
+crabe_add_test_target(test_vfs_override
+    SOURCES
+        tests/cpp/test_vfs_override.cpp
+        src/domain/runtime/config.cpp
+        src/domain/game_profile.cpp
+        src/infrastructure/vfs/vfs_override_manager.cpp
+        src/shared/logger.cpp
+        src/shared/version.cpp
+    INCLUDES include include/domain include/infrastructure include/shared src
+    LIBS nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus
 )
-target_include_directories(test_input_remap PRIVATE
-    include
-)
-if(MSVC)
-    target_compile_options(test_input_remap PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_input_remap PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
-add_executable(test_hook_registry
-    tests/cpp/test_hook_registry.cpp
-    src/infrastructure/hooking/hook_registry.cpp
-    src/shared/logger.cpp
+crabe_add_test_target(test_chunk_patches
+    SOURCES
+        tests/cpp/test_chunk_patches.cpp
+        src/application/loader/loader_content.cpp
+        src/application/scripting/gateway.cpp
+        src/shared/logger.cpp
+        src/shared/version.cpp
+    INCLUDES include include/application include/domain include/shared src
+    LIBS nlohmann_json::nlohmann_json
 )
-target_include_directories(test_hook_registry PRIVATE
-    include
-    include/infrastructure
-    include/shared
-    src
-)
-if(MSVC)
-    target_compile_options(test_hook_registry PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_hook_registry PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
-add_executable(test_http_redirect
-    tests/cpp/test_http_redirect.cpp
-    src/infrastructure/runtime/http_redirect_rules.cpp
+crabe_add_test_target(test_igp_custom_skus
+    SOURCES
+        tests/cpp/test_igp_custom_skus.cpp
+        src/application/scripting/gateway.cpp
+        src/domain/runtime/config.cpp
+        src/domain/game_profile.cpp
+    INCLUDES include include/application include/domain include/shared src
+    LIBS nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus
 )
-target_include_directories(test_http_redirect PRIVATE
-    include
-)
-if(MSVC)
-    target_compile_options(test_http_redirect PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_http_redirect PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
-add_executable(test_memory
-    tests/cpp/test_memory.cpp
-    src/infrastructure/hooking/memory.cpp
+crabe_add_test_target(test_wwise_music
+    SOURCES
+        tests/cpp/test_wwise_music.cpp
+        src/domain/runtime/config.cpp
+        src/domain/game_profile.cpp
+    INCLUDES include include/domain include/infrastructure include/shared src
+    LIBS nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus
 )
-target_include_directories(test_memory PRIVATE
-    include
-)
-target_compile_definitions(test_memory PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-if(MSVC)
-    target_compile_options(test_memory PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_memory PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
-add_executable(test_draw_primitives
-    tests/cpp/test_draw_primitives.cpp
-    src/presentation/render/draw_buffer.cpp
-    src/presentation/input/pad_state.cpp
+crabe_add_test_target(test_purecall_watch
+    SOURCES
+        tests/cpp/test_purecall_watch.cpp
+        src/domain/runtime/config.cpp
+        src/domain/game_profile.cpp
+    INCLUDES include include/domain include/infrastructure include/shared src
+    LIBS nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus
 )
-target_include_directories(test_draw_primitives PRIVATE
-    include
-)
-target_compile_definitions(test_draw_primitives PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-target_link_libraries(test_draw_primitives PRIVATE
-    imgui
-)
-if(MSVC)
-    target_compile_options(test_draw_primitives PRIVATE /utf-8)
-endif()
 
-add_executable(crabe_fate
-    tests/cpp/crabe_fate_main.cpp
-    src/infrastructure/vfs/vfs_override_manager.cpp
-    src/domain/mods/dependency_resolver.cpp
-    src/domain/mods/mod_manifest.cpp
-    src/domain/mods/mod_id.cpp
-    src/domain/mods/semver.cpp
-    src/shared/logger.cpp
-    src/shared/version.cpp
+crabe_add_test_target(test_bone_palette
+    SOURCES
+        tests/cpp/test_bone_palette.cpp
+        src/infrastructure/patch/patch_bone_palette.cpp
+        src/infrastructure/hooking/hook.cpp
+        src/infrastructure/hooking/hook_registry.cpp
+        src/infrastructure/hooking/minhook_backend.cpp
+        src/infrastructure/hooking/code_cave.cpp
+        src/infrastructure/hooking/memory.cpp
+        src/infrastructure/diagnostics/crash_handler.cpp
+        src/infrastructure/diagnostics/crash_reporter.cpp
+        src/domain/runtime/config.cpp
+        src/shared/logger.cpp
+        src/shared/version.cpp
+        "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+    DEPENDS crabe_build_stamp
+    INCLUDES include include/domain include/infrastructure include/shared src "${CRABE_BUILD_STAMP_DIR}"
+    LIBS d3d11 dbghelp minhook nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus
 )
-target_include_directories(crabe_fate PRIVATE
-    include
-    include/domain
-    include/infrastructure
-    include/shared
-    src
-)
-target_compile_definitions(crabe_fate PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-target_link_libraries(crabe_fate PRIVATE
-    nlohmann_json::nlohmann_json
-)
-if(MSVC)
-    target_compile_options(crabe_fate PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(crabe_fate PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
-add_executable(test_telemetry
-    tests/cpp/test_telemetry.cpp
-    src/infrastructure/diagnostics/telemetry_monitor.cpp
+crabe_add_test_target(test_input_remap
+    NO_WIN32_DEFS
+    SOURCES
+        tests/cpp/test_input_remap.cpp
+        src/presentation/input/input_remap.cpp
+    INCLUDES include
 )
-target_include_directories(test_telemetry PRIVATE
-    include
-    include/infrastructure
-    include/shared
-    src
+
+crabe_add_test_target(test_hook_registry
+    NO_WIN32_DEFS
+    SOURCES
+        tests/cpp/test_hook_registry.cpp
+        src/infrastructure/hooking/hook_registry.cpp
+        src/shared/logger.cpp
+    INCLUDES include include/infrastructure include/shared src
 )
-target_compile_definitions(test_telemetry PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
+
+crabe_add_test_target(test_http_redirect
+    NO_WIN32_DEFS
+    SOURCES
+        tests/cpp/test_http_redirect.cpp
+        src/infrastructure/runtime/http_redirect_rules.cpp
+    INCLUDES include
 )
-target_link_libraries(test_telemetry PRIVATE
-    nlohmann_json::nlohmann_json
+
+crabe_add_test_target(test_memory
+    SOURCES
+        tests/cpp/test_memory.cpp
+        src/infrastructure/hooking/memory.cpp
+    INCLUDES include
 )
-if(MSVC)
-    target_compile_options(test_telemetry PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_telemetry PRIVATE -Wall -Wextra -Wpedantic)
-endif()
+
+crabe_add_test_target(test_draw_primitives
+    UTF8_ONLY
+    SOURCES
+        tests/cpp/test_draw_primitives.cpp
+        src/presentation/render/draw_buffer.cpp
+        src/presentation/input/pad_state.cpp
+    INCLUDES include
+    LIBS imgui
+)
+
+crabe_add_test_target(crabe_fate
+    SOURCES
+        tests/cpp/crabe_fate_main.cpp
+        src/infrastructure/vfs/vfs_override_manager.cpp
+        src/domain/mods/dependency_resolver.cpp
+        src/domain/mods/mod_manifest.cpp
+        src/domain/mods/mod_id.cpp
+        src/domain/mods/semver.cpp
+        src/shared/logger.cpp
+        src/shared/version.cpp
+    INCLUDES include include/domain include/infrastructure include/shared src
+    LIBS nlohmann_json::nlohmann_json
+)
+
+crabe_add_test_target(test_telemetry
+    SOURCES
+        tests/cpp/test_telemetry.cpp
+        src/infrastructure/diagnostics/telemetry_monitor.cpp
+    INCLUDES include include/infrastructure include/shared src
+    LIBS nlohmann_json::nlohmann_json
+)
 
 # ---------------------------------------------------------------------------
 # CrabeInstaller -- the one-click installer. It shares nothing with the loader
@@ -785,85 +648,42 @@ set(CRABE_INSTALLER_CORE_SOURCES
     src/shared/loader_marker.cpp
 )
 
-add_executable(test_installer
-    tests/cpp/test_installer.cpp
-    ${CRABE_INSTALLER_CORE_SOURCES}
-    src/infrastructure/runtime/loader_instance.cpp
+crabe_add_test_target(test_installer
+    SOURCES
+        tests/cpp/test_installer.cpp
+        ${CRABE_INSTALLER_CORE_SOURCES}
+        src/infrastructure/runtime/loader_instance.cpp
+    INCLUDES include include/shared src
 )
-target_include_directories(test_installer PRIVATE
-    include
-    include/shared
-    src
-)
-target_compile_definitions(test_installer PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-if(MSVC)
-    target_compile_options(test_installer PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_installer PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
-add_executable(test_hash_key_and_script_call
-    tests/cpp/test_hash_key_and_script_call.cpp
-    src/infrastructure/scripting/script_call.cpp
-    src/infrastructure/diagnostics/crash_handler.cpp
-    src/infrastructure/diagnostics/crash_reporter.cpp
-    src/infrastructure/hooking/hook_registry.cpp
-    src/shared/logger.cpp
-    src/shared/version.cpp
-    "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+crabe_add_test_target(test_hash_key_and_script_call
+    SOURCES
+        tests/cpp/test_hash_key_and_script_call.cpp
+        src/infrastructure/scripting/script_call.cpp
+        src/infrastructure/diagnostics/crash_handler.cpp
+        src/infrastructure/diagnostics/crash_reporter.cpp
+        src/infrastructure/hooking/hook_registry.cpp
+        src/shared/logger.cpp
+        src/shared/version.cpp
+        "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+    DEPENDS crabe_build_stamp
+    INCLUDES include include/infrastructure include/shared src "${CRABE_BUILD_STAMP_DIR}"
+    LIBS dbghelp nlohmann_json::nlohmann_json
 )
-add_dependencies(test_hash_key_and_script_call crabe_build_stamp)
-target_include_directories(test_hash_key_and_script_call PRIVATE
-    include
-    include/infrastructure
-    include/shared
-    src
-    "${CRABE_BUILD_STAMP_DIR}"
-)
-target_link_libraries(test_hash_key_and_script_call PRIVATE dbghelp nlohmann_json::nlohmann_json)
-target_compile_definitions(test_hash_key_and_script_call PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-if(MSVC)
-    target_compile_options(test_hash_key_and_script_call PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_hash_key_and_script_call PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
-add_executable(test_crash_reporter
-    tests/cpp/test_crash_reporter.cpp
-    src/infrastructure/diagnostics/crash_reporter.cpp
-    src/infrastructure/diagnostics/crash_handler.cpp
-    src/infrastructure/hooking/hook_registry.cpp
-    src/shared/logger.cpp
-    src/shared/version.cpp
-    "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+crabe_add_test_target(test_crash_reporter
+    SOURCES
+        tests/cpp/test_crash_reporter.cpp
+        src/infrastructure/diagnostics/crash_reporter.cpp
+        src/infrastructure/diagnostics/crash_handler.cpp
+        src/infrastructure/hooking/hook_registry.cpp
+        src/shared/logger.cpp
+        src/shared/version.cpp
+        "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+    DEPENDS crabe_build_stamp
+    INCLUDES include include/infrastructure include/shared src "${CRABE_BUILD_STAMP_DIR}"
+    LIBS dbghelp nlohmann_json::nlohmann_json
 )
-add_dependencies(test_crash_reporter crabe_build_stamp)
-target_include_directories(test_crash_reporter PRIVATE
-    include
-    include/infrastructure
-    include/shared
-    src
-    "${CRABE_BUILD_STAMP_DIR}"
-)
-target_link_libraries(test_crash_reporter PRIVATE dbghelp nlohmann_json::nlohmann_json)
-target_compile_definitions(test_crash_reporter PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-if(MSVC)
-    target_compile_options(test_crash_reporter PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_crash_reporter PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
 # test_asi_plugins loads three real plugins built here: asi_probe starts and drives the plugin API,
 # asi_probe_refuses returns FALSE from DllMain, asi_probe_init_crash faults in CrabePluginInit.
@@ -879,69 +699,54 @@ foreach(probe IN ITEMS asi_probe asi_probe_refuses asi_probe_init_crash)
 endforeach()
 
 # test_build_info checks the label this very build was stamped with.
-add_executable(test_build_info
-    tests/cpp/test_build_info.cpp
-    "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
-    src/shared/version.cpp
+crabe_add_test_target(test_build_info
+    NO_WIN32_DEFS
+    SOURCES
+        tests/cpp/test_build_info.cpp
+        "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+        src/shared/version.cpp
+    DEPENDS crabe_build_stamp
+    INCLUDES include
 )
-add_dependencies(test_build_info crabe_build_stamp)
-target_include_directories(test_build_info PRIVATE include)
-if(MSVC)
-    target_compile_options(test_build_info PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_build_info PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
 # test_bootstrap starts a probe as CrabeLoader.asi the way the bootstrap dinput8.dll does,
 # and checks every outcome it reports: started, missing, refused, crashed.
-add_executable(test_bootstrap
-    tests/cpp/test_bootstrap.cpp
-    src/bootstrap/load_loader.cpp
-    src/shared/loader_marker.cpp
+crabe_add_test_target(test_bootstrap
+    NO_WIN32_DEFS
+    SOURCES
+        tests/cpp/test_bootstrap.cpp
+        src/bootstrap/load_loader.cpp
+        src/shared/loader_marker.cpp
+    DEPENDS asi_probe asi_probe_refuses asi_probe_init_crash
+    INCLUDES include
+    DEFS WIN32_LEAN_AND_MEAN NOMINMAX
+    TEST_ARGS
+        $<TARGET_FILE:asi_probe>
+        $<TARGET_FILE:asi_probe_refuses>
+        $<TARGET_FILE:asi_probe_init_crash>
 )
-add_dependencies(test_bootstrap asi_probe asi_probe_refuses asi_probe_init_crash)
-target_include_directories(test_bootstrap PRIVATE include)
-target_compile_definitions(test_bootstrap PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX)
-if(MSVC)
-    target_compile_options(test_bootstrap PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_bootstrap PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
-add_executable(test_asi_plugins
-    tests/cpp/test_asi_plugins.cpp
-    src/domain/runtime/asi_plugins.cpp
-    src/domain/runtime/config.cpp
-    src/domain/mods/mod_manifest.cpp
-    src/domain/mods/mod_id.cpp
-    src/domain/mods/semver.cpp
-    src/infrastructure/runtime/asi_loader.cpp
-    src/application/plugins/plugin_api.cpp
-    src/shared/loader_marker.cpp
-    src/shared/logger.cpp
-    src/shared/version.cpp
+crabe_add_test_target(test_asi_plugins
+    SOURCES
+        tests/cpp/test_asi_plugins.cpp
+        src/domain/runtime/asi_plugins.cpp
+        src/domain/runtime/config.cpp
+        src/domain/mods/mod_manifest.cpp
+        src/domain/mods/mod_id.cpp
+        src/domain/mods/semver.cpp
+        src/infrastructure/runtime/asi_loader.cpp
+        src/application/plugins/plugin_api.cpp
+        src/shared/loader_marker.cpp
+        src/shared/logger.cpp
+        src/shared/version.cpp
+    DEPENDS asi_probe asi_probe_refuses asi_probe_init_crash
+    INCLUDES include include/domain include/shared src
+    LIBS nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus
+    TEST_ARGS
+        $<TARGET_FILE:asi_probe>
+        $<TARGET_FILE:asi_probe_refuses>
+        $<TARGET_FILE:asi_probe_init_crash>
 )
-add_dependencies(test_asi_plugins asi_probe asi_probe_refuses asi_probe_init_crash)
-target_include_directories(test_asi_plugins PRIVATE
-    include
-    include/domain
-    include/shared
-    src
-)
-target_compile_definitions(test_asi_plugins PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-target_link_libraries(test_asi_plugins PRIVATE
-    nlohmann_json::nlohmann_json
-    tomlplusplus::tomlplusplus
-)
-if(MSVC)
-    target_compile_options(test_asi_plugins PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_asi_plugins PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
 if(CRABELOADER_BUILD_INSTALLER)
     set(CRABE_INSTALLER_GEN_DIR "${CMAKE_CURRENT_BINARY_DIR}/installer")
@@ -1001,67 +806,32 @@ if(CRABELOADER_BUILD_INSTALLER)
     endif()
 endif()
 
-add_executable(test_update_checker
-    tests/cpp/test_update_checker.cpp
-    src/application/updates/update_checker.cpp
-    src/domain/runtime/update_check.cpp
-    src/domain/mods/semver.cpp
-    src/domain/runtime/config.cpp
-    src/shared/logger.cpp
-    src/shared/version.cpp
+crabe_add_test_target(test_update_checker
+    SOURCES
+        tests/cpp/test_update_checker.cpp
+        src/application/updates/update_checker.cpp
+        src/domain/runtime/update_check.cpp
+        src/domain/mods/semver.cpp
+        src/domain/runtime/config.cpp
+        src/shared/logger.cpp
+        src/shared/version.cpp
+    INCLUDES include include/application include/domain include/shared src
+    LIBS nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus
 )
-target_include_directories(test_update_checker PRIVATE
-    include
-    include/application
-    include/domain
-    include/shared
-    src
-)
-target_compile_definitions(test_update_checker PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-target_link_libraries(test_update_checker PRIVATE
-    nlohmann_json::nlohmann_json
-    tomlplusplus::tomlplusplus
-)
-if(MSVC)
-    target_compile_options(test_update_checker PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(test_update_checker PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
-add_executable(update_probe
-    tests/cpp/update_probe.cpp
-    src/application/updates/update_checker.cpp
-    src/infrastructure/runtime/update_services.cpp
-    src/domain/runtime/update_check.cpp
-    src/domain/mods/semver.cpp
-    src/shared/logger.cpp
-    src/shared/version.cpp
+crabe_add_test_target(update_probe
+    NO_TEST
+    SOURCES
+        tests/cpp/update_probe.cpp
+        src/application/updates/update_checker.cpp
+        src/infrastructure/runtime/update_services.cpp
+        src/domain/runtime/update_check.cpp
+        src/domain/mods/semver.cpp
+        src/shared/logger.cpp
+        src/shared/version.cpp
+    INCLUDES include include/application include/domain include/infrastructure include/shared src
+    LIBS nlohmann_json::nlohmann_json
 )
-target_include_directories(update_probe PRIVATE
-    include
-    include/application
-    include/domain
-    include/infrastructure
-    include/shared
-    src
-)
-target_compile_definitions(update_probe PRIVATE
-    WIN32_LEAN_AND_MEAN
-    NOMINMAX
-    _CRT_SECURE_NO_WARNINGS
-)
-target_link_libraries(update_probe PRIVATE
-    nlohmann_json::nlohmann_json
-)
-if(MSVC)
-    target_compile_options(update_probe PRIVATE /W4 /utf-8)
-else()
-    target_compile_options(update_probe PRIVATE -Wall -Wextra -Wpedantic)
-endif()
 
 # ---------------------------------------------------------------------------
 # crabe_lua -- standalone Lua 5.1.5 interpreter used to execute the Lua API
@@ -1100,30 +870,6 @@ if(MSVC)
 else()
     target_compile_options(crabe_lua PRIVATE -w)
 endif()
-
-enable_testing()
-add_test(NAME test_cli_validate COMMAND test_cli_validate)
-add_test(NAME test_vfs_override COMMAND test_vfs_override)
-add_test(NAME test_chunk_patches COMMAND test_chunk_patches)
-add_test(NAME test_igp_custom_skus COMMAND test_igp_custom_skus)
-add_test(NAME test_wwise_music COMMAND test_wwise_music)
-add_test(NAME test_purecall_watch COMMAND test_purecall_watch)
-add_test(NAME test_bone_palette COMMAND test_bone_palette)
-add_test(NAME test_input_remap COMMAND test_input_remap)
-add_test(NAME test_hook_registry COMMAND test_hook_registry)
-add_test(NAME test_memory COMMAND test_memory)
-add_test(NAME test_draw_primitives COMMAND test_draw_primitives)
-add_test(NAME test_telemetry COMMAND test_telemetry)
-add_test(NAME test_update_checker COMMAND test_update_checker)
-add_test(NAME test_installer COMMAND test_installer)
-add_test(NAME test_crash_reporter COMMAND test_crash_reporter)
-add_test(NAME test_hash_key_and_script_call COMMAND test_hash_key_and_script_call)
-add_test(NAME test_build_info COMMAND test_build_info)
-add_test(NAME test_bootstrap COMMAND test_bootstrap $<TARGET_FILE:asi_probe> $<TARGET_FILE:asi_probe_refuses>
-    $<TARGET_FILE:asi_probe_init_crash>)
-add_test(NAME test_asi_plugins COMMAND test_asi_plugins $<TARGET_FILE:asi_probe> $<TARGET_FILE:asi_probe_refuses>
-    $<TARGET_FILE:asi_probe_init_crash>)
-add_test(NAME crabe_fate COMMAND crabe_fate)
 
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_FOUND)
