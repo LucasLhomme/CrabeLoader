@@ -113,6 +113,9 @@ function Crabe.Mod.dispatchDraw()
             runLifecycleCallback(ownerOf(mod, i), "onDraw", mod.onDraw)
         end
     end
+    if Crabe.Zones and type(Crabe.Zones.DrawFade) == "function" then
+        pcall(Crabe.Zones.DrawFade)
+    end
     if Crabe.Debug and type(Crabe.Debug.Draw) == "function" then
         pcall(Crabe.Debug.Draw)
     end

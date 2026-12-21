@@ -1000,3 +1000,51 @@ function Crabe.Debug.Draw() end
 
 ---@return boolean
 function Crabe.Debug.InstallMenu() end
+
+--------------------------------------------------------------------------------
+-- Zone Triggers & Transitions (src/api/34_zones.lua)
+--------------------------------------------------------------------------------
+
+---@class ZoneActionDef
+---@field public fade? number|{ duration?: number, color?: number }
+---@field public teleport? number[]|{ x: number, y: number, z: number }
+---@field public sky? string|{ realm: string, blend?: number }
+---@field public lights? table<string, number|LightPresetEntry>
+---@field public level? string Target level name for cross-scene Game.LoadLevel transition.
+---@field public message? string Optional Game.ShowMessage text.
+---@field public callback? fun(trigger: table, x: number, y: number, z: number)
+
+---@class ZoneTriggerDef
+---@field public name string Unique trigger name.
+---@field public pos number[]|{ x: number, y: number, z: number }
+---@field public radius? number Sphere trigger radius (default 3.0).
+---@field public box? { hx?: number, hy?: number, hz?: number, x?: number, y?: number, z?: number }|number[]
+---@field public once? boolean Fire only once.
+---@field public cooldown? number Minimum seconds between activations.
+---@field public enabled? boolean Default true.
+---@field public color? number Packed 0xAABBGGRR wireframe color.
+---@field public onEnter? ZoneActionDef|fun(trigger: table, x: number, y: number, z: number)
+---@field public onExit? ZoneActionDef|fun(trigger: table, x: number, y: number, z: number)
+
+---@param def ZoneTriggerDef
+---@return table trigger
+function Game.AddZoneTrigger(def) end
+
+---@param name string
+---@return boolean removed
+function Game.RemoveZoneTrigger(name) end
+
+---@param name string
+---@param enabled boolean
+---@return boolean ok
+function Game.SetZoneTriggerEnabled(name, enabled) end
+
+function Game.ClearZoneTriggers() end
+
+---@return table[]
+function Game.ListZoneTriggers() end
+
+---@param targetPos number[]|{ x: number, y: number, z: number }
+---@param options? ZoneActionDef
+---@return boolean ok
+function Game.TeleportWithFade(targetPos, options) end
