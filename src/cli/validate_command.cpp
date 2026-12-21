@@ -91,12 +91,14 @@ namespace crabe::cli {
             report.entryScript = plan.entryScript;
             report.entryScriptExists = !plan.isEmpty();
             report.contentDirectories = plan.contentDirectories;
+            report.asiPlugins = plan.asiPlugins;
+            report.vfsOverrideCount = plan.vfsOverrideCount;
             report.contentOnly = plan.isContentOnly();
             if (plan.isEmpty()) {
                 report.findings.push_back(ValidateFinding{
                     Severity::Error,
-                    std::format("entry script '{}' does not exist, and '{}' holds no .lua file "
-                                "either",
+                    std::format("entry script '{}' does not exist, and '{}' holds no .lua file, "
+                                ".asi plugin, or VFS override asset either",
                                 plan.entryScript.string(), modDir.string()) });
             }
 
@@ -116,6 +118,10 @@ namespace crabe::cli {
                 });
             }
 
+            nlohmann::json asiPluginNames = nlohmann::json::array();
+            for (const std::filesystem::path& plugin : report.asiPlugins)
+                asiPluginNames.push_back(plugin.filename().generic_string());
+
             return nlohmann::json{
                 { "target", report.target.generic_string() },
                 { "hasManifest", report.hasManifest },
@@ -125,6 +131,8 @@ namespace crabe::cli {
                 { "entryScript", report.entryScript.generic_string() },
                 { "entryScriptExists", report.entryScriptExists },
                 { "contentDirectories", report.contentDirectories },
+                { "asiPlugins", asiPluginNames },
+                { "vfsOverrideCount", report.vfsOverrideCount },
                 { "contentOnly", report.contentOnly },
                 { "exitCode", report.exitCode() },
                 { "ok", report.exitCode() == 0 },
@@ -181,12 +189,15 @@ namespace crabe::cli {
             report.entryScript = plan.entryScript;
             report.entryScriptExists = !plan.isEmpty();
             report.contentDirectories = plan.contentDirectories;
+            report.asiPlugins = plan.asiPlugins;
+            report.vfsOverrideCount = plan.vfsOverrideCount;
             report.contentOnly = plan.isContentOnly();
             if (plan.isEmpty()) {
                 report.findings.push_back(ValidateFinding{
                     Severity::Warning,
-                    "no mod.json, no .lua file directly inside this folder, and no characters/ "
-                    "or skilltrees/ either; nothing will load" });
+                    "no mod.json, no .lua file or .asi plugin directly inside this folder, and "
+                    "no characters/, skilltrees/, or VFS override assets either; nothing will "
+                    "load" });
             }
             return report;
         }
@@ -231,6 +242,19 @@ namespace crabe::cli {
                 joined += dir;
             }
             out << "  content: " << joined << "/ (read by the loader at startup)\n";
+        }
+        if (!report.asiPlugins.empty()) {
+            std::string joined;
+            for (const std::filesystem::path& plugin : report.asiPlugins) {
+                if (!joined.empty())
+                    joined += ", ";
+                joined += plugin.filename().string();
+            }
+            out << "  plugins: " << joined << " (loaded as native .asi plugins)\n";
+        }
+        if (report.vfsOverrideCount > 0) {
+            out << "  vfs:     " << report.vfsOverrideCount
+                << " override file(s) (served by the VFS at runtime)\n";
         }
 
         if (report.contentOnly) {

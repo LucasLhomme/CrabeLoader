@@ -12,6 +12,7 @@
 #define CRABELOADER_DOMAIN_MOD_ENTRY_HPP_
 
 #include <array>
+#include <cstddef>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -34,18 +35,25 @@ namespace crabe::domain {
         std::vector<std::filesystem::path> looseScripts;
         std::vector<std::string> triedEntryNames;
         std::vector<std::string> contentDirectories;
+        std::vector<std::filesystem::path> asiPlugins;
+        std::size_t vfsOverrideCount{0};
 
         // Returns true if the folder contains neither an entry script nor loose scripts.
         [[nodiscard]] bool runsNothing() const noexcept;
 
-        // Returns true if the mod ships content directories but runs no Lua scripts.
+        // Returns true if the mod ships content directories, .asi plugins, or VFS overrides,
+        // but runs no Lua scripts.
         [[nodiscard]] bool isContentOnly() const noexcept;
 
-        // Returns true if the folder contains no scripts and no content directories.
+        // Returns true if the folder contains no scripts, content directories, .asi plugins,
+        // or VFS overrides.
         [[nodiscard]] bool isEmpty() const noexcept;
 
         // Formats content directories as a comma-separated string.
         [[nodiscard]] std::string describeContentDirectories() const;
+
+        // Formats detected non-Lua content (directories, .asi plugins, VFS overrides).
+        [[nodiscard]] std::string describeNonLuaContent() const;
 
         // Formats tried entry names as a comma-separated string.
         [[nodiscard]] std::string describeTriedEntryNames() const;
