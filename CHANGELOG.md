@@ -7,6 +7,30 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-21
+
+### Added
+- **Plugin API v3:** extended lifecycle and runtime callbacks for native `.asi` plugins.
+- **Early VFS bootstrap & `OpenGenieFile` hook:** priority-0 loose asset redirection initialized before game startup.
+- **Script VM `ScriptCall` & `HashKey`:** clean native invocation helpers and hash utilities.
+- **Engine patches:** Wwise music stream starvation fix (`[audio].fix_music_streams`), 256-bone palette widening (`[render].fix_bone_palette`), and opt-in CRT `_purecall` (R6025) caller watcher (`[fixes].watch_purecall`).
+- **CLI & developer tooling:** `crabe-cli validate` support for VFS/`.asi`/`.ini` mods, Steam manifest verification, clean-install sandbox helper, asset validator, `.DCT` converter, symbol indexer, log summary tool, and headless QA runner.
+- **Repository & CI standards:** added `.clang-format`, `.editorconfig`, `.gitattributes`, `.clang-tidy` / `scripts/lint.py` (Ninja x86 `lint` preset), and full CTest execution in GitHub Actions (22/22 tests).
+
+### Changed
+- **Portal & multiplayer extracted:** removed physical portal and multiplayer subsystems from core CrabeLoader so they can live in dedicated standalone `.asi` plugin projects.
+- **Repository reorganization:** grouped infrastructure headers/sources into 7 subdirectories, moved root samples and docs site into `examples/`, `templates/`, `scripts/`, and `docs/site/`, added layer READMEs, and synced documentation with the codebase.
+- **C++23 modularity & RAII refactor:** extracted shared text, Win32, mod discovery, profile check, and test harness helpers plus a `crabe_add_test_target` CMake macro; introduced `RvaDetour` and `SubsystemRegistry` for deterministic reverse-order shutdown; split `crash_reporter.cpp` into `crash_sink` and `crash_stackwalk`; decomposed oversized loader, dependency resolver, draw buffer, and render hook functions.
+
+### Fixed
+- **Crash reporter:** moved report and minidump writing from first-chance VEH to `SetUnhandledExceptionFilter` to eliminate false reports from handled exceptions, and enriched reports with thread roles, hook ownership, and module/stack context.
+- **Lua hook order:** ensured `LuaCall` installs before `.asi` plugins can claim `lua_pcall`, failing loudly instead of silently masking hook failures.
+- **`patchNamedChunk`:** fixed case handling and stopped overwriting previously armed chunk patch rules.
+- **Custom character SKUs:** fixed `skuForName` breaking `Game.CHARACTER_ROSTER` lookups and aligned custom character SKU allocation with `IGPGameFlow::GetIGPType`.
+- **Hook registry attribution:** expanded attribution capacity beyond 64 hooks.
+- **Engine stability:** added missing controller lock in `loadlevel` and hardened `Memory::isReadable` with SEH guards.
+- **CLI validation & docs:** fixed content-only VFS and `.asi` mod validation in `crabe-cli`, corrected verified RVA reference offsets/counts, and documented Wwise/PC 1.03 pitfalls.
+
 ## [1.1.1] - 2026-12-21
 
 ### Added
