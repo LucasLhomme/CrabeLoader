@@ -76,6 +76,11 @@ The loose file is read each time the engine requests that texture. A texture the
 * Each served texture is logged once per request in `loader.log` as `EngineAssetLoader: served loose override '<path>'` (capped at 500 lines).
 * Next to `DisneyInfinity3.exe`, an empty file named `crabe_disable_asset_override.txt` turns the substitution off, and `crabe_probe_asset_loader.txt` logs every texture request the engine makes (for diagnosing a texture that does not show up).
 
+### VFS Caveats
+
+* **Root files without `/` bypass `_root_.zip`:** Files requested without a directory separator (such as `tips.lua` or `namedcameras.lua`) are resolved outside `_root_.zip` (from `assets/data.zip`). Override them via loose file shadowing rather than placing them inside `_root_.zip`.
+* **Nested `.zip` archives inside `_root_.zip` are not mounted automatically:** Packing a `.zip` archive inside `_root_.zip` leaves its contents invisible to the engine. Store unpacked loose files directly at their expected internal paths.
+
 ---
 
 ## 4. Technical Specifications
