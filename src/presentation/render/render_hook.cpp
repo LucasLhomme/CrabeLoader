@@ -426,7 +426,7 @@ void RenderHook::paceFrame()
     }
 
     const long long spinTicks = frequency * 3 / 2000;
-    for (;;) {
+    while (true) {
         now = performanceNow();
         const long long remaining = _nextFrameTicks - now;
         if (remaining <= 0)

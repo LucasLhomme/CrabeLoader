@@ -31,12 +31,14 @@ class WheelCounter final {
         // Removes and returns the whole notches counted so far, signed like add(); a fraction stays.
         int32_t takeNotches()
         {
-            int32_t units = _units.load(std::memory_order_relaxed);
-            for (;;) {
-                int32_t notches = units / kUnitsPerNotch;
-                if (notches == 0) return 0;
-                if (_units.compare_exchange_weak(units, units - notches * kUnitsPerNotch, std::memory_order_relaxed))
-                    return notches;
+            int32_t currentUnits = _units.load(std::memory_order_relaxed);
+            while (true) {
+                const int32_t wholeNotches = currentUnits / kUnitsPerNotch;
+                if (wholeNotches == 0)
+                    return 0;
+                const int32_t remainingUnits = currentUnits - (wholeNotches * kUnitsPerNotch);
+                if (_units.compare_exchange_weak(currentUnits, remainingUnits, std::memory_order_relaxed))
+                    return wholeNotches;
             }
         }
 

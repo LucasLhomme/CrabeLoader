@@ -401,7 +401,7 @@ namespace {
         }
 
         std::optional<std::filesystem::path> folder = chooseFolder(options, texts);
-        for (;;) {
+        while (true) {
             if (!folder)
                 return kExitCancelled;
 

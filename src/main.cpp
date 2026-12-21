@@ -37,7 +37,7 @@ namespace {
     // Returns the folder of the game's executable, or the current folder if Windows cannot name it.
     std::filesystem::path executableDirectory() {
         std::wstring path(MAX_PATH, L'\0');
-        for (;;) {
+        while (true) {
             const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
             if (length == 0)
                 return std::filesystem::current_path();
@@ -222,7 +222,7 @@ bool APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 
 int main()
 {
-    DllMain(GetModuleHandle(NULL), DLL_PROCESS_ATTACH, NULL);
+    DllMain(GetModuleHandle(nullptr), DLL_PROCESS_ATTACH, nullptr);
     crabe::shared::Logger::getInstance().info("CrabeLoader started.");
 
     return 0;

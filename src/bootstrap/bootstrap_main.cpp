@@ -31,7 +31,7 @@ namespace {
     std::filesystem::path executableDirectory()
     {
         std::wstring path(MAX_PATH, L'\0');
-        for (;;) {
+        while (true) {
             const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
             if (length == 0)
                 return std::filesystem::current_path();

@@ -48,26 +48,6 @@ jobs:
             exit 1
           fi
 
-      - name: Run VFS Override Tests
+      - name: Run Full Test Suite (CTest)
         run: |
-          .\build\Release\test_vfs_override.exe
-
-      - name: Run Draw Primitives & Pad Tests
-        run: |
-          .\build\Release\test_draw_primitives.exe
-
-      - name: Run CRABE-FATE Regression Suite
-        run: |
-          .\build\Release\crabe_fate.exe
-
-      - name: Run Update Check Tests
-        run: |
-          .\build\Release\test_update_checker.exe
-
-      - name: Run Installer Tests
-        run: |
-          .\build\Release\test_installer.exe
-
-      - name: Run Lua API Suite
-        run: |
-          python tests/run_lua_tests.py
+          ctest --test-dir build -C Release --output-on-failure
