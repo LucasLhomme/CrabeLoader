@@ -98,6 +98,8 @@ own.
 | `ProgressionTree` | recommended | name of a real `assets/gamedb/core/<x>.lua` |
 | `Icon` | no | omit to fall back to `HUD_PlayerIcons_Default` |
 | `Description`, `MetaData` | no | localisation key and brand/filter tags |
+| `GatewayPlayset` | no | `playset` field of the injected figure slot, e.g. `"Dory"`. Empty means Toy Box only: outside the Toy Box the game rejects a figure whose playset does not name the zone's `PlaysetProperties`, and the avatar stays `AV_Proxy` |
+| `GatewayPackage`, `GatewayDisplayName` | no | `package` and `displayName` fields of the injected figure slot |
 
 Raises if `Name` is missing, if `baseCharacter` is passed, or if the `Name` or
 the resulting `sku_id` is already in the grid.
@@ -235,7 +237,7 @@ are handled by the loader at boot.
 
 **Step 3 — deploy** this mod folder into the game's `mods/`, and `skilltrees/`
 into the game folder.
-`test_game.ps1` does this, but it also rebuilds the DLL and ends on a blocking
+`tests/test_game.ps1` does this, but it also rebuilds the DLL and ends on a blocking
 log tail; a plain copy suffices when no C++ changed.
 
 **Step 4 — verify** in `loader.log`:

@@ -19,13 +19,13 @@ Only the landing page (`src/content/docs/index.mdx`), the theme and the site con
 Node.js 22.12 or later:
 
 ```powershell
-cd website
+cd docs/site
 npm install
 npm run dev      # http://localhost:4321/CrabeLoader/, rebuilt as you save
 npm run build    # the full site in dist/, then the link check
 ```
 
-`npm run dev` copies the Markdown once when it starts; restart it after editing a file outside `website/`.
+`npm run dev` copies the Markdown once when it starts; restart it after editing a file outside `docs/site/`.
 
 ## How a source file becomes a page
 

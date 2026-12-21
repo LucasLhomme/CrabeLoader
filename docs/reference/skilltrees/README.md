@@ -1,7 +1,7 @@
-# skilltrees/reference/ -- per-character ProgressionTable variables
+# docs/reference/skilltrees/ -- per-character ProgressionTable variables
 
 Auto-generated from the game's own gamedb/core/*.lua (decompiled with unluac).
-See ../README.md for how to use these in a `.patch` file: any row here is
+See ../../../examples/skilltrees/README.md for how to use these in a `.patch` file: any row here is
 `ProgressionTable.BaseValues.<Key>.<Field>` or `ProgressionTable.Upgrades.<Key>.<Field>`.
 
 | Character | ProgressionTree | BaseValues | Upgrades | File |

@@ -118,7 +118,7 @@ jobs:
           cp build/Release/CrabeInstaller.exe package/
 
           # Copy mod template and EmmyLua documentation
-          cp -r mods/_template package/mods/
+          mkdir -p package/mods/_template && cp -r templates/mod/* package/mods/_template/
           mkdir -p package/docs
           cp docs/crabe_api.def.lua package/docs/
           mkdir -p package/sdk
