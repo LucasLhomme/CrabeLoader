@@ -8,8 +8,8 @@
 ** Authors: @LucasLhomme
 */
 
-#include "infrastructure/crash_handler.hpp"
-#include "infrastructure/crash_reporter.hpp"
+#include "infrastructure/diagnostics/crash_handler.hpp"
+#include "infrastructure/diagnostics/crash_reporter.hpp"
 
 #include <windows.h>
 

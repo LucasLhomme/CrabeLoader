@@ -21,8 +21,8 @@
 #include <d3d11.h>
 #include <windows.h>
 
-#include "infrastructure/crash_handler.hpp"
-#include "infrastructure/hook.hpp"
+#include "infrastructure/diagnostics/crash_handler.hpp"
+#include "infrastructure/hooking/hook.hpp"
 #include "shared/logger.hpp"
 
 namespace crabe::infrastructure::patch {

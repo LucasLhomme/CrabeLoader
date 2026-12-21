@@ -10,7 +10,7 @@
 
 #include "presentation/imgui_bindings.hpp"
 #include "presentation/draw_buffer.hpp"
-#include "infrastructure/lua_call.hpp"
+#include "infrastructure/scripting/lua_call.hpp"
 #include "shared/logger.hpp"
 #include "imgui/imgui.h"
 

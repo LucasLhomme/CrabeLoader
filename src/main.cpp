@@ -8,7 +8,7 @@
 ** Authors: @LucasLhomme
 */
 
-#include "infrastructure/proxy.hpp"
+#include "infrastructure/runtime/proxy.hpp"
 #include <windows.h>
 #include <array>
 #include <filesystem>
@@ -23,14 +23,14 @@
 #include "application/plugin_api.hpp"
 #include "domain/config.hpp"
 #include "domain/game_profile.hpp"
-#include "infrastructure/asi_loader.hpp"
-#include "infrastructure/crash_reporter.hpp"
-#include "infrastructure/engine_resolution.hpp"
-#include "infrastructure/entry_point_hook.hpp"
-#include "infrastructure/hook_registry.hpp"
-#include "infrastructure/loader_instance.hpp"
-#include "infrastructure/vfs_hook.hpp"
-#include "infrastructure/vfs_override_manager.hpp"
+#include "infrastructure/runtime/asi_loader.hpp"
+#include "infrastructure/diagnostics/crash_reporter.hpp"
+#include "infrastructure/engine/engine_resolution.hpp"
+#include "infrastructure/hooking/entry_point_hook.hpp"
+#include "infrastructure/hooking/hook_registry.hpp"
+#include "infrastructure/runtime/loader_instance.hpp"
+#include "infrastructure/vfs/vfs_hook.hpp"
+#include "infrastructure/vfs/vfs_override_manager.hpp"
 #include "presentation/render_hook.hpp"
 
 namespace {

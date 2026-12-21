@@ -18,7 +18,7 @@
 #include <windows.h>
 
 #include "presentation/overlay.hpp"
-#include "infrastructure/hook.hpp"
+#include "infrastructure/hooking/hook.hpp"
 
 namespace crabe::presentation {
 

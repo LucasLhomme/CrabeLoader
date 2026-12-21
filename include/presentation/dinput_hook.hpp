@@ -15,7 +15,7 @@
 #include <cstdint>
 #include <string>
 
-#include "infrastructure/hook.hpp"
+#include "infrastructure/hooking/hook.hpp"
 #include "presentation/wheel_counter.hpp"
 
 struct IDirectInputDevice8A;

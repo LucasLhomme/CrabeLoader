@@ -26,8 +26,8 @@
 #include "application/loader.hpp"
 #include "application/plugin_api.hpp"
 #include "domain/config.hpp"
-#include "infrastructure/crash_handler.hpp"
-#include "infrastructure/crash_reporter.hpp"
+#include "infrastructure/diagnostics/crash_handler.hpp"
+#include "infrastructure/diagnostics/crash_reporter.hpp"
 #include "shared/logger.hpp"
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);

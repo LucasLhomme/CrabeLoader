@@ -16,7 +16,7 @@
 #include "presentation/dinput_hook.hpp"
 #include "presentation/input_hook.hpp"
 #include "presentation/input_remap.hpp"
-#include "infrastructure/lua_call.hpp"
+#include "infrastructure/scripting/lua_call.hpp"
 #include "shared/logger.hpp"
 
 namespace crabe::presentation {

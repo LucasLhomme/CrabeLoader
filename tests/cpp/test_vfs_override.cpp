@@ -20,7 +20,7 @@
 
 #include "domain/config.hpp"
 #include "domain/game_profile.hpp"
-#include "infrastructure/vfs_override_manager.hpp"
+#include "infrastructure/vfs/vfs_override_manager.hpp"
 
 namespace {
 

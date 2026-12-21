@@ -18,10 +18,10 @@
 
 #include "presentation/input_hook.hpp"
 #include "application/loader.hpp"
-#include "infrastructure/message_hook.hpp"
+#include "infrastructure/hooking/message_hook.hpp"
 #include "application/lua_runtime.hpp"
-#include "infrastructure/lua_call.hpp"
-#include "infrastructure/memory.hpp"
+#include "infrastructure/scripting/lua_call.hpp"
+#include "infrastructure/hooking/memory.hpp"
 #include "presentation/render_hook.hpp"
 #include "shared/logger.hpp"
 #include "application/embedded_api.hpp"

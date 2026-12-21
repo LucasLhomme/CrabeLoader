@@ -11,7 +11,7 @@
 
 #include <windows.h>
 
-#include "infrastructure/loader_instance.hpp"
+#include "infrastructure/runtime/loader_instance.hpp"
 #include "installer/game_installer.hpp"
 #include "installer/install_plan.hpp"
 #include "installer/sha256.hpp"

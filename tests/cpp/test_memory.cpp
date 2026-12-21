@@ -16,7 +16,7 @@
 #include <string>
 #include <windows.h>
 
-#include "infrastructure/memory.hpp"
+#include "infrastructure/hooking/memory.hpp"
 
 namespace {
 

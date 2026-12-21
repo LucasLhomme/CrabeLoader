@@ -15,8 +15,8 @@
 #include "presentation/overlay.hpp"
 #include "application/loader.hpp"
 #include "domain/config.hpp"
-#include "infrastructure/vfs_override_manager.hpp"
-#include "infrastructure/vfs_hook.hpp"
+#include "infrastructure/vfs/vfs_override_manager.hpp"
+#include "infrastructure/vfs/vfs_hook.hpp"
 #include "shared/logger.hpp"
 #include "shared/build_info.hpp"
 
