@@ -221,6 +221,7 @@ set(CRABELOADER_CORE_SOURCES
     src/infrastructure/engine/engine_free_camera.cpp
     src/infrastructure/engine/engine_gateway.cpp
     src/infrastructure/engine/engine_kinematics.cpp
+    src/infrastructure/engine/engine_lights.cpp
     src/infrastructure/engine/engine_meridian.cpp
     src/infrastructure/engine/engine_resolution.cpp
     src/infrastructure/engine/engine_startup.cpp
@@ -602,6 +603,26 @@ crabe_add_test_target(test_memory
         tests/cpp/test_memory.cpp
         src/infrastructure/hooking/memory.cpp
     INCLUDES include
+)
+
+crabe_add_test_target(test_lights
+    SOURCES
+        tests/cpp/test_lights.cpp
+        src/infrastructure/engine/engine_lights.cpp
+        src/infrastructure/engine/game_profile_detect.cpp
+        src/domain/game_profile.cpp
+        src/infrastructure/hooking/memory.cpp
+        src/infrastructure/diagnostics/crash_handler.cpp
+        src/infrastructure/diagnostics/crash_sink.cpp
+        src/infrastructure/diagnostics/crash_stackwalk.cpp
+        src/infrastructure/diagnostics/crash_reporter.cpp
+        src/infrastructure/hooking/hook_registry.cpp
+        src/shared/logger.cpp
+        src/shared/version.cpp
+        "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+    DEPENDS crabe_build_stamp
+    INCLUDES include include/domain include/infrastructure include/shared src "${CRABE_BUILD_STAMP_DIR}"
+    LIBS dbghelp nlohmann_json::nlohmann_json
 )
 
 crabe_add_test_target(test_draw_primitives

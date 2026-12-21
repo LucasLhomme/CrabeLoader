@@ -10,9 +10,13 @@
 
 #include "infrastructure/engine/engine_sky.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <cstring>
 #include <windows.h>
 
+#include "domain/game_profile.hpp"
+#include "infrastructure/diagnostics/crash_handler.hpp"
 #include "infrastructure/hooking/memory.hpp"
 #include "infrastructure/scripting/script_call.hpp"
 #include "infrastructure/scripting/script_natives.hpp"
@@ -21,6 +25,8 @@
 namespace {
 
     using crabe::infrastructure::script_natives::bytesAt;
+    using GetRealmCrcFn = std::uint32_t(__stdcall*)(const char* realmName);
+    using SetBlendAmountAllFn = void(__thiscall*)(void* realmMgr, std::uint32_t crc, float amount, float clampMax);
 
     constexpr const char* kNative = "RealmManager_LoadSkyDomeInZone";
     constexpr const char* kSymbol = "Script_RealmManager_LoadSkyDomeInZone";
@@ -69,6 +75,20 @@ void EngineSky::resolveOnce()
 
     _handler = handler;
     logger.info("EngineSky: resolved {} (rva 0x{:X}).", kNative, handler - base);
+
+    if (const crabe::domain::GameProfile* profile = crabe::domain::activeProfile()) {
+        const std::uint32_t mgrRva = profile->engineSymbolRva("g_RealmManager");
+        const std::uint32_t crcRva = profile->engineSymbolRva("RealmManager::GetRealmCrc");
+        const std::uint32_t blendRva = profile->engineSymbolRva("RealmManager::SetBlendAmountAll");
+        if (mgrRva != crabe::domain::kUnmeasured
+            && crcRva != crabe::domain::kUnmeasured
+            && blendRva != crabe::domain::kUnmeasured) {
+            _realmMgrGlobal = base + mgrRva;
+            _getRealmCrc = base + crcRva;
+            _setBlendAmountAll = base + blendRva;
+            logger.info("EngineSky: resolved RealmManager blend symbols (SetBlendAmountAll rva 0x{:X}).", blendRva);
+        }
+    }
 }
 
 bool EngineSky::loadSkyDome(const std::string& realmName)
@@ -90,6 +110,44 @@ bool EngineSky::loadSkyDome(const std::string& realmName)
     }
     crabe::shared::Logger::getInstance().info("EngineSky: sky '{}' {}.", realmName, outcome);
     return completed;
+}
+
+std::optional<std::uint32_t> EngineSky::getRealmCrc(const std::string& realmName)
+{
+    resolveOnce();
+    if (!_getRealmCrc || realmName.empty())
+        return std::nullopt;
+
+    std::optional<std::uint32_t> crc;
+    const bool completed = CrashHandler::runGuarded(
+        [&] {
+            crc = reinterpret_cast<GetRealmCrcFn>(_getRealmCrc)(realmName.c_str());
+        },
+        "EngineSky::getRealmCrc");
+    return completed ? crc : std::nullopt;
+}
+
+bool EngineSky::setBlendAmount(std::uint32_t realmCrc, float amount, float clampMax)
+{
+    resolveOnce();
+    if (!_realmMgrGlobal || !_setBlendAmountAll || !std::isfinite(amount) || !std::isfinite(clampMax))
+        return false;
+
+    const float clampedMax = std::max(0.0f, clampMax);
+    const float clampedAmount = std::clamp(amount, 0.0f, clampedMax);
+    bool ok = false;
+    const bool completed = CrashHandler::runGuarded(
+        [&] {
+            if (!crabe::memory::isReadable(_realmMgrGlobal, sizeof(void*)))
+                return;
+            void* mgr = *reinterpret_cast<void* const*>(_realmMgrGlobal);
+            if (!mgr)
+                return;
+            reinterpret_cast<SetBlendAmountAllFn>(_setBlendAmountAll)(mgr, realmCrc, clampedAmount, clampedMax);
+            ok = true;
+        },
+        "EngineSky::setBlendAmount");
+    return completed && ok;
 }
 
 } // namespace crabe::infrastructure

@@ -140,6 +140,15 @@ namespace {
         { "CAkMusicPBI::SeekOnStarvation",          0x0152C560 },
         { "CAkVPLSrcCbxNode::SeekReturnSite",       0x015745F2 },
         { "_purecall",                              0x00EB9B85 },
+        { "g_ZoneMgr",                              0x01E5F548 },
+        { "ZoneManager::FindWorldNodeByName",       0x00F9F1F0 },
+        { "RefCountedPtr::Release",                 0x0023DA40 },
+        { "Renderer::Light::SetIntensity",          0x0023CA30 },
+        { "Renderer::Light::SetFalloffRadius",      0x0023CC90 },
+        { "LightingMgr::s_Revision",                0x01C16CF0 },
+        { "g_RealmManager",                         0x01E035B4 },
+        { "RealmManager::GetRealmCrc",              0x002F32F0 },
+        { "RealmManager::SetBlendAmountAll",        0x002F3440 },
     };
 
     constexpr crabe::domain::GameProfile kKnownProfiles[] = {

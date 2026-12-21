@@ -798,3 +798,76 @@ function Game.ZoneString(key, zone) end
 --- Changes the active player avatar to the specified SKU ID.
 ---@param skuId number
 function Avatar_ChangeAvatar(skuId) end
+
+--------------------------------------------------------------------------------
+-- World Lights & Sky Blending (src/api/33_lights.lua)
+--------------------------------------------------------------------------------
+
+---@class LightInfo
+---@field public intensity number Current light intensity.
+---@field public r number Diffuse red channel (sRGB by default, linear if requested).
+---@field public g number Diffuse green channel (sRGB by default, linear if requested).
+---@field public b number Diffuse blue channel (sRGB by default, linear if requested).
+---@field public falloff number Light falloff radius.
+---@field public vtableRva number Verified Renderer::Light vtable RVA.
+
+---@class LightPresetEntry
+---@field public intensity? number
+---@field public color? number[] RGB array { r, g, b }
+---@field public falloff? number
+---@field public linear? boolean When true, color values are already in linear space.
+
+---@class SkyBlendOptions
+---@field public from? number Starting blend weight (0..1, default 0).
+---@field public target? number Target blend weight (0..1, default 1).
+---@field public swapAtEnd? boolean Call Game.LoadSkyDome at completion.
+---@field public onComplete? fun(ok: boolean, realmName: string) Completion callback.
+
+--- Sets the intensity of a named world light without reloading the map.
+---@param name string World node name of the light.
+---@param intensity number New intensity value.
+---@return boolean ok
+function Game.SetWorldPointLightIntensity(name, intensity) end
+
+--- Sets the diffuse RGB color of a named world light.
+---@param name string World node name of the light.
+---@param r number Red (0..1 sRGB by default).
+---@param g number Green (0..1 sRGB by default).
+---@param b number Blue (0..1 sRGB by default).
+---@param isLinear? boolean When true, bypasses sRGB-to-linear conversion.
+---@return boolean ok
+function Game.SetWorldLightColor(name, r, g, b, isLinear) end
+
+--- Sets the falloff radius of a named world light.
+---@param name string World node name of the light.
+---@param radius number Non-negative falloff radius.
+---@return boolean ok
+function Game.SetWorldLightFalloff(name, radius) end
+
+--- Reads intensity, RGB color, falloff radius, and vtable RVA of a named world light.
+---@param name string World node name of the light.
+---@param asLinear? boolean When true, returns color channels in linear space.
+---@return LightInfo? info
+function Game.GetWorldLightInfo(name, asLinear) end
+
+--- Applies a batch preset of light settings keyed by node name.
+---@param preset table<string, number|LightPresetEntry>
+---@return number applied Count of successfully updated lights.
+---@return string[] failed Sorted list of light names that could not be updated.
+function Game.ApplyLightPreset(preset) end
+
+--- Sets the blend weight (0..1) of a sky realm without clearing other realms.
+---@param realmName string Realm name under realms/.
+---@param weight number Blend weight clamped to [0..1].
+---@return boolean ok
+function Game.SetSkyBlend(realmName, weight) end
+
+--- Cancels any active Game.BlendToSky transition.
+function Game.CancelSkyBlend() end
+
+--- Smoothly blends a sky realm weight over duration seconds.
+---@param realmName string Realm name under realms/.
+---@param duration number Duration in seconds.
+---@param options? SkyBlendOptions|fun(ok: boolean, realmName: string)
+---@return boolean ok
+function Game.BlendToSky(realmName, duration, options) end
