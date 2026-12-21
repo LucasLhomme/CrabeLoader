@@ -157,6 +157,7 @@ namespace {
         { "OpenGenieFile",                          0x0001CB10 },
         { "CAkMusicPBI::SeekOnStarvation",          0x0152C560 },
         { "CAkVPLSrcCbxNode::SeekReturnSite",       0x015745F2 },
+        { "_purecall",                              0x00EB9B85 },
     };
 
     constexpr crabe::domain::GameProfile kKnownProfiles[] = {
@@ -225,6 +226,12 @@ namespace crabe::domain {
     std::uint32_t GameProfile::wwiseMusicSeekCallerRva() const noexcept
     {
         return engineSymbolRva("CAkVPLSrcCbxNode::SeekReturnSite");
+    }
+
+    // Resolves the RVA of the CRT _purecall handler (R6025), or kUnmeasured if absent.
+    std::uint32_t GameProfile::pureCallRva() const noexcept
+    {
+        return engineSymbolRva("_purecall");
     }
 
     // Finds a patch site specification by its descriptive name.

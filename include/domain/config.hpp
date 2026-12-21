@@ -123,6 +123,7 @@ namespace crabe::domain {
         [[nodiscard]] bool updateCheckEnabled() const noexcept { return _updateCheckEnabled; }
         [[nodiscard]] bool skipStartupLogos() const noexcept { return _skipStartupLogos; }
         [[nodiscard]] bool igpCustomSkus() const noexcept { return _igpCustomSkus; }
+        [[nodiscard]] bool watchPureCall() const noexcept { return _watchPureCall; }
         [[nodiscard]] bool looseOverPacked() const noexcept { return _looseOverPacked; }
         [[nodiscard]] bool fixMusicStreams() const noexcept { return _fixMusicStreams; }
         [[nodiscard]] bool fixBonePalette() const noexcept { return _fixBonePalette; }
@@ -178,6 +179,7 @@ namespace crabe::domain {
         bool _updateCheckEnabled{true};
         bool _skipStartupLogos{false};
         bool _igpCustomSkus{true};
+        bool _watchPureCall{true};
         bool _looseOverPacked{true};
         bool _fixMusicStreams{true};
         bool _fixBonePalette{true};
