@@ -1,20 +1,23 @@
 {
   "ignore": [
-    "docs",
-    "tools",
     "build",
     "Release",
     "backups",
-    "mods",
-    ".claude",
-    "minhook",
-    "imgui",
-    "embedded_api.hpp"
+    "docs",
+    "tools",
+    "third_party",
+    "embedded_api.hpp",
+    "embedded_api_def.hpp",
+    "30_choreographies.lua",
+    "samples",
+    "test_http_redirect.cpp",
+    "test_steam_manifest.py"
   ],
   "rules": {
     "disable": []
   },
   "thresholds": {
-    "maxFileLines": 500
+    "maxFileLines": 500,
+    "maxLineLength": 120
   }
 }

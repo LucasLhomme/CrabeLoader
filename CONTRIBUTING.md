@@ -173,6 +173,7 @@ Do not put comments inside a function body.
    * Direct3D 11 API calls are **only** permitted on the render thread inside `RenderHook::hkPresent`.
    * Lua VM calls are **only** permitted on the engine script thread inside `Loader::runTicks`.
    * Never invoke the Lua VM directly from `Present` — use the decoupled `DrawBuffer` command pipeline.
+5. **Static analysis:** `python scripts/lint.py [paths...]` runs clang-tidy with the repo's [`.clang-tidy`](.clang-tidy) (bugs, modernize, RAII, `explicit`/`override`, cognitive complexity > 25). It needs Visual Studio's *C++ CMake tools* and a clang-tidy (VS's *C++ Clang tools* component, or LLVM on `PATH`); the first run configures `build/lint` (a few minutes), `--no-configure` reuses it.
 
 ### Lua Runtime & Embedded API (`src/api/`)
 
@@ -202,6 +203,7 @@ Before submitting your PR, ensure:
 - [ ] Target branch is set to **`dev`** (not `main`).
 - [ ] Code builds without warnings under MSVC (`/W4` or equivalent).
 - [ ] No raw `new`/`delete` or unmanaged Win32 memory handles.
+- [ ] `python scripts/lint.py <the files you touched>` adds no new finding.
 - [ ] If `src/api/` was edited, `python tools/embed_api.py` was executed and `embedded_api.hpp` was updated.
 - [ ] `python tools/check_headers.py` passes, and any file you created carries the header.
 - [ ] Commits follow Conventional Commits formatting (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`).
