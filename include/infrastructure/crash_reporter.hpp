@@ -2,7 +2,7 @@
 ** CrabeLoader
 ** File description:
 ** Declares what the loader writes down when the game dies: module+RVA frames plus context.
-** Installs as a vectored handler and allocates nothing at fault time; buffers are preallocated.
+** Installs an unhandled exception filter and allocates nothing at fault time (static buffers).
 ** Cannot name a mod faulting inside draw: Lua picks the mod there, so C++ never learns which.
 **
 ** Authors: @LucasLhomme

@@ -654,6 +654,35 @@ else()
     target_compile_options(test_installer PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+add_executable(test_crash_reporter
+    tests/cpp/test_crash_reporter.cpp
+    src/infrastructure/crash_reporter.cpp
+    src/infrastructure/crash_handler.cpp
+    src/infrastructure/hook_registry.cpp
+    src/shared/logger.cpp
+    src/shared/version.cpp
+    "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+)
+add_dependencies(test_crash_reporter crabe_build_stamp)
+target_include_directories(test_crash_reporter PRIVATE
+    include
+    include/infrastructure
+    include/shared
+    src
+    "${CRABE_BUILD_STAMP_DIR}"
+)
+target_link_libraries(test_crash_reporter PRIVATE dbghelp nlohmann_json::nlohmann_json)
+target_compile_definitions(test_crash_reporter PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    _CRT_SECURE_NO_WARNINGS
+)
+if(MSVC)
+    target_compile_options(test_crash_reporter PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(test_crash_reporter PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 # test_asi_plugins loads three real plugins built here: asi_probe starts and drives the plugin API,
 # asi_probe_refuses returns FALSE from DllMain, asi_probe_init_crash faults in CrabePluginInit.
 foreach(probe IN ITEMS asi_probe asi_probe_refuses asi_probe_init_crash)
@@ -927,6 +956,7 @@ add_test(NAME test_draw_primitives COMMAND test_draw_primitives)
 add_test(NAME test_telemetry COMMAND test_telemetry)
 add_test(NAME test_update_checker COMMAND test_update_checker)
 add_test(NAME test_installer COMMAND test_installer)
+add_test(NAME test_crash_reporter COMMAND test_crash_reporter)
 add_test(NAME test_build_info COMMAND test_build_info)
 add_test(NAME test_bootstrap COMMAND test_bootstrap $<TARGET_FILE:asi_probe> $<TARGET_FILE:asi_probe_refuses>
     $<TARGET_FILE:asi_probe_init_crash>)
