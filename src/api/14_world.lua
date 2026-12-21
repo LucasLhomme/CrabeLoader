@@ -219,6 +219,24 @@ local function releaseFreeCam()
     end
 end
 
+-- Lock controller '0' before UI_LaunchLevel when no controller is locked yet.
+-- Launching from the title screen skips initial avatar creation without it;
+-- System_LockController expects the string '0', never integer 0.
+local function ensureControllerLocked()
+    local getLockedIndex = rawget(_G, "GetLockedControllerIndex")
+    if type(getLockedIndex) == "function" then
+        local ok, idx = pcall(getLockedIndex, 0)
+        if ok and type(idx) == "number" and idx >= 0 then
+            return
+        end
+    end
+
+    local ok, lockController = pcall(Crabe.native, "System_LockController", "Game.LoadLevel")
+    if ok and type(lockController) == "function" then
+        pcall(lockController, "0")
+    end
+end
+
 -- Launches transition to the specified level name.
 function Game.LoadLevel(levelName, force)
     if type(levelName) ~= "string" or levelName == "" then
@@ -230,6 +248,7 @@ function Game.LoadLevel(levelName, force)
     end
 
     releaseFreeCam()
+    ensureControllerLocked()
     Crabe.native("UI_LaunchLevel", "Game.LoadLevel")(levelName, "world", true, true, false)
     return levelName
 end
