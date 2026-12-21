@@ -42,6 +42,7 @@
 #include "infrastructure/patch/patch_borderless.hpp"
 #include "infrastructure/patch/patch_keybind.hpp"
 #include "infrastructure/patch/patch_resolution.hpp"
+#include "infrastructure/patch/patch_wwise_music.hpp"
 #include "presentation/dinput_hook.hpp"
 #include "presentation/input_hook.hpp"
 #include "presentation/input_remap.hpp"
@@ -751,6 +752,14 @@ bool Loader::initialize()
     if (!crabe::infrastructure::VfsHook::get().isHooked())
         crabe::infrastructure::VfsHook::get().initialize(config.looseOverPacked());
     crabe::infrastructure::EngineAssetLoader::get().initialize();
+    if (!config.fixMusicStreams()) {
+        logger.info("Loader: Wwise music stream fix disabled by crabe.toml ([audio].fix_music_streams = false).");
+    } else if (decision != crabe::domain::LoadDecision::Supported) {
+        logger.warning("Loader: Wwise music stream fix skipped ({}); requires a measured game profile.",
+                       crabe::domain::describe(decision));
+    } else {
+        crabe::infrastructure::patch::PatchWwiseMusic::get().install();
+    }
     crabe::infrastructure::portal::PortalService::Instance().Initialize();
 
 #if !CRABELOADER_WITH_MULTIPLAYER
@@ -778,6 +787,7 @@ void Loader::uninitialize()
     crabe::multiplayer::application::MultiplayerManager::getInstance().uninitialize();
 #endif
     crabe::infrastructure::HttpRedirect::get().uninitialize();
+    crabe::infrastructure::patch::PatchWwiseMusic::get().remove();
     crabe::infrastructure::EngineAssetLoader::get().uninitialize();
     crabe::infrastructure::VfsHook::get().uninitialize();
     crabe::infrastructure::VfsOverrideManager::get().clear();

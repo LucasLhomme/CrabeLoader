@@ -4,7 +4,7 @@
 
 Community reference of verified Relative Virtual Addresses (RVAs) for **Disney Infinity 3.0: Gold Edition (Steam)** (`TimeDateStamp = 0x5851C5D1`, ImageBase `0x00400000`), organized by engine subsystem.
 
-- **Unique verified RVAs**: `270`
+- **Unique verified RVAs**: `272`
 - **Target binary**: `DisneyInfinity3.exe` (Win32 x86)
 
 ---
@@ -204,12 +204,14 @@ Community reference of verified Relative Virtual Addresses (RVAs) for **Disney I
 | `kFadeSystemInstances` | `0x1E012C0` | `.data` |  |
 | `kChoreographyManagerSingleton` | `0x1E89324` | `.data` |  |
 
-## Audio & VFX (2)
+## Audio & VFX (4)
 
 | Symbol | RVA | Section | Notes |
 | :--- | :--- | :--- | :--- |
 | `kSkinSwapperStart` | `0xF76D80` | `.text` |  |
 | `kSkinSwapperEnd` | `0xF76DB0` | `.text` |  |
+| `CAkMusicPBI::SeekOnStarvation` | `0x152C560` | `.text` | CAkMusicPBI vtable slot 13 (+0x34, __thiscall, ret 4) |
+| `CAkVPLSrcCbxNode::SeekReturnSite` | `0x15745F2` | `.text` | Return address after slot 13 call (0x15745F0) in CAkVPLSrcCbxNode |
 
 ## Core Engine & Memory (103)
 
