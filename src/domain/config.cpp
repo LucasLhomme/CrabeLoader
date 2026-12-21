@@ -39,6 +39,28 @@ namespace crabe::domain {
             "profiles", "quarantine",
         };
 
+        // Flattens scalar TOML nodes into dotted "section.key" -> string entries.
+        void flattenTomlTable(const toml::table& table, const std::string& prefix,
+                              std::map<std::string, std::string>& out)
+        {
+            for (auto&& [k, node] : table) {
+                const std::string key = prefix.empty()
+                    ? std::string(k.str())
+                    : std::format("{}.{}", prefix, k.str());
+                if (const auto* sub = node.as_table()) {
+                    flattenTomlTable(*sub, key, out);
+                } else if (const auto* str = node.as_string()) {
+                    out.insert_or_assign(key, str->get());
+                } else if (const auto* flag = node.as_boolean()) {
+                    out.insert_or_assign(key, flag->get() ? "true" : "false");
+                } else if (const auto* num = node.as_integer()) {
+                    out.insert_or_assign(key, std::to_string(num->get()));
+                } else if (const auto* dbl = node.as_floating_point()) {
+                    out.insert_or_assign(key, std::format("{:g}", dbl->get()));
+                }
+            }
+        }
+
         // Constructs a structured configuration diagnostic.
         [[nodiscard]] ConfigDiagnostic makeDiagnostic(ConfigError code, const std::filesystem::path& file,
                                                       std::string message)
@@ -405,6 +427,7 @@ namespace crabe::domain {
         }
 
         collectIgnored(root, kKnownTopLevelKeys, "", config._ignoredKeys);
+        flattenTomlTable(root, "", config._flatValues);
 
         if (config._profiles.empty()) {
             config._activeProfileFound = true;
@@ -468,6 +491,29 @@ namespace crabe::domain {
         Config config;
         config._diagnostic = std::move(parsed.error());
         return config;
+    }
+
+    // Returns a scalar configuration value by dotted key, falling back to built-in defaults.
+    std::optional<std::string> Config::value(std::string_view dottedKey) const
+    {
+        if (dottedKey.empty())
+            return std::nullopt;
+        if (dottedKey == "general.language") return _language;
+        if (dottedKey == "general.logLevel") return _logLevel;
+        if (dottedKey == "general.profile") return _activeProfile;
+        if (dottedKey == "display.windowMode") return std::string(windowModeName(_windowMode));
+        if (dottedKey == "display.frameLimit") return std::to_string(_frameLimit);
+        if (dottedKey == "keybinds.hotReload") return _hotReloadKeybind;
+        if (dottedKey == "keybinds.devOverlay") return _devOverlayKeybind;
+        if (dottedKey == "multiplayer.enabled") return _multiplayerEnabled ? "true" : "false";
+        if (dottedKey == "updates.check") return _updateCheckEnabled ? "true" : "false";
+        if (dottedKey == "startup.skipLogos") return _skipStartupLogos ? "true" : "false";
+        if (dottedKey == "fixes.igp_custom_skus") return _igpCustomSkus ? "true" : "false";
+        if (dottedKey == "plugins.asi") return _asiEnabled ? "true" : "false";
+        const auto it = _flatValues.find(std::string(dottedKey));
+        if (it == _flatValues.end())
+            return std::nullopt;
+        return it->second;
     }
 
     // Checks whether a given mod ID is enabled under the active profile.

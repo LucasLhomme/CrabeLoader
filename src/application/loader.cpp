@@ -25,6 +25,7 @@
 #include "application/loader.hpp"
 #include "application/lua_runtime.hpp"
 #include "application/mod_manager.hpp"
+#include "application/plugin_api.hpp"
 #include "application/update_launcher.hpp"
 #include "infrastructure/crash_handler.hpp"
 #include "infrastructure/crash_reporter.hpp"
@@ -316,8 +317,14 @@ void Loader::runTicks(void* L)
     drainRemoteCommandFile(L);
     drainPendingSnippets(L);
     drainPluginSnippets(L);
+    drainPluginValueChanges(L);
     drainLuaOutput(L);
     drainQuarantineReport(L);
+
+    {
+        const crabe::infrastructure::ScopedHook scopedHook("PluginApi::dispatchFrame");
+        crabe::application::PluginApi::get().dispatchFrame(dt);
+    }
 
     crabe::infrastructure::portal::PortalService::Instance().Update();
 
@@ -345,16 +352,17 @@ void Loader::drainPendingKeyEvents(void* L)
 }
 
 // Queues Lua from a native plugin; nothing runs until the next tick on the script thread.
-void Loader::queuePluginSnippet(const std::string& owner, std::string code)
+void Loader::queuePluginSnippet(const std::string& owner, std::string code,
+                                std::function<void(bool ok, const std::string& result)> onResult)
 {
     std::lock_guard<std::mutex> lock(_pluginSnippetQueueMutex);
-    _pendingPluginSnippets.emplace_back(owner, std::move(code));
+    _pendingPluginSnippets.push_back({owner, std::move(code), std::move(onResult)});
 }
 
-// Runs the Lua chunks plugins queued since the last tick, logging only the ones that fail.
+// Runs the Lua chunks plugins queued since the last tick, delivering results or logging failures.
 void Loader::drainPluginSnippets(void* L)
 {
-    std::vector<std::pair<std::string, std::string>> pending;
+    std::vector<PendingPluginSnippet> pending;
     {
         std::lock_guard<std::mutex> lock(_pluginSnippetQueueMutex);
         if (_pendingPluginSnippets.empty())
@@ -362,10 +370,83 @@ void Loader::drainPluginSnippets(void* L)
         pending.swap(_pendingPluginSnippets);
     }
 
-    for (const auto& [owner, code] : pending) {
+    for (const PendingPluginSnippet& snippet : pending) {
         std::string result;
-        if (!crabe::infrastructure::LuaCall::get().runSnippet(L, code, result))
-            crabe::shared::Logger::getInstance().error("PluginApi: Lua from {} failed: {}", owner, result);
+        const bool ok = crabe::infrastructure::LuaCall::get().runSnippet(L, snippet.code, result);
+        if (!ok)
+            crabe::shared::Logger::getInstance().error("PluginApi: Lua from {} failed: {}", snippet.owner, result);
+        if (snippet.onResult)
+            snippet.onResult(ok, result);
+    }
+}
+
+// Registers a plugin Lua C function immediately when Lua is ready, or queues it until init completes.
+bool Loader::registerPluginNative(const std::string& tableName, const std::string& fieldName,
+                                  PluginLuaCFunction fn)
+{
+    if (tableName.empty() || fieldName.empty() || !fn)
+        return false;
+    if (_runtimeReady.load() && _luaState)
+        return crabe::infrastructure::LuaCall::get().registerNativeFunction(
+            _luaState, tableName.c_str(), fieldName.c_str(), fn);
+    std::lock_guard<std::mutex> lock(_pluginNativeQueueMutex);
+    _pendingPluginNatives.push_back({tableName, fieldName, fn});
+    return true;
+}
+
+// Flushes queued plugin Lua C function registrations once the game Lua state is initialized.
+void Loader::drainPendingPluginNatives(void* L)
+{
+    std::vector<PendingPluginNative> pending;
+    {
+        std::lock_guard<std::mutex> lock(_pluginNativeQueueMutex);
+        if (_pendingPluginNatives.empty())
+            return;
+        pending.swap(_pendingPluginNatives);
+    }
+    for (const PendingPluginNative& item : pending) {
+        if (!crabe::infrastructure::LuaCall::get().registerNativeFunction(
+                L, item.tableName.c_str(), item.fieldName.c_str(), item.fn)) {
+            crabe::shared::Logger::getInstance().error(
+                "PluginApi: failed to register Lua native '{}.{}'.", item.tableName, item.fieldName);
+        }
+    }
+}
+
+// Emits a lifecycle event to native onEvent subscribers and (when ready) Lua Crabe.Events listeners.
+void Loader::emitEvent(std::string_view eventName, std::string_view payload)
+{
+    PluginApi::get().dispatchEvent(eventName, payload);
+    if (!_luaState)
+        return;
+    static constexpr std::string_view kChunk =
+        "local e, p = ...; if Crabe and Crabe.Events then "
+        "local fn = Crabe.Events._emitLocal or Crabe.Events.emit; "
+        "if fn then fn(e, (p ~= '') and p or nil) end end";
+    const std::string args[2] = {std::string(eventName), std::string(payload)};
+    std::string err;
+    if (!crabe::infrastructure::LuaCall::get().runChunkWithArgs(_luaState, kChunk, args, err)) {
+        crabe::shared::Logger::getInstance().warning(
+            "Loader: failed to emit Lua event '{}': {}", eventName, err);
+    }
+}
+
+// Forwards shared value changes accumulated since the last tick to Lua Crabe.Plugins.watch handlers.
+void Loader::drainPluginValueChanges(void* L)
+{
+    const auto changes = PluginApi::get().drainValueChanges();
+    if (changes.empty())
+        return;
+    static constexpr std::string_view kChunk =
+        "local k, hasVal, v = ...; if Crabe and Crabe.Plugins and Crabe.Plugins._notifyChanged then "
+        "Crabe.Plugins._notifyChanged(k, (hasVal == '1') and v or nil) end";
+    for (const auto& [key, val] : changes) {
+        const std::string args[3] = {key, val ? "1" : "0", val.value_or("")};
+        std::string err;
+        if (!crabe::infrastructure::LuaCall::get().runChunkWithArgs(L, kChunk, args, err)) {
+            crabe::shared::Logger::getInstance().warning(
+                "Loader: failed to notify Lua watcher for '{}': {}", key, err);
+        }
     }
 }
 
@@ -446,6 +527,7 @@ void Loader::ensureRuntimeReady(void* L)
 
     crabe::lua_runtime::injectAll(L);
     crabe::lua_runtime::registerNatives(L);
+    drainPendingPluginNatives(L);
 
     crabe::infrastructure::patch::PatchResolution::apply(L);
     crabe::infrastructure::patch::PatchBorderless::apply(L);
@@ -463,6 +545,7 @@ void Loader::ensureRuntimeReady(void* L)
 
     onLoadmods();
     _runtimeReady = true;
+    emitEvent("lua_ready", "");
 }
 
 void Loader::drainLuaOutput(void* L)
@@ -689,6 +772,7 @@ bool Loader::initialize()
 
 void Loader::uninitialize()
 {
+    crabe::application::PluginApi::get().shutdownPlugins();
     crabe::infrastructure::portal::PortalService::Instance().Shutdown();
 #if CRABELOADER_WITH_MULTIPLAYER
     crabe::multiplayer::application::MultiplayerManager::getInstance().uninitialize();

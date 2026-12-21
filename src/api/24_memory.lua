@@ -106,6 +106,104 @@ function Hooks.overrideChunk(matchSubstring, replacementSource)
     end
 end
 
+Hooks._wrappedGlobals = Hooks._wrappedGlobals or {}
+
+local function resolveGlobalParent(path)
+    local parts = {}
+    for part in string.gmatch(path, "[^%.]+") do
+        parts[#parts + 1] = part
+    end
+    if #parts == 0 then
+        return nil, nil
+    end
+    local parent = _G
+    for i = 1, #parts - 1 do
+        local nextTable = parent[parts[i]]
+        if type(nextTable) ~= "table" then
+            return nil, nil
+        end
+        parent = nextTable
+    end
+    return parent, parts[#parts]
+end
+
+local function rebuildWrappedGlobal(path)
+    local state = Hooks._wrappedGlobals[path]
+    if not state then
+        return
+    end
+    local current = state.original
+    for i = 1, #state.entries do
+        local nextWrapper = state.entries[i].wrapper
+        local prev = current
+        current = function(...)
+            return nextWrapper(prev, ...)
+        end
+    end
+    state.parent[state.key] = current
+    if #state.entries == 0 then
+        Hooks._wrappedGlobals[path] = nil
+    end
+end
+
+-- Wraps a global Lua function (dotted path supported), refusing to overwrite Crabe or Crabe.*.
+-- `wrapper` receives (originalFn, ...). Automatically restored on mod reload or via the returned unwrap().
+function Hooks.wrapGlobal(path, wrapper)
+    if type(path) ~= "string" or path == "" then
+        error("Crabe.Hooks.wrapGlobal: expected non-empty string path", 2)
+    end
+    if type(wrapper) ~= "function" then
+        error("Crabe.Hooks.wrapGlobal: expected wrapper function", 2)
+    end
+    if path == "Crabe" or string.sub(path, 1, 6) == "Crabe." then
+        error("Crabe.Hooks.wrapGlobal: refusing to overwrite protected path '" .. path .. "'", 2)
+    end
+
+    local parent, key = resolveGlobalParent(path)
+    if not parent or not key then
+        error("Crabe.Hooks.wrapGlobal: parent table not found for '" .. path .. "'", 2)
+    end
+
+    local state = Hooks._wrappedGlobals[path]
+    if not state then
+        local original = parent[key]
+        if type(original) ~= "function" then
+            error("Crabe.Hooks.wrapGlobal: '" .. path .. "' is not a function", 2)
+        end
+        state = { parent = parent, key = key, original = original, entries = {} }
+        Hooks._wrappedGlobals[path] = state
+    end
+
+    local entry = { wrapper = wrapper }
+    state.entries[#state.entries + 1] = entry
+    rebuildWrappedGlobal(path)
+
+    local removed = false
+    local function unwrap()
+        if removed then
+            return false
+        end
+        removed = true
+        local active = Hooks._wrappedGlobals[path]
+        if not active then
+            return false
+        end
+        for i = #active.entries, 1, -1 do
+            if active.entries[i] == entry then
+                table.remove(active.entries, i)
+                rebuildWrappedGlobal(path)
+                return true
+            end
+        end
+        return false
+    end
+
+    if Crabe.Registry and Crabe.Registry.track then
+        Crabe.Registry.track(unwrap)
+    end
+    return unwrap
+end
+
 -- Stops the game from seeing given keys, capturing them for mods.
 function Input.captureKeys(keys)
     if not Crabe._setCapturedKeys then return end

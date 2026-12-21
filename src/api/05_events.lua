@@ -62,8 +62,14 @@ function Crabe.Events.off(eventName, handler)
     return false
 end
 
--- Emits an event to all registered listeners safely with forwarded arguments.
-function Crabe.Events.emit(eventName, ...)
+local LIFECYCLE_PLUGIN_EVENTS = {
+    lua_ready = true,
+    world_loaded = true,
+    world_unloading = true,
+}
+
+-- Emits an event to Lua listeners only (used by C++ after native plugins are notified).
+function Crabe.Events._emitLocal(eventName, ...)
     local list = Crabe.Events._listeners[eventName]
     if not list or #list == 0 then return end
 
@@ -80,6 +86,16 @@ function Crabe.Events.emit(eventName, ...)
                 Crabe.write(msg)
             end
         end
+    end
+end
+
+-- Emits an event to all registered listeners safely with forwarded arguments.
+-- Lifecycle events (lua_ready, world_loaded, world_unloading) also forward to native plugins.
+function Crabe.Events.emit(eventName, ...)
+    Crabe.Events._emitLocal(eventName, ...)
+    if LIFECYCLE_PLUGIN_EVENTS[eventName] and Crabe._pluginEmitEvent then
+        local payload = select(1, ...)
+        Crabe._pluginEmitEvent(eventName, payload ~= nil and tostring(payload) or "")
     end
 end
 

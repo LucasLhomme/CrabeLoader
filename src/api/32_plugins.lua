@@ -49,6 +49,71 @@ function Crabe.Plugins.set(key, value)
     return true
 end
 
+-- Atomically reads and erases a shared value; returns nil when unset or bridge is unavailable.
+function Crabe.Plugins.take(key)
+    if type(key) ~= "string" or key == "" or not Crabe._pluginTakeValue then
+        return nil
+    end
+    return Crabe._pluginTakeValue(key)
+end
+
+Crabe.Plugins._watchers = Crabe.Plugins._watchers or {}
+
+-- Watches shared keys starting with `prefix` ("" matches all keys). Automatically revoked on reload.
+-- Callback receives (key, valueOrNil). Returns the callback so it can be passed to unwatch().
+function Crabe.Plugins.watch(prefix, handler)
+    if type(prefix) ~= "string" or type(handler) ~= "function" then
+        error("Crabe.Plugins.watch: expected prefix (string) and handler (function)", 2)
+    end
+    local watchers = Crabe.Plugins._watchers
+    local entry = { prefix = prefix, handler = handler }
+    watchers[#watchers + 1] = entry
+    if Crabe.Registry and Crabe.Registry.track then
+        Crabe.Registry.track(function()
+            for i = #watchers, 1, -1 do
+                if watchers[i] == entry then
+                    table.remove(watchers, i)
+                    break
+                end
+            end
+        end)
+    end
+    return handler
+end
+
+-- Unregisters a previously registered value watcher by callback identity.
+function Crabe.Plugins.unwatch(handler)
+    local watchers = Crabe.Plugins._watchers
+    for i = #watchers, 1, -1 do
+        if watchers[i].handler == handler then
+            table.remove(watchers, i)
+            return true
+        end
+    end
+    return false
+end
+
+-- Dispatches a shared value change to matching Lua watchers safely.
+function Crabe.Plugins._notifyChanged(key, value)
+    local watchers = Crabe.Plugins._watchers
+    if not watchers or #watchers == 0 or type(key) ~= "string" then
+        return
+    end
+    local snapshot = {}
+    for i = 1, #watchers do
+        snapshot[i] = watchers[i]
+    end
+    for _, entry in ipairs(snapshot) do
+        local p = entry.prefix
+        if p == "" or string.sub(key, 1, #p) == p then
+            local ok, err = pcall(entry.handler, key, value)
+            if not ok and Crabe.write then
+                Crabe.write("! [Crabe.Plugins] Error in watcher for '" .. tostring(p) .. "': " .. tostring(err))
+            end
+        end
+    end
+end
+
 -- Whether a plugin of that file name (any folder, any case) is loaded right now.
 function Crabe.Plugins.isLoaded(name)
     if type(name) ~= "string" or name == "" then

@@ -965,6 +965,14 @@ HRESULT __stdcall RenderHook::hkPresent(IDXGISwapChain* swapChain, UINT syncInte
     self.ensureBackendInit(swapChain);
     self.applyPendingWindowMode(swapChain);
     crabe::application::PluginApi::get().dispatchPresent(swapChain, flags);
+    {
+        static auto lastFallbackFrame = std::chrono::steady_clock::now();
+        const auto nowFallback = std::chrono::steady_clock::now();
+        const double fallbackDt = std::clamp(
+            std::chrono::duration<double>(nowFallback - lastFallbackFrame).count(), 0.0, 0.25);
+        lastFallbackFrame = nowFallback;
+        crabe::application::PluginApi::get().dispatchFrameFromPresentIfIdle(fallbackDt);
+    }
 
     if (self._backendInitialized && self._device && self._context) {
         if (!self._renderTargetView) {

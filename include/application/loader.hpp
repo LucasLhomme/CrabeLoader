@@ -99,8 +99,21 @@ class Loader {
         void drainPendingSnippets(void* L);
 
         // Queues a Lua snippet sent by a native plugin through the plugin API.
-        void queuePluginSnippet(const std::string& owner, std::string code);
+        void queuePluginSnippet(const std::string& owner, std::string code,
+                                std::function<void(bool ok, const std::string& result)> onResult = {});
         void drainPluginSnippets(void* L);
+
+        // Registers a plugin Lua C function immediately when ready, or queues it until Lua initializes.
+        using PluginLuaCFunction = int(__cdecl*)(void*);
+        bool registerPluginNative(const std::string& tableName, const std::string& fieldName,
+                                  PluginLuaCFunction fn);
+        void drainPendingPluginNatives(void* L);
+
+        // Emits a lifecycle event to both native onEvent subscribers and Lua Crabe.Events listeners.
+        void emitEvent(std::string_view eventName, std::string_view payload = {});
+
+        // Drains shared value changes queued by native plugins/Lua into Crabe.Plugins.watch handlers.
+        void drainPluginValueChanges(void* L);
         void drainLuaOutput(void* L);
 
         // Polls crabe_remote_cmd.txt for external commands.
@@ -170,8 +183,20 @@ class Loader {
         std::mutex _luaCallQueueMutex;
         std::vector<std::string> _pendingSnippets;
         std::mutex _snippetQueueMutex;
-        std::vector<std::pair<std::string, std::string>> _pendingPluginSnippets;
+        struct PendingPluginSnippet {
+            std::string owner;
+            std::string code;
+            std::function<void(bool ok, const std::string& result)> onResult;
+        };
+        std::vector<PendingPluginSnippet> _pendingPluginSnippets;
         std::mutex _pluginSnippetQueueMutex;
+        struct PendingPluginNative {
+            std::string tableName;
+            std::string fieldName;
+            PluginLuaCFunction fn{nullptr};
+        };
+        std::vector<PendingPluginNative> _pendingPluginNatives;
+        std::mutex _pluginNativeQueueMutex;
         static constexpr std::size_t kMaxPendingKeyEvents = 64;
         struct PendingKeyEvent {
             int virtualKey;

@@ -237,6 +237,22 @@ local function ensureControllerLocked()
     end
 end
 
+-- Emits world_unloading safely with the current world name if readable.
+local function emitWorldUnloading()
+    if not (Crabe.Events and Crabe.Events.emit) then
+        return
+    end
+    local worldName = nil
+    local fn = rawget(_G, "UI_CurrentWorldName")
+    if type(fn) == "function" then
+        local ok, name = pcall(fn)
+        if ok and type(name) == "string" and name ~= "" then
+            worldName = name
+        end
+    end
+    Crabe.Events.emit("world_unloading", worldName)
+end
+
 -- Launches transition to the specified level name.
 function Game.LoadLevel(levelName, force)
     if type(levelName) ~= "string" or levelName == "" then
@@ -247,6 +263,7 @@ function Game.LoadLevel(levelName, force)
         error("Game.LoadLevel: the game refuses to transition to '" .. levelName .. "'", 2)
     end
 
+    emitWorldUnloading()
     releaseFreeCam()
     ensureControllerLocked()
     Crabe.native("UI_LaunchLevel", "Game.LoadLevel")(levelName, "world", true, true, false)
@@ -268,6 +285,7 @@ function Game.ContinuePlayset(playset, zone)
         error("Game.ContinuePlayset: playset must be a non-empty string", 2)
     end
 
+    emitWorldUnloading()
     releaseFreeCam()
     Crabe.native("UI_ContinuePlayset", "Game.ContinuePlayset")(playset, zone or "", true)
     return playset
@@ -275,23 +293,27 @@ end
 
 -- Launches front-end main menu screens.
 function Game.LoadMainMenu()
+    emitWorldUnloading()
     Crabe.native("UI_LaunchMainMenu", "Game.LoadMainMenu")()
 end
 
 -- Autosaves and exits current game back to main menu.
 function Game.QuitToMainMenu()
+    emitWorldUnloading()
     releaseFreeCam()
     Crabe.native("Pause_ExitGame", "Game.QuitToMainMenu")()
 end
 
 -- Launches default level.
 function Game.LoadDefaultLevel()
+    emitWorldUnloading()
     releaseFreeCam()
     Crabe.native("UI_LaunchDefaultLevel", "Game.LoadDefaultLevel")()
 end
 
 -- Transitions player back to the hub world.
 function Game.ReturnToHub(playerId)
+    emitWorldUnloading()
     releaseFreeCam()
     Crabe.native("UI_ReturnToHub", "Game.ReturnToHub")(Crabe.hostPlayer(playerId))
 end

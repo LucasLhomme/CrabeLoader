@@ -144,6 +144,25 @@ thread, before the game's own code runs. It passes a table of functions that sta
 | `setValue(api, key, value)` / `getValue(api, key, buffer, size)` | Share text values with Lua mods (`Crabe.Plugins.get` / `Crabe.Plugins.set`) and with other plugins. |
 | `onPresent(api, callback, user)` | *(API v2)* Calls `callback(swapChain, flags, user)` on the render thread in every `IDXGISwapChain::Present`, before CrabeLoader's overlay. `NULL` removes it. |
 | `onBeforeResize(api, callback, user)` | *(API v2)* Calls `callback(swapChain, user)` in `IDXGISwapChain::ResizeBuffers`, before the buffers are released. Drop every back-buffer reference there. `NULL` removes it. |
+| `guardedCall(api, fn, user, label, outFault)` | *(API v3)* Runs `fn(user)` under `CrashHandler::runGuarded` (SEH) with no C++ unwinding across the C ABI boundary. Returns `1` on clean exit, `0` on fault (filling `outFault` when non-`NULL`). |
+| `breadcrumb(api, message)` | *(API v3)* Appends a UTF-8 diagnostic breadcrumb tagged with the plugin's name to the crash reporter ring buffer. |
+| `onFrame(api, callback, user)` | *(API v3)* Calls `callback(dt, user)` on the game script thread from `Loader::runTicks` (falling back to `onPresent` when no main-loop tick is active). `NULL` removes it. A faulting callback is logged once and disabled. |
+| `onEvent(api, eventName, callback, user)` | *(API v3)* Subscribes `callback(eventName, payload, user)` to lifecycle events (`"lua_ready"`, `"world_loaded"`, `"world_unloading"`, or `"*"` for all events). `NULL` removes the subscription. |
+| `takeValue(api, key, buffer, size)` | *(API v3)* Atomically reads and erases a shared value under the same lock as `getValue`/`setValue`. Returns the full length in bytes, or `-1` when unset. |
+| `onValueChanged(api, keyPrefix, callback, user)` | *(API v3)* Fires `callback(key, value, user)` (`value == NULL` on erase/take) for shared keys matching `keyPrefix` (`""` or `NULL` matches all). Invoked outside the lock. `NULL` removes the watcher. |
+| `runLuaEx(api, code, onResult, user)` | *(API v3)* Queues a Lua chunk like `runLua` and delivers `(ok, result, user)` on the script thread. |
+| `registerLuaNative(api, tableName, fieldName, fn)` | *(API v3)* Registers a Lua C function as `tableName.fieldName` via `LuaCall::registerNativeFunction` (queued if Lua is not ready yet). |
+| `getEnvInfo(api, outInfo)` | *(API v3)* Fills `CrabeEnvInfo` (caller sets `size = sizeof(CrabeEnvInfo)`) with game root path, active profile id/name, and executable PE identity (`TimeDateStamp`, `SizeOfImage`, `CheckSum`). |
+| `getConfigValue(api, key, buffer, size)` | *(API v3)* Reads a scalar value from `Crabe/crabe.toml` by dotted key (e.g. `"display.windowMode"`). Returns full length or `-1`. |
+
+API v3 is strictly append-only and binary compatible with v1 and v2 plugins. Plugins built against an older
+header continue to load unchanged; v3-aware plugins should check `api->version >= 3` and
+`api->size >= sizeof(CrabePluginApi)` before calling v3 entries.
+
+A plugin may also export the optional `CrabePluginShutdown(const CrabePluginApi* api)` function (API v3).
+CrabeLoader calls it in **reverse load order** under SEH from `Loader::uninitialize()`, at most once per
+plugin. Because normal `ExitProcess()` terminates secondary threads before `DLL_PROCESS_DETACH`, keep
+shutdown fast and avoid blocking `join()` calls under the loader lock.
 
 Every function takes the table first and can be called from any thread. Strings are UTF-8.
 
@@ -259,7 +278,7 @@ During a normal exit (`WM_CLOSE` / `ExitProcess()`), Windows terminates all seco
 
 * **Never call `join()` under the loader lock:** Waiting on a thread handle inside `DLL_PROCESS_DETACH` deadlocks or fails because the OS has already stopped the thread.
 * **Call `detach()` on running `std::thread` instances:** When `lpReserved != nullptr`, detach any still-joinable `std::thread` objects (or avoid blocking teardown in static destructors). Otherwise, `std::thread::~thread()` calls `std::terminate()` and the process exits with fail-fast code `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`).
-* Do not rely on optional plugin shutdown callbacks executing during a normal `ExitProcess()` sequence.
+* Do not rely on optional plugin shutdown callbacks executing during a normal `ExitProcess()` sequence (when `Loader::uninitialize()` runs cleanly, `CrabePluginShutdown` is dispatched in reverse load order under SEH).
 
 ## Actor & Zone Lifetime
 

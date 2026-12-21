@@ -474,6 +474,34 @@ namespace {
         return 0;
     }
 
+    // Crabe._pluginTakeValue(key) atomically reads and erases a shared value, returning nil when unset.
+    int __cdecl nativePluginTakeValue(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        if (!lua.hasReturnSupport()) return 0;
+
+        const char* key = lua.getTop(L) >= 1 ? lua.argToString(L, 1) : nullptr;
+        const std::optional<std::string> value =
+            key && *key ? crabe::application::PluginApi::get().takeValue(key) : std::nullopt;
+        if (value)
+            lua.pushString(L, *value);
+        else
+            lua.pushNil(L);
+        return 1;
+    }
+
+    // Crabe._pluginEmitEvent(eventName, payload) dispatches a Lua-originated lifecycle event to native plugins.
+    int __cdecl nativePluginEmitEvent(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        const char* eventName = lua.getTop(L) >= 1 ? lua.argToString(L, 1) : nullptr;
+        if (!eventName || !*eventName)
+            return 0;
+        const char* payload = lua.getTop(L) >= 2 ? lua.argToString(L, 2) : nullptr;
+        crabe::application::PluginApi::get().dispatchEvent(eventName, payload ? payload : "");
+        return 0;
+    }
+
     // Crabe._vfsList([prefix]) -> returns tab-separated virtualPath and originMod lines
     // for overrides starting with prefix, or all overrides when prefix is omitted.
     int __cdecl nativeVfsList(void* L)
@@ -1256,6 +1284,8 @@ bool crabe::lua_runtime::registerNatives(void* L)
         { "_asiReport",             &nativeAsiReport },
         { "_pluginGetValue",        &nativePluginGetValue },
         { "_pluginSetValue",        &nativePluginSetValue },
+        { "_pluginTakeValue",       &nativePluginTakeValue },
+        { "_pluginEmitEvent",       &nativePluginEmitEvent },
         { "_vfsGetStats",           &nativeVfsGetStats },
         { "_vfsLastRedirected",     &nativeVfsLastRedirected },
         { "_portalIsConnected",     &nativePortalIsConnected },
