@@ -33,11 +33,12 @@ namespace crabe::domain {
         constexpr std::array<std::string_view, 1> kKnownFixesKeys = {"igp_custom_skus"};
         constexpr std::array<std::string_view, 1> kKnownVfsKeys = {"loose_over_packed"};
         constexpr std::array<std::string_view, 1> kKnownAudioKeys = {"fix_music_streams"};
+        constexpr std::array<std::string_view, 1> kKnownRenderKeys = {"fix_bone_palette"};
         constexpr std::array<std::string_view, 1> kKnownHttpKeys = {"redirect"};
         constexpr std::array<std::string_view, 2> kKnownPluginsKeys = {"asi", "skip"};
-        constexpr std::array<std::string_view, 12> kKnownTopLevelKeys = {
-            "general", "display", "keybinds", "updates", "startup", "fixes", "vfs", "audio", "http",
-            "plugins", "profiles", "quarantine",
+        constexpr std::array<std::string_view, 13> kKnownTopLevelKeys = {
+            "general", "display", "keybinds", "updates", "startup", "fixes", "vfs", "audio",
+            "render", "http", "plugins", "profiles", "quarantine",
         };
 
         // Flattens scalar TOML nodes into dotted "section.key" -> string entries.
@@ -388,6 +389,12 @@ namespace crabe::domain {
             collectIgnored(*audio, kKnownAudioKeys, "audio", config._ignoredKeys);
         }
 
+        if (const auto* render = root["render"].as_table()) {
+            if (auto value = (*render)["fix_bone_palette"].value<bool>())
+                config._fixBonePalette = *value;
+            collectIgnored(*render, kKnownRenderKeys, "render", config._ignoredKeys);
+        }
+
         if (const auto* plugins = root["plugins"].as_table()) {
             if (auto value = (*plugins)["asi"].value<bool>())
                 config._asiEnabled = *value;
@@ -516,6 +523,7 @@ namespace crabe::domain {
         if (dottedKey == "startup.skipLogos") return _skipStartupLogos ? "true" : "false";
         if (dottedKey == "fixes.igp_custom_skus") return _igpCustomSkus ? "true" : "false";
         if (dottedKey == "audio.fix_music_streams") return _fixMusicStreams ? "true" : "false";
+        if (dottedKey == "render.fix_bone_palette") return _fixBonePalette ? "true" : "false";
         if (dottedKey == "plugins.asi") return _asiEnabled ? "true" : "false";
         const auto it = _flatValues.find(std::string(dottedKey));
         if (it == _flatValues.end())
@@ -692,6 +700,10 @@ loose_over_packed = true # serve loose mod files ahead of packed .zip archives
 # Optional audio compatibility fixes applied when a matching game profile is active.
 [audio]
 fix_music_streams = true # prevent seek-starvation silence on custom PCM/ADPCM music streams
+
+# Optional rendering compatibility fixes.
+[render]
+fix_bone_palette = true # widen compute skinning bone palette cb4[400] -> cb4[1024] (256 bones)
 
 # .asi plugins are native DLLs loaded before the game starts, from the game
 # folder, scripts/, plugins/ and the folder of every enabled mod.

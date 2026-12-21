@@ -125,6 +125,7 @@ namespace crabe::domain {
         [[nodiscard]] bool igpCustomSkus() const noexcept { return _igpCustomSkus; }
         [[nodiscard]] bool looseOverPacked() const noexcept { return _looseOverPacked; }
         [[nodiscard]] bool fixMusicStreams() const noexcept { return _fixMusicStreams; }
+        [[nodiscard]] bool fixBonePalette() const noexcept { return _fixBonePalette; }
 
         [[nodiscard]] bool asiEnabled() const noexcept { return _asiEnabled; }
         [[nodiscard]] const std::vector<std::string>& asiSkipList() const noexcept { return _asiSkip; }
@@ -179,6 +180,7 @@ namespace crabe::domain {
         bool _igpCustomSkus{true};
         bool _looseOverPacked{true};
         bool _fixMusicStreams{true};
+        bool _fixBonePalette{true};
         bool _asiEnabled{true};
         std::vector<std::string> _asiSkip;
         std::vector<std::pair<std::string, std::string>> _httpRedirects;

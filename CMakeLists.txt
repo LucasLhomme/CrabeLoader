@@ -225,6 +225,7 @@ set(CRABELOADER_CORE_SOURCES
     src/infrastructure/patch/patch_borderless.cpp
     src/infrastructure/patch/patch_keybind.cpp
     src/infrastructure/patch/patch_wwise_music.cpp
+    src/infrastructure/patch/patch_bone_palette.cpp
     src/infrastructure/engine_shaders.cpp
     src/infrastructure/engine_asset_loader.cpp
     src/infrastructure/engine_sky.cpp
@@ -560,6 +561,48 @@ if(MSVC)
     target_compile_options(test_wwise_music PRIVATE /W4 /utf-8)
 else()
     target_compile_options(test_wwise_music PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(test_bone_palette
+    tests/cpp/test_bone_palette.cpp
+    src/infrastructure/patch/patch_bone_palette.cpp
+    src/infrastructure/hook.cpp
+    src/infrastructure/hook_registry.cpp
+    src/infrastructure/minhook_backend.cpp
+    src/infrastructure/code_cave.cpp
+    src/infrastructure/memory.cpp
+    src/infrastructure/crash_handler.cpp
+    src/infrastructure/crash_reporter.cpp
+    src/domain/config.cpp
+    src/shared/logger.cpp
+    src/shared/version.cpp
+    "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+)
+add_dependencies(test_bone_palette crabe_build_stamp)
+target_include_directories(test_bone_palette PRIVATE
+    include
+    include/domain
+    include/infrastructure
+    include/shared
+    src
+    "${CRABE_BUILD_STAMP_DIR}"
+)
+target_link_libraries(test_bone_palette PRIVATE
+    d3d11
+    dbghelp
+    minhook
+    nlohmann_json::nlohmann_json
+    tomlplusplus::tomlplusplus
+)
+target_compile_definitions(test_bone_palette PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    _CRT_SECURE_NO_WARNINGS
+)
+if(MSVC)
+    target_compile_options(test_bone_palette PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(test_bone_palette PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 add_executable(test_input_remap
@@ -1036,6 +1079,7 @@ add_test(NAME test_vfs_override COMMAND test_vfs_override)
 add_test(NAME test_chunk_patches COMMAND test_chunk_patches)
 add_test(NAME test_igp_custom_skus COMMAND test_igp_custom_skus)
 add_test(NAME test_wwise_music COMMAND test_wwise_music)
+add_test(NAME test_bone_palette COMMAND test_bone_palette)
 add_test(NAME test_input_remap COMMAND test_input_remap)
 add_test(NAME test_hook_registry COMMAND test_hook_registry)
 add_test(NAME test_memory COMMAND test_memory)

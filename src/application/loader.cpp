@@ -42,6 +42,7 @@
 #include "infrastructure/patch/patch_borderless.hpp"
 #include "infrastructure/patch/patch_keybind.hpp"
 #include "infrastructure/patch/patch_resolution.hpp"
+#include "infrastructure/patch/patch_bone_palette.hpp"
 #include "infrastructure/patch/patch_wwise_music.hpp"
 #include "presentation/dinput_hook.hpp"
 #include "presentation/input_hook.hpp"
@@ -753,6 +754,12 @@ bool Loader::initialize()
         crabe::infrastructure::patch::PatchWwiseMusic::get().install();
     }
 
+    if (!config.fixBonePalette()) {
+        logger.info("Loader: bone palette widening disabled by crabe.toml ([render].fix_bone_palette = false).");
+    } else {
+        crabe::infrastructure::patch::PatchBonePalette::get().install();
+    }
+
     return true;
 }
 
@@ -760,6 +767,7 @@ void Loader::uninitialize()
 {
     crabe::application::PluginApi::get().shutdownPlugins();
     crabe::infrastructure::HttpRedirect::get().uninitialize();
+    crabe::infrastructure::patch::PatchBonePalette::get().remove();
     crabe::infrastructure::patch::PatchWwiseMusic::get().remove();
     crabe::infrastructure::EngineAssetLoader::get().uninitialize();
     crabe::infrastructure::VfsHook::get().uninitialize();
