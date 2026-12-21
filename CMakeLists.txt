@@ -441,6 +441,8 @@ if(CRABELOADER_BUILD_CLI)
         src/cli/check_api.cpp
         src/cli/lua_call_scan.cpp
 
+        src/domain/asi_plugins.cpp
+        src/domain/config.cpp
         src/domain/semver.cpp
         src/domain/mod_manifest.cpp
         src/domain/mod_id.cpp
@@ -453,7 +455,7 @@ if(CRABELOADER_BUILD_CLI)
     # include/ alone: no src/, no imgui, no minhook, no Lua. Mirrors
     # crabe_resolver_pure's own include directories in tests/CMakeLists.txt.
     target_include_directories(crabe-cli PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/include")
-    target_link_libraries(crabe-cli PRIVATE nlohmann_json::nlohmann_json)
+    target_link_libraries(crabe-cli PRIVATE nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus)
 
     target_compile_definitions(crabe-cli
         PRIVATE
@@ -471,6 +473,8 @@ endif()
 add_executable(test_cli_validate
     tests/cpp/test_cli_validate.cpp
     src/cli/validate_command.cpp
+    src/domain/asi_plugins.cpp
+    src/domain/config.cpp
     src/domain/mod_entry.cpp
     src/domain/mod_manifest.cpp
     src/domain/mod_id.cpp
@@ -478,7 +482,7 @@ add_executable(test_cli_validate
     src/shared/version.cpp
 )
 target_include_directories(test_cli_validate PRIVATE include)
-target_link_libraries(test_cli_validate PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(test_cli_validate PRIVATE nlohmann_json::nlohmann_json tomlplusplus::tomlplusplus)
 target_compile_definitions(test_cli_validate PRIVATE _CRT_SECURE_NO_WARNINGS)
 if(MSVC)
     target_compile_options(test_cli_validate PRIVATE /W4 /utf-8)

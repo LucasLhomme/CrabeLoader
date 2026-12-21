@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "domain/config.hpp"
@@ -49,6 +50,11 @@ namespace crabe::domain {
 
     /// Returns why a plugin of this kind cannot load into a 32-bit game, or an empty string for a 32-bit DLL.
     [[nodiscard]] std::string pluginBinaryProblem(PluginBinary kind);
+
+    /// Reports whether a PE32 DLL image exports the named symbol, using bounds-checked parsing only.
+    /// Returns false for non-PE32 images, missing export tables, or any truncated/malformed table.
+    [[nodiscard]] bool pe32ExportsSymbol(std::span<const std::byte> image,
+                                         std::string_view symbolName) noexcept;
 
 } // namespace crabe::domain
 
