@@ -9,12 +9,15 @@
 */
 
 #include <chrono>
+#include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "cli/validate_command.hpp"
@@ -39,6 +42,104 @@ void writeFile(const fs::path& path, const std::string& content = "data")
     fs::create_directories(path.parent_path());
     std::ofstream out(path, std::ios::binary | std::ios::trunc);
     out << content;
+}
+
+void writeU16(std::string& buf, std::size_t at, std::uint16_t value)
+{
+    buf[at] = static_cast<char>(value & 0xFF);
+    buf[at + 1] = static_cast<char>((value >> 8) & 0xFF);
+}
+
+void writeU32(std::string& buf, std::size_t at, std::uint32_t value)
+{
+    writeU16(buf, at, static_cast<std::uint16_t>(value & 0xFFFF));
+    writeU16(buf, at + 2, static_cast<std::uint16_t>((value >> 16) & 0xFFFF));
+}
+
+// Builds a minimal PE32/PE32+ image with an optional .edata section mapped at a distinct RVA.
+std::string buildSyntheticPe(std::uint16_t machine,
+                             std::uint16_t characteristics,
+                             const std::vector<std::string_view>& exportNames,
+                             std::uint16_t optionalMagic = 0x010B)
+{
+    constexpr std::size_t kPeOffset = 0x40;
+    constexpr std::size_t kOptOffset = kPeOffset + 24;
+    constexpr std::size_t kOptSize = 112;
+    constexpr std::size_t kSecOffset = kOptOffset + kOptSize;
+    constexpr std::size_t kHeaderSize = 0x200;
+    constexpr std::uint32_t kEdataRva = 0x1000;
+    constexpr std::size_t kEdataRaw = 0x200;
+    constexpr std::size_t kExportDirSize = 40;
+
+    const bool hasExports = !exportNames.empty();
+    const std::uint32_t count = static_cast<std::uint32_t>(exportNames.size());
+
+    std::size_t functionsRel = kExportDirSize;
+    std::size_t namesRel = functionsRel + count * 4;
+    std::size_t ordinalsRel = namesRel + count * 4;
+    std::size_t stringsRel = ordinalsRel + count * 2;
+    std::size_t edataSize = stringsRel;
+    for (const std::string_view name : exportNames)
+        edataSize += name.size() + 1;
+
+    const std::size_t totalSize = hasExports ? (kEdataRaw + edataSize) : kHeaderSize;
+    std::string buf(totalSize, '\0');
+
+    buf[0] = 'M';
+    buf[1] = 'Z';
+    writeU32(buf, 0x3C, static_cast<std::uint32_t>(kPeOffset));
+
+    buf[kPeOffset] = 'P';
+    buf[kPeOffset + 1] = 'E';
+    writeU16(buf, kPeOffset + 4, machine);
+    writeU16(buf, kPeOffset + 6, hasExports ? 1 : 0);
+    writeU16(buf, kPeOffset + 20, static_cast<std::uint16_t>(kOptSize));
+    writeU16(buf, kPeOffset + 22, characteristics);
+
+    writeU16(buf, kOptOffset, optionalMagic);
+    writeU32(buf, kOptOffset + 60, static_cast<std::uint32_t>(kHeaderSize));
+    writeU32(buf, kOptOffset + 92, 1);
+
+    if (hasExports) {
+        writeU32(buf, kOptOffset + 96, kEdataRva);
+        writeU32(buf, kOptOffset + 100, static_cast<std::uint32_t>(edataSize));
+
+        buf[kSecOffset] = '.';
+        buf[kSecOffset + 1] = 'e';
+        buf[kSecOffset + 2] = 'd';
+        buf[kSecOffset + 3] = 'a';
+        buf[kSecOffset + 4] = 't';
+        buf[kSecOffset + 5] = 'a';
+        writeU32(buf, kSecOffset + 8, static_cast<std::uint32_t>(edataSize));
+        writeU32(buf, kSecOffset + 12, kEdataRva);
+        writeU32(buf, kSecOffset + 16, static_cast<std::uint32_t>(edataSize));
+        writeU32(buf, kSecOffset + 20, static_cast<std::uint32_t>(kEdataRaw));
+
+        writeU32(buf, kEdataRaw + 20, count);
+        writeU32(buf, kEdataRaw + 24, count);
+        writeU32(buf, kEdataRaw + 28, kEdataRva + static_cast<std::uint32_t>(functionsRel));
+        writeU32(buf, kEdataRaw + 32, kEdataRva + static_cast<std::uint32_t>(namesRel));
+        writeU32(buf, kEdataRaw + 36, kEdataRva + static_cast<std::uint32_t>(ordinalsRel));
+
+        std::size_t cursor = stringsRel;
+        for (std::uint32_t i = 0; i < count; ++i) {
+            writeU32(buf, kEdataRaw + functionsRel + i * 4, 0x2000 + i * 16);
+            writeU32(buf, kEdataRaw + namesRel + i * 4, kEdataRva + static_cast<std::uint32_t>(cursor));
+            writeU16(buf, kEdataRaw + ordinalsRel + i * 2, static_cast<std::uint16_t>(i));
+
+            const std::string_view name = exportNames[i];
+            for (std::size_t j = 0; j < name.size(); ++j)
+                buf[kEdataRaw + cursor + j] = name[j];
+            cursor += name.size() + 1;
+        }
+    }
+
+    return buf;
+}
+
+std::string buildValidPluginPe(const std::vector<std::string_view>& exportNames = { "CrabePluginInit" })
+{
+    return buildSyntheticPe(0x014C, 0x2102, exportNames);
 }
 
 const std::string kMinimalManifest = R"({"manifestVersion":1,"id":"test.mod","version":"1.0.0"})";
@@ -66,7 +167,7 @@ int main()
         {
             const fs::path dir = root / "asi_only_manifest";
             writeFile(dir / "mod.json", kMinimalManifest);
-            writeFile(dir / "plugin_a.asi", "stub");
+            writeFile(dir / "plugin_a.asi", buildValidPluginPe());
 
             const ModManifest manifest(dir / "mod.json");
             const ModEntryPlan plan = planModEntry(dir, dir.filename().string(), manifest);
@@ -85,7 +186,7 @@ int main()
         // 2. ASI-only mod without mod.json (uppercase .ASI) -> valid
         {
             const fs::path dir = root / "asi_only_bare";
-            writeFile(dir / "UPPER.ASI", "stub");
+            writeFile(dir / "UPPER.ASI", buildValidPluginPe());
 
             const ValidateReport report = validateMod(dir);
             require(report.exitCode() == 0, "Bare uppercase .ASI mod must exit 0");
@@ -157,7 +258,7 @@ int main()
             const fs::path dir = root / "hybrid_mod";
             writeFile(dir / "mod.json", kMinimalManifest);
             writeFile(dir / "main.lua", "return true");
-            writeFile(dir / "ext.asi", "stub");
+            writeFile(dir / "ext.asi", buildValidPluginPe());
             writeFile(dir / "textures" / "a.tbody", "tbody");
 
             const ModManifest manifest(dir / "mod.json");
@@ -206,7 +307,7 @@ int main()
         {
             const fs::path dir = root / "json_check";
             writeFile(dir / "mod.json", kMinimalManifest);
-            writeFile(dir / "helper.asi", "stub");
+            writeFile(dir / "helper.asi", buildValidPluginPe());
             writeFile(dir / "textures" / "t.tbody", "tbody");
 
             std::ostringstream out;
@@ -222,6 +323,100 @@ int main()
             require(json.at("asiPlugins")[0] == "helper.asi", "JSON asiPlugins entry mismatch");
             require(json.at("vfsOverrideCount").get<std::size_t>() == 1,
                     "JSON vfsOverrideCount must be 1");
+        }
+
+        // 12. Invalid / non-PE32 .asi -> Severity::Error (exit 1)
+        {
+            const fs::path dir = root / "invalid_asi_text";
+            writeFile(dir / "mod.json", kMinimalManifest);
+            writeFile(dir / "broken.asi", "not a dll");
+
+            const ValidateReport report = validateMod(dir);
+            require(report.exitCode() == 1, "Non-PE32 .asi must exit 1");
+            require(!report.findings.empty() && report.findings[0].severity == Severity::Error,
+                    "Non-PE32 .asi must emit Severity::Error");
+            require(report.findings[0].message.find("broken.asi") != std::string::npos,
+                    "Non-PE32 .asi error must name the plugin file");
+        }
+
+        // 13. 64-bit DLL .asi -> Severity::Error (exit 1)
+        {
+            const fs::path dir = root / "invalid_asi_x64";
+            writeFile(dir / "mod.json", kMinimalManifest);
+            writeFile(dir / "win64.asi", buildSyntheticPe(0x8664, 0x2022, { "CrabePluginInit" }, 0x020B));
+
+            const ValidateReport report = validateMod(dir);
+            require(report.exitCode() == 1, "64-bit .asi must exit 1");
+            require(!report.findings.empty() && report.findings[0].severity == Severity::Error,
+                    "64-bit .asi must emit Severity::Error");
+        }
+
+        // 14. Valid PE32 .asi missing CrabePluginInit -> Severity::Warning (exit 2, still valid)
+        {
+            const fs::path dir = root / "legacy_asi_no_init";
+            writeFile(dir / "mod.json", kMinimalManifest);
+            writeFile(dir / "legacy.asi", buildValidPluginPe({ "OtherExport" }));
+
+            const ValidateReport report = validateMod(dir);
+            require(report.exitCode() == 2, "Legacy PE32 .asi without CrabePluginInit must exit 2");
+            require(report.findings.size() == 1 && report.findings[0].severity == Severity::Warning,
+                    "Legacy PE32 .asi must emit a single Severity::Warning");
+            require(report.findings[0].message.find("CrabePluginInit") != std::string::npos,
+                    "Legacy .asi warning must mention CrabePluginInit");
+        }
+
+        // 15. Valid PE32 .asi with no export table at all -> Severity::Warning (exit 2)
+        {
+            const fs::path dir = root / "legacy_asi_no_exports";
+            writeFile(dir / "no_exports.asi", buildValidPluginPe({}));
+
+            const ValidateReport report = validateMod(dir);
+            require(report.exitCode() == 2, "Bare mod with PE32 .asi lacking exports must exit 2");
+            require(report.findings.size() == 1 && report.findings[0].severity == Severity::Warning,
+                    "PE32 .asi lacking exports must emit Severity::Warning");
+        }
+
+        // 16. Valid PE32 .asi with truncated export directory -> safe Warning (no crash/UB)
+        {
+            const fs::path dir = root / "truncated_export_asi";
+            writeFile(dir / "mod.json", kMinimalManifest);
+            std::string truncated = buildValidPluginPe({ "CrabePluginInit" });
+            truncated.resize(0x208);
+            writeFile(dir / "trunc.asi", truncated);
+
+            const ValidateReport report = validateMod(dir);
+            require(report.exitCode() == 2, "Truncated export table PE32 .asi must exit 2 safely");
+            require(report.findings.size() == 1 && report.findings[0].severity == Severity::Warning,
+                    "Truncated export table PE32 .asi must emit Severity::Warning");
+        }
+
+        // 17. Valid ASCII .ini -> clean (exit 0)
+        {
+            const fs::path dir = root / "ascii_ini_ok";
+            writeFile(dir / "mod.json", kMinimalManifest);
+            writeFile(dir / "settings.ini", "[general]\ntitle=Hello World\n");
+
+            const ValidateReport report = validateMod(dir);
+            require(report.exitCode() == 0, "ASCII .ini mod must exit 0");
+            require(report.findings.empty(), "ASCII .ini mod must have no findings");
+        }
+
+        // 18. UTF-8 non-ASCII .ini -> Severity::Warning naming file and line number (exit 2)
+        {
+            const fs::path dir = root / "utf8_ini_warn";
+            writeFile(dir / "mod.json", kMinimalManifest);
+            writeFile(dir / "config" / "labels.ini", "[ui]\nname=Caf\xC3\xA9\n");
+
+            const ValidateReport report = validateMod(dir);
+            require(report.exitCode() == 2, "UTF-8 non-ASCII .ini mod must exit 2");
+            require(report.findings.size() == 1 && report.findings[0].severity == Severity::Warning,
+                    "UTF-8 non-ASCII .ini mod must emit a single Severity::Warning");
+            require(report.findings[0].line == 2, "UTF-8 non-ASCII .ini warning must report line 2");
+            require(report.findings[0].column == 9, "UTF-8 non-ASCII .ini warning must report column 9");
+            require(report.findings[0].message.find("config/labels.ini") != std::string::npos,
+                    "UTF-8 non-ASCII .ini warning must name the relative file path");
+            require(report.findings[0].message.find("line 2") != std::string::npos,
+                    "UTF-8 non-ASCII .ini warning must mention line 2");
         }
     } catch (...) {
         fs::remove_all(root, ec);
