@@ -22,12 +22,17 @@ A dedicated suite of structured guides in plain English explaining every modding
 * **[Quickstart Guide](modding.md)** — Minimal "Hello World" mod walkthrough to get your first script running in under two minutes.
 
 ### 3. Engine & API References
-* **[Engine RVA Reference (`DisneyInfinity3.exe`)](rva_reference.md)** — 269 verified Relative Virtual Addresses (RVAs) organized by engine subsystem.
+* **[Engine RVA Reference (`DisneyInfinity3.exe`)](rva_reference.md)** — 272 verified Relative Virtual Addresses (RVAs) organized by engine subsystem.
 * **[Native Function Database](nativedb.md)** — Comprehensive catalog of 1,200+ native C++ engine functions exposed to Lua.
 * **[Lua API Type Definitions (`crabe_api.def.lua`)](crabe_api.def.lua)** — EmmyLua type definitions for code completion and static analysis in VS Code / IDEs.
 
 ### 4. Architectural Invariants & Blueprint
 * **[Architecture Blueprint (Long-Term Reference)](ARCHITECTURE_BLUEPRINT.md)** — Invariant rules, the 4-layer architecture model, decision flowchart ("where does my code belong?"), and the Definition of Done (DoD).
+
+### 5. Maintenance Tools (`tools/`)
+* **[`tools/verify_rvas.py`](../tools/verify_rvas.py)** — Verifies engine RVAs across `src/domain/game_profile.cpp` and `docs/rva_reference.md` offline, and against `DisneyInfinity3.exe` PE sections when `--exe` is passed.
+* **[`tools/log_summary.py`](../tools/log_summary.py)** — Summarizes the latest CrabeLoader session from `loader.log` (and optional `diagnostics.jsonl`), grouping repeated lines with `[xN]` counts.
+* **[`tools/build_clean_install.py`](../tools/build_clean_install.py)** — Creates an isolated vanilla game install via hard links (with copy fallback), writes `steam_appid.txt`, and optionally overlays a mod zip without modifying the source directory.
 
 ---
 
