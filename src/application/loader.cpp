@@ -666,7 +666,7 @@ bool Loader::initialize()
     if (!crabe::infrastructure::VfsOverrideManager::get().isInitialized())
         crabe::infrastructure::VfsOverrideManager::get().initialize(std::filesystem::current_path());
     if (!crabe::infrastructure::VfsHook::get().isHooked())
-        crabe::infrastructure::VfsHook::get().initialize();
+        crabe::infrastructure::VfsHook::get().initialize(config.looseOverPacked());
     crabe::infrastructure::EngineAssetLoader::get().initialize();
     crabe::infrastructure::portal::PortalService::Instance().Initialize();
 

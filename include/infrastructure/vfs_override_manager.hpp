@@ -28,6 +28,15 @@ namespace crabe::infrastructure {
 
 class VfsOverrideManager final {
 public:
+    static constexpr std::uint32_t kOpenFlagWrite = 0x01u;
+    static constexpr std::uint32_t kOpenFlagLoose = 0x08u;
+
+    struct LooseOpenDecision {
+        bool redirect{false};
+        std::filesystem::path resolvedPath;
+        std::uint32_t openFlags{0};
+    };
+
     struct OverrideEntry {
         std::filesystem::path physicalPath;
         std::string originMod;
@@ -69,6 +78,13 @@ public:
     // Optional-returning overload of asset path resolution.
     [[nodiscard]] std::optional<std::filesystem::path> resolve(
         std::string_view requestedPath) const noexcept;
+
+    // Evaluates whether an engine file open should redirect to a loose override file.
+    // Skips write opens (openFlags & 0x01) and forces loose read (openFlags | 0x08) when readable.
+    [[nodiscard]] LooseOpenDecision decideLooseOpen(
+        std::string_view requestedPath,
+        std::uint32_t openFlags,
+        bool looseOverPacked = true) const noexcept;
 
     // Normalizes virtual paths into lowercase forward-slash keys without leading prefixes.
     [[nodiscard]] static std::string normalizeVirtualPath(std::string_view path) noexcept;

@@ -487,17 +487,23 @@ endif()
 
 add_executable(test_vfs_override
     tests/cpp/test_vfs_override.cpp
+    src/domain/config.cpp
+    src/domain/game_profile.cpp
     src/infrastructure/vfs_override_manager.cpp
     src/shared/logger.cpp
     src/shared/version.cpp
 )
 target_include_directories(test_vfs_override PRIVATE
     include
+    include/domain
     include/infrastructure
     include/shared
     src
 )
-target_link_libraries(test_vfs_override PRIVATE nlohmann_json::nlohmann_json)
+target_link_libraries(test_vfs_override PRIVATE
+    nlohmann_json::nlohmann_json
+    tomlplusplus::tomlplusplus
+)
 target_compile_definitions(test_vfs_override PRIVATE
     WIN32_LEAN_AND_MEAN
     NOMINMAX

@@ -32,11 +32,12 @@ namespace crabe::domain {
         constexpr std::array<std::string_view, 1> kKnownUpdatesKeys = {"check"};
         constexpr std::array<std::string_view, 1> kKnownStartupKeys = {"skipLogos"};
         constexpr std::array<std::string_view, 1> kKnownFixesKeys = {"igp_custom_skus"};
+        constexpr std::array<std::string_view, 1> kKnownVfsKeys = {"loose_over_packed"};
         constexpr std::array<std::string_view, 1> kKnownHttpKeys = {"redirect"};
         constexpr std::array<std::string_view, 2> kKnownPluginsKeys = {"asi", "skip"};
-        constexpr std::array<std::string_view, 11> kKnownTopLevelKeys = {
-            "general", "display", "keybinds", "multiplayer", "updates", "startup", "fixes", "http", "plugins",
-            "profiles", "quarantine",
+        constexpr std::array<std::string_view, 12> kKnownTopLevelKeys = {
+            "general", "display", "keybinds", "multiplayer", "updates", "startup", "fixes", "vfs", "http",
+            "plugins", "profiles", "quarantine",
         };
 
         // Constructs a structured configuration diagnostic.
@@ -359,6 +360,12 @@ namespace crabe::domain {
             collectIgnored(*fixes, kKnownFixesKeys, "fixes", config._ignoredKeys);
         }
 
+        if (const auto* vfs = root["vfs"].as_table()) {
+            if (auto value = (*vfs)["loose_over_packed"].value<bool>())
+                config._looseOverPacked = *value;
+            collectIgnored(*vfs, kKnownVfsKeys, "vfs", config._ignoredKeys);
+        }
+
         if (const auto* plugins = root["plugins"].as_table()) {
             if (auto value = (*plugins)["asi"].value<bool>())
                 config._asiEnabled = *value;
@@ -634,6 +641,10 @@ skipLogos = false      # true = skip the Avalanche, Disney, Lucasfilm and Marvel
 # Engine compatibility fixes applied when a matching game profile is active.
 [fixes]
 igp_custom_skus = true # classify registered custom character SKUs as avatar figures
+
+# Virtual file system override behavior.
+[vfs]
+loose_over_packed = true # serve loose mod files ahead of packed .zip archives
 
 # .asi plugins are native DLLs loaded before the game starts, from the game
 # folder, scripts/, plugins/ and the folder of every enabled mod.

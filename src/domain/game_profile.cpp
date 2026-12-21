@@ -154,6 +154,7 @@ namespace {
         { "MifareMini::WriteOwner",                 0x00026E70 },
         { "MifareMini::WriteProgressionData",       0x00026F40 },
         { "GetIGPType",                             0x009AB7B0 },
+        { "OpenGenieFile",                          0x0001CB10 },
     };
 
     constexpr crabe::domain::GameProfile kKnownProfiles[] = {
@@ -204,6 +205,12 @@ namespace crabe::domain {
     std::uint32_t GameProfile::getIgpTypeRva() const noexcept
     {
         return engineSymbolRva("GetIGPType");
+    }
+
+    // Resolves the RVA of OpenGenieFile for this profile, or kUnmeasured if absent.
+    std::uint32_t GameProfile::openGenieFileRva() const noexcept
+    {
+        return engineSymbolRva("OpenGenieFile");
     }
 
     // Finds a patch site specification by its descriptive name.

@@ -13,6 +13,7 @@
 
 #include <windows.h>
 #include <atomic>
+#include <cstdint>
 #include <mutex>
 #include "infrastructure/hook.hpp"
 
@@ -23,14 +24,17 @@ public:
     // Returns the singleton instance of VfsHook.
     static VfsHook& get() noexcept;
 
-    // Installs Win32 filesystem interception hooks in kernel32.dll.
-    bool initialize();
+    // Installs Win32 filesystem interception hooks in kernel32.dll and optionally OpenGenieFile.
+    bool initialize(bool looseOverPacked = true);
 
     // Uninstalls all active filesystem interception hooks.
     void uninitialize();
 
     // Returns whether filesystem interception hooks are installed.
     [[nodiscard]] bool isHooked() const noexcept;
+
+    // Returns whether the OpenGenieFile hook is installed.
+    [[nodiscard]] bool isOpenGenieFileHooked() const noexcept;
 
     // Enables or disables logging for texture file resolution paths.
     static void setTraceTextures(bool enabled) noexcept;
@@ -92,6 +96,17 @@ private:
         LPVOID lpSearchFilter,
         DWORD dwAdditionalFlags);
 
+    // Installs the engine OpenGenieFile hook when enabled and verified.
+    bool installOpenGenieFileHook(bool looseOverPacked);
+
+    // Detour for engine OpenGenieFile (priority-0 loose overrides over packed archives).
+    static void* __cdecl hkOpenGenieFile(
+        const char* path,
+        std::uint32_t openFlags,
+        std::uint32_t arg2,
+        std::uint32_t arg3,
+        std::uint32_t* outArg4);
+
     Hook _hookCreateFileA;
     Hook _hookCreateFileW;
     Hook _hookGetFileAttributesA;
@@ -99,6 +114,7 @@ private:
     Hook _hookFindFirstFileA;
     Hook _hookFindFirstFileExA;
     Hook _hookFindFirstFileExW;
+    Hook _hookOpenGenieFile;
     std::mutex _initMutex;
     std::atomic<bool> _initialized{false};
 };

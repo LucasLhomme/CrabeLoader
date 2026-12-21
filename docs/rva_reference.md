@@ -171,7 +171,7 @@ Community reference of verified Relative Virtual Addresses (RVAs) for **Disney I
 | Symbol | RVA | Section | Notes |
 | :--- | :--- | :--- | :--- |
 | `kHashCalcChecksum` | `0xB900` | `.text` |  |
-| `kOpenGenieFileRva` | `0x1CB10` | `.text` |  |
+| `kOpenGenieFileRva` | `0x1CB10` | `.text` | OpenGenieFile(path, openFlags, arg2, arg3, outArg4) __cdecl (0x01=write, 0x08=loose) |
 | `kGeometryNodeCreate` | `0x74700` | `.text` |  |
 | `kReadSerializerReadU32` | `0x80990` | `.text` |  |
 | `kReadSerializerReadString` | `0x81380` | `.text` |  |
