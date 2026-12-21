@@ -1,7 +1,7 @@
 /*
 ** CrabeLoader
 ** File description:
-** The Win32 half of the reporter: handler, stack walk, module list, report text and minidump.
+** The Win32 half of the reporter: UEF handler, stack walk, module list, report text and minidump.
 ** The module list comes from a PEB walk, not Toolhelp, which would take the loader lock.
 ** Classifies nothing on its own; the pure decision is classifyException in the header.
 **
@@ -35,6 +35,10 @@ namespace {
     constexpr std::uint32_t kCppException = 0xE06D7363u;
     constexpr std::uint32_t kClrException = 0xE0434352u;
     constexpr std::uint32_t kFaultSeverityFloor = 0x80000000u;
+    constexpr std::uint32_t kRpcFacilityMask = 0xFFFF0000u;
+    constexpr std::uint32_t kRpcFacilityPrefix = 0x80010000u;
+    constexpr std::uint32_t kRpcSysCallFailed = 0x80010100u;
+    constexpr std::uint32_t kRpcDisconnected = 0x80010108u;
 
 } // namespace
 
@@ -50,7 +54,8 @@ const char* describe(ThreadRole role) noexcept
     return "Unknown";
 }
 
-FilterDecision classifyException(std::uint32_t code, bool debuggerPresent) noexcept
+FilterDecision classifyException(std::uint32_t code,
+                                 [[maybe_unused]] bool debuggerPresent) noexcept
 {
     if (code < kFaultSeverityFloor)
         return FilterDecision::PassThrough;
@@ -58,8 +63,13 @@ FilterDecision classifyException(std::uint32_t code, bool debuggerPresent) noexc
     if (code == kCppException || code == kClrException)
         return FilterDecision::PassThrough;
 
-    if (debuggerPresent && (code == static_cast<std::uint32_t>(EXCEPTION_BREAKPOINT) ||
-                            code == static_cast<std::uint32_t>(EXCEPTION_SINGLE_STEP)))
+    if (code == static_cast<std::uint32_t>(EXCEPTION_BREAKPOINT) ||
+        code == static_cast<std::uint32_t>(EXCEPTION_SINGLE_STEP))
+        return FilterDecision::PassThrough;
+
+    // Benign COM/RPC HRESULTs (FACILITY_RPC, e.g. 0x80010100 RPC_E_SYS_CALL_FAILED,
+    // 0x80010108 RPC_E_DISCONNECTED).
+    if ((code & kRpcFacilityMask) == kRpcFacilityPrefix)
         return FilterDecision::PassThrough;
 
     return FilterDecision::Report;
@@ -92,6 +102,8 @@ const char* exceptionName(std::uint32_t code) noexcept
         case 0xC0000409u: return "STATUS_STACK_BUFFER_OVERRUN";
         case 0xC0000374u: return "STATUS_HEAP_CORRUPTION";
         case 0xC0000602u: return "STATUS_FAIL_FAST_EXCEPTION";
+        case kRpcSysCallFailed: return "RPC_E_SYS_CALL_FAILED";
+        case kRpcDisconnected: return "RPC_E_DISCONNECTED";
         case kCppException: return "C++ EXCEPTION (msvc)";
         case kClrException: return "CLR EXCEPTION (.NET)";
         default: break;
@@ -271,6 +283,7 @@ namespace {
     char g_reportDirectory[MAX_PATH]{};
     char g_reportPath[MAX_PATH]{};
     char g_dumpPath[MAX_PATH]{};
+    char g_stackOverflowPath[MAX_PATH]{};
     char g_processPath[MAX_PATH]{};
 
     char g_profileId[CrashReporter::kLabelCapacity]{};
@@ -283,6 +296,7 @@ namespace {
     std::atomic<bool> g_installed{false};
     std::atomic<bool> g_symbolsReady{false};
     std::atomic<bool> g_inHandler{false};
+    std::atomic<bool> g_stackOverflowReported{false};
     std::atomic<std::size_t> g_reportsWritten{0};
 
     std::atomic<std::uint32_t> g_lastCode{0};
@@ -290,7 +304,7 @@ namespace {
     std::atomic<std::uint32_t> g_lastThread{0};
 
     void* g_vectoredHandle{nullptr};
-    LPTOP_LEVEL_EXCEPTION_FILTER g_previousFilter{nullptr};
+    std::atomic<LPTOP_LEVEL_EXCEPTION_FILTER> g_previousFilter{nullptr};
 
     CONTEXT g_walkContext{};
     STACKFRAME64 g_walkFrame{};
@@ -814,15 +828,8 @@ namespace {
         }
     }
 
-    void writeReport(const EXCEPTION_RECORD& record, const CONTEXT& context,
-                     const char* source, const SYSTEMTIME& now) noexcept
+    void writeReportHeader(FileSink& sink, const char* source, const SYSTEMTIME& now) noexcept
     {
-        if (!g_sink.open(g_reportPath))
-            return;
-
-        FileSink& sink = g_sink;
-        const std::uint32_t faultingThread = GetCurrentThreadId();
-
         sink.text("=== CrabeLoader crash report ===");
         sink.line();
 
@@ -877,7 +884,11 @@ namespace {
         sink.hex(g_profileCheckSum, 8);
         sink.line();
         sink.line();
+    }
 
+    void writeExceptionSummary(FileSink& sink, const EXCEPTION_RECORD& record,
+                               std::uint32_t faultingThread) noexcept
+    {
         sink.text("--- Exception ---");
         sink.line();
 
@@ -929,6 +940,19 @@ namespace {
         sink.dec(faultingThread);
         sink.line();
         sink.line();
+    }
+
+    void writeReport(const EXCEPTION_RECORD& record, const CONTEXT& context,
+                     const char* source, const SYSTEMTIME& now) noexcept
+    {
+        if (!g_sink.open(g_reportPath))
+            return;
+
+        FileSink& sink = g_sink;
+        const std::uint32_t faultingThread = GetCurrentThreadId();
+
+        writeReportHeader(sink, source, now);
+        writeExceptionSummary(sink, record, faultingThread);
 
         sink.text("--- Loader context ---");
         sink.line();
@@ -1011,6 +1035,63 @@ namespace {
                g_lastThread.load(std::memory_order_acquire) == thread;
     }
 
+    // Minimal low-stack report for EXCEPTION_STACK_OVERFLOW.
+    // Avoids StackWalk64, DbgHelp symbols and MiniDumpWriteDump, and does not
+    // consume the UEF kMaxReports quota.
+    void writeStackOverflowReport(const EXCEPTION_RECORD& record,
+                                  const CONTEXT& context,
+                                  const SYSTEMTIME& now) noexcept
+    {
+        if (!g_sink.open(g_stackOverflowPath))
+            return;
+
+        FileSink& sink = g_sink;
+        const std::uint32_t faultingThread = GetCurrentThreadId();
+
+        writeReportHeader(sink, "vectored handler (stack overflow)", now);
+        writeExceptionSummary(sink, record, faultingThread);
+
+        sink.text("--- Loader context ---");
+        sink.line();
+        writeLoaderContext(sink, faultingThread);
+        writeBreadcrumbs(sink);
+        sink.line();
+
+        sink.text("--- Registers ---");
+        sink.line();
+        writeRegisters(sink, context);
+        sink.line();
+
+        sink.text("=== end of report ===");
+        sink.line();
+
+        sink.close();
+    }
+
+    void reportStackOverflow(EXCEPTION_POINTERS* pointers) noexcept
+    {
+        if (!pointers || !pointers->ExceptionRecord || !pointers->ContextRecord)
+            return;
+        if (!g_installed.load(std::memory_order_acquire))
+            return;
+        if (g_stackOverflowReported.exchange(true, std::memory_order_acq_rel))
+            return;
+        if (g_inHandler.exchange(true, std::memory_order_acq_rel))
+            return;
+
+        SYSTEMTIME now{};
+        GetLocalTime(&now);
+        buildPath(g_stackOverflowPath, "-stackoverflow.txt", now, 0);
+
+        __try {
+            writeStackOverflowReport(*pointers->ExceptionRecord, *pointers->ContextRecord, now);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            g_sink.close();
+        }
+
+        g_inHandler.store(false, std::memory_order_release);
+    }
+
     void reportNow(EXCEPTION_POINTERS* pointers, const char* source) noexcept
     {
         if (!pointers || !pointers->ExceptionRecord || !pointers->ContextRecord)
@@ -1020,14 +1101,19 @@ namespace {
 
         const EXCEPTION_RECORD& record = *pointers->ExceptionRecord;
 
-        const std::size_t ordinal = g_reportsWritten.load(std::memory_order_acquire);
-        if (ordinal >= CrashReporter::kMaxReports)
+        if (g_reportsWritten.load(std::memory_order_acquire) >= CrashReporter::kMaxReports)
             return;
         if (alreadyReported(record))
             return;
 
         if (g_inHandler.exchange(true, std::memory_order_acq_rel))
             return;
+
+        const std::size_t ordinal = g_reportsWritten.load(std::memory_order_acquire);
+        if (ordinal >= CrashReporter::kMaxReports || alreadyReported(record)) {
+            g_inHandler.store(false, std::memory_order_release);
+            return;
+        }
 
         g_lastCode.store(record.ExceptionCode, std::memory_order_release);
         g_lastAddress.store(reinterpret_cast<std::uintptr_t>(record.ExceptionAddress),
@@ -1061,12 +1147,13 @@ namespace {
         if (!pointers || !pointers->ExceptionRecord)
             return EXCEPTION_CONTINUE_SEARCH;
 
-        const DWORD code = pointers->ExceptionRecord->ExceptionCode;
-        if (classifyException(code, IsDebuggerPresent() != FALSE) == FilterDecision::PassThrough)
+        // Only capture EXCEPTION_STACK_OVERFLOW here because it may terminate before UEF runs.
+        // All other first-chance exceptions pass straight through untouched.
+        if (pointers->ExceptionRecord->ExceptionCode !=
+            static_cast<DWORD>(EXCEPTION_STACK_OVERFLOW))
             return EXCEPTION_CONTINUE_SEARCH;
 
-        reportNow(pointers, "vectored handler (priority 1)");
-
+        reportStackOverflow(pointers);
         return EXCEPTION_CONTINUE_SEARCH;
     }
 
@@ -1078,8 +1165,10 @@ namespace {
             reportNow(pointers, "unhandled exception filter");
         }
 
-        if (g_previousFilter)
-            return g_previousFilter(pointers);
+        const LPTOP_LEVEL_EXCEPTION_FILTER previous =
+            g_previousFilter.load(std::memory_order_acquire);
+        if (previous && previous != &unhandledFilter)
+            return previous(pointers);
         return EXCEPTION_EXECUTE_HANDLER;
     }
 
@@ -1109,11 +1198,16 @@ bool CrashReporter::install(const char* reportDirectory) noexcept
 
     snapshotModules();
 
+    g_stackOverflowReported.store(false, std::memory_order_release);
+
+    const LPTOP_LEVEL_EXCEPTION_FILTER previous = SetUnhandledExceptionFilter(&unhandledFilter);
+    if (previous != &unhandledFilter)
+        g_previousFilter.store(previous, std::memory_order_release);
+
     g_vectoredHandle = AddVectoredExceptionHandler(1, &vectoredHandler);
-    g_previousFilter = SetUnhandledExceptionFilter(&unhandledFilter);
 
     g_installed.store(true, std::memory_order_release);
-    return g_vectoredHandle != nullptr;
+    return true;
 }
 
 void CrashReporter::completeInstall() noexcept
@@ -1131,17 +1225,25 @@ void CrashReporter::completeInstall() noexcept
 
 void CrashReporter::uninstall() noexcept
 {
+    g_installed.store(false, std::memory_order_release);
+
     if (g_vectoredHandle) {
         RemoveVectoredExceptionHandler(g_vectoredHandle);
         g_vectoredHandle = nullptr;
     }
-    SetUnhandledExceptionFilter(g_previousFilter);
-    g_previousFilter = nullptr;
+
+    const LPTOP_LEVEL_EXCEPTION_FILTER previous =
+        g_previousFilter.load(std::memory_order_acquire);
+    const LPTOP_LEVEL_EXCEPTION_FILTER current = SetUnhandledExceptionFilter(previous);
+    if (current != nullptr && current != &unhandledFilter) {
+        // Another handler was installed after ours; restore it to keep its chain intact.
+        SetUnhandledExceptionFilter(current);
+    } else {
+        g_previousFilter.store(nullptr, std::memory_order_release);
+    }
 
     if (g_symbolsReady.exchange(false, std::memory_order_acq_rel))
         SymCleanup(GetCurrentProcess());
-
-    g_installed.store(false, std::memory_order_release);
 }
 
 void CrashReporter::setGameProfile(std::string_view id, std::string_view displayName,
