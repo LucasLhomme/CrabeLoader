@@ -1048,3 +1048,257 @@ function Game.ListZoneTriggers() end
 ---@param options? ZoneActionDef
 ---@return boolean ok
 function Game.TeleportWithFade(targetPos, options) end
+
+--------------------------------------------------------------------------------
+-- Navigation, NavMesh & Patrols (src/api/35_navigation.lua)
+--------------------------------------------------------------------------------
+
+---@class MoveActorOptions
+---@field public speed? number Optional movement speed.
+---@field public useNavMesh? boolean Prefer NavMesh when available (default true).
+---@field public radius? number NavMesh agent radius.
+---@field public goalRange? number NavMesh goal range.
+---@field public mode? "locomotion"|"path"|"waypoint" Preferred fallback mode.
+
+---@class PatrolOptions
+---@field public loop? boolean Loop back to waypoint 1 (default true).
+---@field public speed? number Movement speed.
+---@field public arrivalRadius? number Arrival tolerance (default 2.0).
+---@field public wait? number Seconds to pause at each waypoint.
+---@field public useNavMesh? boolean Prefer NavMesh when available.
+---@field public mode? "locomotion"|"path"|"waypoint"
+---@field public onReach? fun(handle: number, index: number, waypoint: { x: number, y: number, z: number })
+---@field public onComplete? fun(handle: number)
+
+---@param handle number
+---@return boolean
+function Game.NavMeshActivate(handle) end
+
+---@param handle number
+---@return boolean
+function Game.NavMeshDeactivate(handle) end
+
+---@param handle number
+---@return boolean
+function Game.HasNavMesh(handle) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return number? rx, number? ry, number? rz
+function Game.NavMeshFindNearestSafePos(handle, x, y, z) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return number? rx, number? ry, number? rz
+function Game.NavMeshGetPointOnMesh(handle, x, y, z) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return boolean
+function Game.NavMeshTestPointOnMesh(handle, x, y, z) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return boolean
+function Game.NavMeshSetDestination(handle, x, y, z) end
+
+---@param handle number
+---@return boolean
+function Game.NavMeshClearDestination(handle) end
+
+---@param handle number
+---@return boolean
+function Game.NavMeshClearPath(handle) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@param radius? number
+---@return boolean
+function Game.NavMeshCreateObstruction(handle, x, y, z, radius) end
+
+---@param handle number
+---@param radius number
+---@return boolean
+function Game.NavMeshSetRadius(handle, radius) end
+
+---@param handle number
+---@param range number
+---@return boolean
+function Game.NavMeshSetGoalRange(handle, range) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@param speed? number
+---@return boolean
+function Game.MoveToPoint(handle, x, y, z, speed) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@param speed? number
+---@return boolean
+function Game.LocomotionMoveToPoint(handle, x, y, z, speed) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return boolean
+function Game.PathFollowingStartMoveTo(handle, x, y, z) end
+
+---@param handle number
+---@return boolean
+function Game.PathFollowingStopMoveTo(handle) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return boolean
+function Game.MovementSetWaypoint(handle, x, y, z) end
+
+---@param handle number
+---@param speed number
+---@return boolean
+function Game.MovementSetWaypointSpeed(handle, speed) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@param opts? MoveActorOptions
+---@return boolean ok, string mode
+function Game.MoveActorTo(handle, x, y, z, opts) end
+
+---@param handle number
+---@param waypoints table[]
+---@param opts? PatrolOptions
+---@return table patrol
+function Game.StartPatrol(handle, waypoints, opts) end
+
+---@param handle number
+---@return boolean removed
+function Game.StopPatrol(handle) end
+
+---@return table[]
+function Game.ListPatrols() end
+
+--------------------------------------------------------------------------------
+-- Particles/VFX, Combat/EnvInfo/Splines & Event Director (src/api/36_events_director.lua)
+--------------------------------------------------------------------------------
+
+---@class WorldEventContext
+---@field public event table
+---@field public spawn fun(parameters: string, x?: number, y?: number, z?: number, heading?: number): any
+---@field public spawnParticle fun(effectName: string, x?: number, y?: number, z?: number): boolean, any
+---@field public complete fun(): boolean
+---@field public cleanup fun(): boolean
+
+---@class WorldEventDef
+---@field public name string Unique event name.
+---@field public pos number[]|{ x: number, y: number, z: number }
+---@field public triggerRadius? number Activation radius (default 20).
+---@field public cleanupDistance? number Auto-cleanup distance when leaving area (default 3x triggerRadius).
+---@field public cooldown? number Cooldown seconds after completion (default 60).
+---@field public enabled? boolean Default true.
+---@field public onStart? fun(ctx: WorldEventContext)
+---@field public onUpdate? fun(ctx: WorldEventContext, px: number, py: number, pz: number)
+---@field public onComplete? fun(ctx: WorldEventContext)
+---@field public onCleanup? fun(ctx: WorldEventContext, reason: string)
+
+---@param effectName string
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return boolean ok, any handle
+function Game.SpawnParticle(effectName, x, y, z) end
+
+---@param effectName string
+---@param handle number
+---@return boolean ok, any handle
+function Game.SpawnParticleOnActor(effectName, handle) end
+
+---@param emitterHandle number
+---@return boolean
+function Game.DestroyParticle(emitterHandle) end
+
+---@param effectName string
+---@param ... any
+---@return boolean
+function Game.TriggerUIParticle(effectName, ...) end
+
+---@param handle number
+---@return boolean
+function Game.AddGlobalEnemy(handle) end
+
+---@param handle number
+---@return boolean
+function Game.RemoveGlobalEnemy(handle) end
+
+---@param teamId any
+---@param message string
+---@param ... any
+---@return boolean
+function Game.SendMessageToTeam(teamId, message, ...) end
+
+---@param handle number
+---@param groupName string
+---@return boolean
+function Game.AddActorToGroup(handle, groupName) end
+
+---@param originHandle number
+---@param groupName string
+---@param maxDist? number
+---@return any
+function Game.FindClosestMatchingActor(originHandle, groupName, maxDist) end
+
+---@param groupName string
+---@return any
+function Game.FindRandomActorInGroup(groupName) end
+
+---@param splineHandle number
+---@param distance number
+---@return number? x, number? y, number? z
+function Game.GetSplinePoint(splineHandle, distance) end
+
+---@param splineHandle number
+---@return string? name
+function Game.GetSplineName(splineHandle) end
+
+---@param def WorldEventDef
+---@return table event
+function Game.RegisterWorldEvent(def) end
+
+---@param name string
+---@return boolean removed
+function Game.UnregisterWorldEvent(name) end
+
+function Game.ClearWorldEvents() end
+
+---@return table[]
+function Game.ListWorldEvents() end
+
+---@param name string
+---@return boolean
+function Game.StartWorldEvent(name) end
+
+---@param name string
+---@return boolean
+function Game.CompleteWorldEvent(name) end
+
+---@param name string
+---@return boolean
+function Game.ResetWorldEvent(name) end
