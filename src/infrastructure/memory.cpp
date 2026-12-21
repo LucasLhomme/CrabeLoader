@@ -38,10 +38,12 @@ namespace {
     bool isReadableRegion(const MEMORY_BASIC_INFORMATION& mbi)
     {
         constexpr DWORD kReadable = PAGE_READONLY | PAGE_READWRITE
-                                | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE;
+                                | PAGE_WRITECOPY
+                                | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE
+                                | PAGE_EXECUTE_WRITECOPY;
 
         return mbi.State == MEM_COMMIT
-            && !(mbi.Protect & PAGE_GUARD)
+            && !(mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS))
             && (mbi.Protect & kReadable) != 0;
     }
 
@@ -142,16 +144,28 @@ uintptr_t crabe::memory::patternScan(const char* pattern, HMODULE module, uintpt
     return found;
 }
 
-// Checks whether a memory range is readable.
+// Checks whether a memory range is committed and readable across all spanned pages.
 bool crabe::memory::isReadable(uintptr_t addr, size_t size)
 {
-    MEMORY_BASIC_INFORMATION mbi;
+    if (addr == 0 || size == 0) return false;
 
-    if (!VirtualQuery(reinterpret_cast<LPCVOID>(addr), &mbi, sizeof(mbi))) return false;
-    if (!isReadableRegion(mbi)) return false;
+    const uintptr_t lastByte = addr + (size - 1);
+    if (lastByte < addr) return false;
 
-    auto end = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
-    return addr + size <= end;
+    uintptr_t cursor = addr;
+    while (true) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (!VirtualQuery(reinterpret_cast<LPCVOID>(cursor), &mbi, sizeof(mbi))) return false;
+        if (!isReadableRegion(mbi) || mbi.RegionSize == 0) return false;
+
+        const auto start = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+        const uintptr_t regionLast = start + (mbi.RegionSize - 1);
+        if (regionLast < start || regionLast < cursor) return false;
+
+        if (regionLast >= lastByte) return true;
+        cursor = regionLast + 1;
+        if (cursor == 0) return false;
+    }
 }
 
 // Searches readable private memory regions for pointers holding the specified value.
