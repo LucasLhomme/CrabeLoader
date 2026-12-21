@@ -7,14 +7,14 @@
 -- Authors: @LucasLhomme
 
 Crabe = Crabe or {}
-Crabe.version = "1.1.0"
+Crabe.version = "1.1.1"
 Crabe.versionMajor = 1
 Crabe.versionMinor = 1
-Crabe.versionPatch = 0
-Crabe.version = Crabe.version or "1.1.0"
+Crabe.versionPatch = 1
+Crabe.version = Crabe.version or "1.1.1"
 Crabe.versionMajor = Crabe.versionMajor or 1
 Crabe.versionMinor = Crabe.versionMinor or 1
-Crabe.versionPatch = Crabe.versionPatch or 0
+Crabe.versionPatch = Crabe.versionPatch or 1
 
 Crabe._lines = {}
 Crabe._maxLines = 200
@@ -111,6 +111,19 @@ function Crabe.native(name, caller)
         error((caller or "Crabe.native") .. ": game engine native '" .. name .. "' is not present in this Lua state", 3)
     end
     return fn
+end
+
+-- Calls a Script VM native of the engine (the .sx script natives, not Lua globals) by its registered name.
+-- Arguments go in declaration order; returns true and the native's results, or false when it is absent or faulted.
+-- Natives that need a calling script (its owner actor) are not supported: they fault and return false.
+function Crabe.callNative(name, ...)
+    if type(name) ~= "string" or name == "" then
+        error("Crabe.callNative: expected a native name", 2)
+    end
+    if type(Crabe._callNative) ~= "function" then
+        return false
+    end
+    return Crabe._callNative(name, ...)
 end
 
 -- Resolves the target player id, defaulting to the host player.
