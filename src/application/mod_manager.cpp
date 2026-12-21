@@ -8,7 +8,7 @@
 ** Authors: @LucasLhomme
 */
 
-#include "domain/mod_manager.hpp"
+#include "application/mod_manager.hpp"
 #include "domain/config.hpp"
 #include "domain/dependency_resolver.hpp"
 #include "domain/mod_entry.hpp"

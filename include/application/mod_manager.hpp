@@ -8,8 +8,8 @@
 ** Authors: @LucasLhomme
 */
 
-#ifndef CRABELOADER_DOMAIN_MOD_MANAGER_HPP_
-#define CRABELOADER_DOMAIN_MOD_MANAGER_HPP_
+#ifndef CRABELOADER_APPLICATION_MOD_MANAGER_HPP_
+#define CRABELOADER_APPLICATION_MOD_MANAGER_HPP_
 
 #include "domain/reload_generation.hpp"
 
@@ -77,4 +77,4 @@ namespace crabe::domain {
 
 } // namespace crabe::domain
 
-#endif /* !CRABELOADER_DOMAIN_MOD_MANAGER_HPP_ */
+#endif /* !CRABELOADER_APPLICATION_MOD_MANAGER_HPP_ */

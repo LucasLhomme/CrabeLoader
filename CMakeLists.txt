@@ -186,6 +186,7 @@ set(CRABELOADER_CORE_SOURCES
     src/application/gateway.cpp
     src/application/lua_runtime.cpp
     src/application/lua_natives.cpp
+    src/application/mod_manager.cpp
     src/application/plugin_api.cpp
     src/application/plugin_host.cpp
     src/application/update_checker.cpp
@@ -198,7 +199,6 @@ set(CRABELOADER_CORE_SOURCES
     src/domain/mod_entry.cpp
     src/domain/dependency_resolver.cpp
     src/domain/game_profile.cpp
-    src/domain/mod_manager.cpp
     src/domain/reload_generation.cpp
     src/domain/config.cpp
     src/domain/asi_plugins.cpp

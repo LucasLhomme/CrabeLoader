@@ -3,7 +3,7 @@
 ** File description:
 ** Brings the loader up: adopts the game Lua state, gates multiplayer, arms the keybinds.
 ** Multiplayer needs two gates open at once, the game profile and the config; both are reported.
-** Loads no mod file -- discovery and ordering live in src/domain/mod_manager.cpp.
+** Loads no mod file -- discovery and ordering live in src/application/mod_manager.cpp.
 **
 ** Authors: @LucasLhomme
 */
@@ -24,6 +24,7 @@
 
 #include "application/loader.hpp"
 #include "application/lua_runtime.hpp"
+#include "application/mod_manager.hpp"
 #include "application/update_launcher.hpp"
 #include "infrastructure/crash_handler.hpp"
 #include "infrastructure/crash_reporter.hpp"
@@ -53,7 +54,6 @@
 #include "presentation/render_hook.hpp"
 #include "domain/config.hpp"
 #include "domain/game_profile.hpp"
-#include "domain/mod_manager.hpp"
 #include "shared/keybind_names.hpp"
 #include "shared/logger.hpp"
 

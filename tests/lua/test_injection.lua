@@ -13,13 +13,13 @@ local kExploitPath = [[x'); os.exit() --]]
 local suite = { name = "Mod-loading chunk injection (T5)", cases = {} }
 
 local function readChunk(constantName)
-    local source = harness.readFile(harness.path("src", "domain", "mod_manager.cpp"))
+    local source = harness.readFile(harness.path("src", "application", "mod_manager.cpp"))
     local marker = constantName .. ' = R"LUA('
     local from = source:find(marker, 1, true)
 
     if not from then
         error("could not find " .. constantName ..
-              " in src/domain/mod_manager.cpp -- has the constant been renamed?", 0)
+              " in src/application/mod_manager.cpp -- has the constant been renamed?", 0)
     end
 
     local bodyStart = from + #marker
