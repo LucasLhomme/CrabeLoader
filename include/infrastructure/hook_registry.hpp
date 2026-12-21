@@ -32,6 +32,7 @@ namespace crabe::infrastructure {
         AlreadyHookedBy,
         TrampolineAllocationFailed,
         DetourUnusable,
+        AddressReserved,
     };
 
     // Returns a short, stable description string for a hook error.
@@ -40,6 +41,7 @@ namespace crabe::infrastructure {
     using OwnerId = std::string;
 
     inline constexpr const char* kCoreOwner = "core";
+    inline constexpr const char* kLuaCoreOwner = "CrabeLoader:LuaCore";
     inline constexpr std::size_t kMinimumStolenBytes = 5;
 
     struct HookHandle {
@@ -62,6 +64,13 @@ namespace crabe::infrastructure {
         std::uintptr_t target{0};
         OwnerId incumbent;
         OwnerId challenger;
+    };
+
+    struct HookReservation {
+        std::string name;
+        OwnerId owner;
+        std::uintptr_t target{0};
+        std::size_t size{kMinimumStolenBytes};
     };
 
     struct IHookBackend {
@@ -95,6 +104,18 @@ namespace crabe::infrastructure {
 
         HookRegistry(const HookRegistry&) = delete;
         HookRegistry& operator=(const HookRegistry&) = delete;
+
+        // Reserves a target range for exclusive installation by owner.
+        // When size is 0, measures the stolen bytes via the backend (falling back to kMinimumStolenBytes).
+        // Returns false if target is 0, owner is empty, or an overlapping hook/reservation belongs to another owner.
+        bool reserveAddress(OwnerId owner, std::string_view name, std::uintptr_t target,
+                            std::size_t size = 0);
+
+        // Finds the reservation covering the given address, if any.
+        [[nodiscard]] std::optional<HookReservation> findReservation(std::uintptr_t address) const;
+
+        // Returns all recorded address reservations in registration order.
+        [[nodiscard]] std::vector<HookReservation> reservations() const;
 
         // Installs a hook at target and records owner.
         // Returns the created handle or an error if a collision or backend failure occurs.
@@ -153,6 +174,7 @@ namespace crabe::infrastructure {
 
         mutable std::mutex _mutex;
         std::vector<Entry> _hooks;
+        std::vector<HookReservation> _reservations;
         std::vector<HookCollision> _collisions;
         std::uint64_t _nextId{1};
     };

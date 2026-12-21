@@ -10,7 +10,9 @@
 
 #include "infrastructure/proxy.hpp"
 #include <windows.h>
+#include <array>
 #include <filesystem>
+#include <format>
 #include <mutex>
 #include <thread>
 #include <string>
@@ -24,6 +26,7 @@
 #include "infrastructure/crash_reporter.hpp"
 #include "infrastructure/engine_resolution.hpp"
 #include "infrastructure/entry_point_hook.hpp"
+#include "infrastructure/hook_registry.hpp"
 #include "infrastructure/loader_instance.hpp"
 #include "presentation/render_hook.hpp"
 
@@ -82,6 +85,40 @@ namespace {
     bool g_asiOnScriptThread = false;
     std::filesystem::path g_gameRoot;
     std::once_flag g_asiOnce;
+}
+
+// Reserves the core Lua hook targets in HookRegistry before any .asi plugin can run.
+void reserveCoreLuaHooks() {
+    const crabe::domain::GameProfile* profile = crabe::domain::activeProfile();
+    if (!profile) {
+        crabe::shared::Logger::getInstance().debug(
+            "HookRegistry: no active game profile; core Lua hook targets will be claimed at LuaCall init.");
+        return;
+    }
+
+    const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    if (!base)
+        return;
+
+    constexpr std::array<std::string_view, 3> kReservedLuaSymbols = {
+        "luaL_loadfile",
+        "luaL_loadbuffer",
+        "lua_pcall",
+    };
+
+    crabe::infrastructure::HookRegistry& registry = crabe::infrastructure::coreRegistry();
+    for (const std::string_view symbol : kReservedLuaSymbols) {
+        const std::uint32_t rva = profile->luaSymbolRva(symbol);
+        if (rva == crabe::domain::kUnmeasured) {
+            crabe::shared::Logger::getInstance().warning(
+                "HookRegistry: profile '{}' has no measured RVA for '{}'; cannot reserve it before ASI startup.",
+                profile->id, symbol);
+            continue;
+        }
+        registry.reserveAddress(crabe::infrastructure::kLuaCoreOwner,
+                                std::format("LuaCall::{}", symbol),
+                                base + rva);
+    }
 }
 
 // Loads the .asi plugins of the folder holding the game's executable, then hands the plugin API to each
@@ -151,6 +188,7 @@ bool APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
             "CrabeLoader: crash reports and minidumps will be written to '{}'.", crashFolder);
 
         crabe::shared::Logger::getInstance().debug("CrabeLoader DLL loaded.");
+        reserveCoreLuaHooks();
         scheduleAsiPlugins(lpReserved != nullptr);
         std::thread(initMain).detach();
     }

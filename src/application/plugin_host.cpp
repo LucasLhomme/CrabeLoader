@@ -43,16 +43,27 @@ namespace crabe::application {
                 }
             }
 
-            /// Installs through the core registry, which logs the reason of a refusal.
+            /// Installs through the core registry, logging reservation or collision refusals clearly.
             bool installHook(const std::string& owner, std::string_view name, void* target, void* detour,
                              void** original) override
             {
+                const std::uintptr_t address = reinterpret_cast<std::uintptr_t>(target);
                 const auto installed = crabe::infrastructure::coreRegistry().install(
-                    owner, name, reinterpret_cast<std::uintptr_t>(target), detour, original);
-                if (!installed)
-                    crabe::shared::Logger::getInstance().warning(
-                        "PluginApi: {} could not hook 0x{:08X} ({}).", owner,
-                        reinterpret_cast<std::uintptr_t>(target), name);
+                    owner, name, address, detour, original);
+                if (!installed) {
+                    crabe::shared::Logger& logger = crabe::shared::Logger::getInstance();
+                    if (installed.error() == crabe::infrastructure::HookError::AddressReserved) {
+                        const auto reserved = crabe::infrastructure::coreRegistry().findReservation(address);
+                        logger.error("PluginApi: {} refused to hook reserved core address 0x{:08X} ({}) -- "
+                                     "reserved by '{}' (owner '{}').",
+                                     owner, address, name,
+                                     reserved ? reserved->name : "core",
+                                     reserved ? reserved->owner : "unknown");
+                    } else {
+                        logger.warning("PluginApi: {} could not hook 0x{:08X} ({}): {}.", owner, address, name,
+                                       crabe::infrastructure::describe(installed.error()));
+                    }
+                }
                 return installed.has_value();
             }
 
