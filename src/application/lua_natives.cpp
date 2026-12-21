@@ -606,6 +606,17 @@ namespace {
         return 0;
     }
 
+    // Copies size bytes from addr into out, returning false if an access fault occurs.
+    bool tryReadMemory(uintptr_t addr, void* out, size_t size) noexcept
+    {
+        __try {
+            std::memcpy(out, reinterpret_cast<const void*>(addr), size);
+            return true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+    }
+
     // Crabe._readFloat(addr) -> number or nil
     int __cdecl nativeReadFloat(void* L)
     {
@@ -615,7 +626,8 @@ namespace {
         auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
         if (!addr || !crabe::memory::isReadable(addr, sizeof(float))) return 0;
 
-        float val = *reinterpret_cast<const float*>(addr);
+        float val = 0.0f;
+        if (!tryReadMemory(addr, &val, sizeof(val))) return 0;
         lua.pushNumber(L, static_cast<double>(val));
         return 1;
     }
@@ -648,7 +660,8 @@ namespace {
         auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
         if (!addr || !crabe::memory::isReadable(addr, sizeof(uint32_t))) return 0;
 
-        uint32_t val = *reinterpret_cast<const uint32_t*>(addr);
+        uint32_t val = 0;
+        if (!tryReadMemory(addr, &val, sizeof(val))) return 0;
         lua.pushNumber(L, static_cast<double>(val));
         return 1;
     }

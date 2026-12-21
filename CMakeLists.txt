@@ -587,6 +587,24 @@ else()
     target_compile_options(test_http_redirect PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+add_executable(test_memory
+    tests/cpp/test_memory.cpp
+    src/infrastructure/memory.cpp
+)
+target_include_directories(test_memory PRIVATE
+    include
+)
+target_compile_definitions(test_memory PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    _CRT_SECURE_NO_WARNINGS
+)
+if(MSVC)
+    target_compile_options(test_memory PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(test_memory PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 add_executable(test_draw_primitives
     tests/cpp/test_draw_primitives.cpp
     src/presentation/draw_buffer.cpp
@@ -999,6 +1017,7 @@ add_test(NAME test_chunk_patches COMMAND test_chunk_patches)
 add_test(NAME test_igp_custom_skus COMMAND test_igp_custom_skus)
 add_test(NAME test_input_remap COMMAND test_input_remap)
 add_test(NAME test_hook_registry COMMAND test_hook_registry)
+add_test(NAME test_memory COMMAND test_memory)
 add_test(NAME test_draw_primitives COMMAND test_draw_primitives)
 add_test(NAME test_telemetry COMMAND test_telemetry)
 add_test(NAME test_update_checker COMMAND test_update_checker)
