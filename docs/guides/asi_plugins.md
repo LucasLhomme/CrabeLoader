@@ -243,6 +243,32 @@ During initialization, `LuaCall` requires both the `luaL_loadbuffer` and `lua_pc
 if an external loader hooked either function before CrabeLoader started, initialization fails loudly and
 logs the blocking owner in `loader.log`.
 
+## PC 1.03 x86 ABI & Hooking Pitfalls
+
+Before installing a native hook on `DisneyInfinity3.exe`, verify the target's register usage and stack cleanup (`ret N`) directly. Several PC 1.03 subsystems differ from naive assumptions:
+
+* **`UI_*` Lua handlers are `__thiscall(self, L)` (`ret 4`), not `__cdecl(L)`:** The dispatcher (`0x741530`) passes the bound object in `ECX` before calling handlers such as `UI_LaunchLevel` (`0x781350`) and `UI_TriggerEvent` (`0x74FBC0`). Declaring a detour as `__cdecl(lua_State* L)` clobbers `ECX` and crashes inside the Lua binding layer.
+* **`AgentDataInit` callbacks are `__cdecl`:** `AgentData` initialization functions accept `(void* data, const void* dnaTable)` using `__cdecl`, never `__thiscall`.
+* **LIFO ScriptVM stack discipline:** Engine ScriptVM `Push*` and `Pop*` helpers operate strictly last-in, first-out. Always pop arguments in the exact reverse order and type in which they were pushed; mismatched types or ordering silently corrupt subsequent stack slots and caller arguments.
+* **`SurgeHandlerInitialize` (`0x2B0C40`) takes a 0-based ordinal:** Unlike `ImpulseHandlerInitialize` (which takes a 32-bit hash), the third parameter to `SurgeHandlerInitialize` is the node's 0-based Surge port ordinal (e.g. `0`, `1`). It is truncated to a single byte and used as a table index; passing a 32-bit hash grows the internal array out of bounds and corrupts adjacent stack data.
+* **`Event_Base::CloseEvent` (`0x116C7B0`, `ret 4`) vs `Terminate` (`0x116C820`, `ret 0`):** To close a screen event cleanly, call `CloseEvent(bool clearSender)` (`0x116C7B0`, `__thiscall`, `ret 4`) with `false`. Calling `Terminate()` (`0x116C820`, `ret 0`) destroys the event without notifying screen consumers, causing a crash on the next level launch. Always resolve event handles via `EventManager::FindEventFromHandle` (`0x74A710`, `__stdcall`) rather than reading `+0x04` (the handle is stored at `event + 0x2C`).
+
+## Shutdown & Threads (`ExitProcess`)
+
+During a normal exit (`WM_CLOSE` / `ExitProcess()`), Windows terminates all secondary threads **before** invoking `DllMain` with `DLL_PROCESS_DETACH` and `lpReserved != nullptr`, and before running CRT static destructors.
+
+* **Never call `join()` under the loader lock:** Waiting on a thread handle inside `DLL_PROCESS_DETACH` deadlocks or fails because the OS has already stopped the thread.
+* **Call `detach()` on running `std::thread` instances:** When `lpReserved != nullptr`, detach any still-joinable `std::thread` objects (or avoid blocking teardown in static destructors). Otherwise, `std::thread::~thread()` calls `std::terminate()` and the process exits with fail-fast code `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`).
+* Do not rely on optional plugin shutdown callbacks executing during a normal `ExitProcess()` sequence.
+
+## Actor & Zone Lifetime
+
+Never cache raw `AgentData*` or `NodeState*` pointers across frames, callbacks, or zone transitions. Objects may be destroyed and their memory reused whenever an actor despawns, a gadget deactivates, or a zone unloads.
+
+* **Store `AgentHandle` (`uint32_t`) instead:** Treat the handle strictly as an opaque ID (values look like `0x3000xxxx`), never as a dereferenceable pointer.
+* **Resolve every frame via `AgentSystem::GetData` (`0x29ECD0`, `__cdecl`):** Always check the returned pointer for `nullptr` before use.
+* Clear stored handles and detach references from any independent helper object on actor deactivation and destruction.
+
 ## Other ASI loaders
 
 CrabeLoader loads `.asi` plugins itself, so a separate ASI loader is not needed. But if you already have

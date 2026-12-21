@@ -86,7 +86,7 @@ Called with zero or `(playerID)` and returned without error — tested from the 
 
 | Native                      | Signature                | Notes                                                                                                        |
 | --------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `UI_CurrentWorldName`     | `() -> string`         | tested:`"TBX_Onboard"`                                                                                     |
+| `UI_CurrentWorldName`     | `() -> string`         | Returns the active **MasterZone** name (not necessarily the sub-level name); tested: `"TBX_Onboard"`        |
 | `UI_GetPlayerZoneName`    | `(playerID) -> string` | tested:`"TBX_Onboard"`, same as the world name at the hub                                                  |
 | `UI_GetInventoryToyCount` | `(playerID) -> number` | tested:`0` (no toys owned in this save)                                                                    |
 | `UI_GetGamerTag`          | `(playerID) -> string` | tested: empty string — no error, plausibly not signed into a platform identity                              |
@@ -143,7 +143,7 @@ Low-level engine diagnostics and time management (`0x114ebe0` direct C-closure).
 | `System_SendMessage`                   | `(message: string)`                 | Dispatches system-level event string                     |
 | `System_SendMessageFromPlayer`         | `(playerID: number, msg: string)`   | Sends message routed from specific player slot           |
 | `System_StartButtonPushed`             | `(playerID: number) -> bool`        | Checks if Start/Menu button was pressed this tick        |
-| `System_LockController`                | `(controllerIndex: number)`         | Restricts input to specified gamepad                     |
+| `System_LockController`                | `(controllerIndex: string)`         | Pass string `'0'` (not integer `0`) before launching a level from the title screen |
 | `System_UnlockAllControllers`          | `()`                                | Clears input lock across all gamepads                    |
 
 ### Pause and Game Lifecycle
@@ -152,7 +152,7 @@ Game flow and screen transitions.
 
 | Native                                 | Signature                           | Notes                                                    |
 | -------------------------------------- | ----------------------------------- | -------------------------------------------------------- |
-| `Pause_PauseGame`                      | `()`                                | Freezes gameplay ticks and opens pause overlay           |
+| `Pause_PauseGame`                      | `()`                                | Freezes gameplay ticks and opens pause overlay (see PC 1.03 pitfalls below) |
 | `Pause_UnPauseFromPausedScreen`        | `()`                                | Resumes execution from pause state                       |
 | `Pause_ExitGame`                       | `()`                                | Triggers graceful teardown and exits to OS               |
 | `Pause_OKToSaveInPause`                | `() -> bool`                        | Validates if save state write is permitted at pause      |
@@ -161,6 +161,15 @@ Game flow and screen transitions.
 | `UI_LaunchLevel`                       | `(worldName: string)`               | Loads requested zone or playset map (e.g. `"DOR_Reef"`)  |
 | `UI_LaunchMainMenu`                    | `()`                                | Loads root frontend menu                                 |
 | `UI_IsSteamGame`                       | `() -> bool`                        | `true` on Gold Edition Steam releases                    |
+
+#### PC 1.03 Behavioral Pitfalls
+
+* **`UI_CurrentWorldName` returns the active MasterZone:** On multi-zone worlds, `UI_CurrentWorldName()` reports the parent MasterZone name rather than the individual sub-level name. Match against the MasterZone name when detecting which world is loaded.
+* **`UI_LaunchLevel` from the title screen needs `System_LockController('0')`:** Call `System_LockController('0')` — passing the **string `'0'`**, not integer `0` — before calling `UI_LaunchLevel` from the frontend/title screen. Without a locked controller, the player slot is not flagged as a local player and initial avatar creation is skipped.
+* **`Pause_PauseGame` return value and controller lock behavior:**
+  * A `true` return value from `Pause_PauseGame` does **not** guarantee that the pause screen actually opened; an active pause-hide event can suppress it.
+  * When player `0` has no locked controller on PC (`lockedControllerIndex[0] == -1`), calling pause with a non-null controller causes the engine's player-index lookup to return `-1` and abort before dispatching the `"Pause"` message.
+  * Avoid opening a blocking pause screen synchronously inside a presentation-finished callback before active frames (`dt > 0`) allow mission/unlock state transitions to tick.
 
 ### Audio and Sound Effects
 
