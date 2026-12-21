@@ -7,12 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.1] - 2026-12-21
+
 ### Added
 - Plugin API v2: `onPresent` and `onBeforeResize` let an `.asi` plugin render on the game's swap chain, before the overlay, without hooking `Present`.
+- Script VM bridge: `Crabe.callNative` can invoke Script VM natives directly from Lua.
+- Gateway: injected figures can declare `GatewayPlayset`, `GatewayPackage`, and `GatewayDisplayName`.
+- Loose asset overrides: support loose `.mtb` material files and prefer loose files over packed archives.
+- Documentation: Engine RVA reference (`docs/rva_reference.md`), online docs links, playset & DataMap architecture guide, and expanded `nativedb.md`.
 
 ### Fixed
 - Built-in Options and Video settings could be missing on first open: they now initialize once the native callbacks exist, and also hook the game's lowercase chunk paths.
 - The bindings rows identify the settings screen by class instead of the world name, and an already-built Options list gets them on the next check.
+- Portal: keep at most two unanswered requests in flight to the base.
+- Character pipeline: resolve output paths before writing the mod.
 
 ## [1.1.0] - 2026-10-16
 
