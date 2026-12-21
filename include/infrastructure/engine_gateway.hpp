@@ -69,12 +69,16 @@ private:
     EngineGateway() = default;
 
     void resolveOnce();
+    void installIgpTypeHook();
     void record(std::uint64_t uid, Field field, std::uint32_t value, const std::uint8_t* progression);
 
     // Detour for Gateway write wrappers that records modifications on watched UIDs.
     template <Field F>
     static bool __fastcall hkWrite(void* gateway, void* edx, std::uint32_t uidLo, std::uint32_t uidHi,
                                    std::uint32_t value, std::uint32_t flush);
+
+    // Detour for GetIGPType classifying registered custom character SKUs as avatar figures.
+    static int __fastcall hkGetIgpType(void* self, void* edx, std::uint32_t skuId);
 
     bool _attempted{false};
     bool _resolved{false};
@@ -84,6 +88,7 @@ private:
     std::uintptr_t _removeTag{0};
     std::array<std::uintptr_t, 6> _writers{};
     std::array<Hook, 6> _writeHooks;
+    Hook _igpTypeHook;
 
     mutable std::mutex _mutex;
     std::set<std::uint64_t> _watched;

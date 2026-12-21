@@ -13,14 +13,18 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <charconv>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <mutex>
 #include <optional>
 #include <regex>
 #include <set>
+#include <shared_mutex>
 #include <string_view>
 #include <string>
+#include <unordered_set>
 #include <vector>
 
 #include "third_party/json.hpp"
@@ -293,7 +297,55 @@ std::optional<std::string> claimDerived(const Entry& entry, std::set<std::string
     return std::to_string(sku);
 }
 
+// Parses a decimal SKU string strictly into a non-zero uint32_t.
+[[nodiscard]] std::optional<std::uint32_t> parseSkuId(std::string_view text) noexcept
+{
+    if (text.empty())
+        return std::nullopt;
+    std::uint32_t value = 0;
+    const char* begin = text.data();
+    const char* end = begin + text.size();
+    const auto [ptr, ec] = std::from_chars(begin, end, value);
+    if (ec != std::errc{} || ptr != end || value == 0)
+        return std::nullopt;
+    return value;
+}
+
+std::shared_mutex& customAvatarSkuMutex()
+{
+    static std::shared_mutex mutex;
+    return mutex;
+}
+
+std::unordered_set<std::uint32_t>& customAvatarSkus()
+{
+    static std::unordered_set<std::uint32_t> skus;
+    return skus;
+}
+
 } // namespace
+
+void registerCustomAvatarSku(std::uint32_t skuId)
+{
+    if (skuId == 0)
+        return;
+    std::unique_lock lock(customAvatarSkuMutex());
+    customAvatarSkus().insert(skuId);
+}
+
+void clearCustomAvatarSkus()
+{
+    std::unique_lock lock(customAvatarSkuMutex());
+    customAvatarSkus().clear();
+}
+
+bool isCustomAvatarSku(std::uint32_t skuId)
+{
+    if (skuId == 0)
+        return false;
+    std::shared_lock lock(customAvatarSkuMutex());
+    return customAvatarSkus().contains(skuId);
+}
 
 std::vector<std::string> resolveSkus(std::vector<Entry>& entries)
 {
@@ -310,6 +362,8 @@ std::vector<std::string> resolveSkus(std::vector<Entry>& entries)
                                                            : claimExplicit(entry, taken, issues);
         if (!sku)
             continue;
+        if (const auto numericSku = parseSkuId(*sku))
+            registerCustomAvatarSku(*numericSku);
         entry.sku = std::move(*sku);
         resolved.push_back(std::move(entry));
     }

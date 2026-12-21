@@ -122,6 +122,7 @@ namespace crabe::domain {
         [[nodiscard]] bool multiplayerEnabled() const noexcept { return _multiplayerEnabled; }
         [[nodiscard]] bool updateCheckEnabled() const noexcept { return _updateCheckEnabled; }
         [[nodiscard]] bool skipStartupLogos() const noexcept { return _skipStartupLogos; }
+        [[nodiscard]] bool igpCustomSkus() const noexcept { return _igpCustomSkus; }
 
         [[nodiscard]] bool asiEnabled() const noexcept { return _asiEnabled; }
         [[nodiscard]] const std::vector<std::string>& asiSkipList() const noexcept { return _asiSkip; }
@@ -170,6 +171,7 @@ namespace crabe::domain {
         bool _multiplayerEnabled{false};
         bool _updateCheckEnabled{true};
         bool _skipStartupLogos{false};
+        bool _igpCustomSkus{true};
         bool _asiEnabled{true};
         std::vector<std::string> _asiSkip;
         std::vector<std::pair<std::string, std::string>> _httpRedirects;

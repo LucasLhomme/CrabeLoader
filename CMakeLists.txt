@@ -516,6 +516,34 @@ else()
     target_compile_options(test_chunk_patches PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+add_executable(test_igp_custom_skus
+    tests/cpp/test_igp_custom_skus.cpp
+    src/application/gateway.cpp
+    src/domain/config.cpp
+    src/domain/game_profile.cpp
+)
+target_include_directories(test_igp_custom_skus PRIVATE
+    include
+    include/application
+    include/domain
+    include/shared
+    src
+)
+target_link_libraries(test_igp_custom_skus PRIVATE
+    nlohmann_json::nlohmann_json
+    tomlplusplus::tomlplusplus
+)
+target_compile_definitions(test_igp_custom_skus PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    _CRT_SECURE_NO_WARNINGS
+)
+if(MSVC)
+    target_compile_options(test_igp_custom_skus PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(test_igp_custom_skus PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 add_executable(test_input_remap
     tests/cpp/test_input_remap.cpp
     src/presentation/input_remap.cpp
@@ -968,6 +996,7 @@ endif()
 enable_testing()
 add_test(NAME test_vfs_override COMMAND test_vfs_override)
 add_test(NAME test_chunk_patches COMMAND test_chunk_patches)
+add_test(NAME test_igp_custom_skus COMMAND test_igp_custom_skus)
 add_test(NAME test_input_remap COMMAND test_input_remap)
 add_test(NAME test_hook_registry COMMAND test_hook_registry)
 add_test(NAME test_draw_primitives COMMAND test_draw_primitives)

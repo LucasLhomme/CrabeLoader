@@ -31,11 +31,12 @@ namespace crabe::domain {
         constexpr std::array<std::string_view, 1> kKnownMultiplayerKeys = {"enabled"};
         constexpr std::array<std::string_view, 1> kKnownUpdatesKeys = {"check"};
         constexpr std::array<std::string_view, 1> kKnownStartupKeys = {"skipLogos"};
+        constexpr std::array<std::string_view, 1> kKnownFixesKeys = {"igp_custom_skus"};
         constexpr std::array<std::string_view, 1> kKnownHttpKeys = {"redirect"};
         constexpr std::array<std::string_view, 2> kKnownPluginsKeys = {"asi", "skip"};
-        constexpr std::array<std::string_view, 10> kKnownTopLevelKeys = {
-            "general", "display", "keybinds", "multiplayer", "updates", "startup", "http", "plugins", "profiles",
-            "quarantine",
+        constexpr std::array<std::string_view, 11> kKnownTopLevelKeys = {
+            "general", "display", "keybinds", "multiplayer", "updates", "startup", "fixes", "http", "plugins",
+            "profiles", "quarantine",
         };
 
         // Constructs a structured configuration diagnostic.
@@ -352,6 +353,12 @@ namespace crabe::domain {
             collectIgnored(*startup, kKnownStartupKeys, "startup", config._ignoredKeys);
         }
 
+        if (const auto* fixes = root["fixes"].as_table()) {
+            if (auto value = (*fixes)["igp_custom_skus"].value<bool>())
+                config._igpCustomSkus = *value;
+            collectIgnored(*fixes, kKnownFixesKeys, "fixes", config._ignoredKeys);
+        }
+
         if (const auto* plugins = root["plugins"].as_table()) {
             if (auto value = (*plugins)["asi"].value<bool>())
                 config._asiEnabled = *value;
@@ -623,6 +630,10 @@ check = true           # ask GitHub at launch whether a newer CrabeLoader exists
 # What the game does while it starts.
 [startup]
 skipLogos = false      # true = skip the Avalanche, Disney, Lucasfilm and Marvel logo movies at launch
+
+# Engine compatibility fixes applied when a matching game profile is active.
+[fixes]
+igp_custom_skus = true # classify registered custom character SKUs as avatar figures
 
 # .asi plugins are native DLLs loaded before the game starts, from the game
 # folder, scripts/, plugins/ and the folder of every enabled mod.

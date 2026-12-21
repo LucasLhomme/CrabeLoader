@@ -58,6 +58,9 @@ namespace crabe::domain {
 
         // Returns the RVA for an engine symbol, or kUnmeasured if absent.
         [[nodiscard]] std::uint32_t engineSymbolRva(std::string_view name) const noexcept;
+
+        // Returns the RVA for GetIGPType, or kUnmeasured if absent.
+        [[nodiscard]] std::uint32_t getIgpTypeRva() const noexcept;
     };
 
     enum class LoadDecision : std::uint8_t {

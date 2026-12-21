@@ -103,9 +103,16 @@ Disney Infinity figurines occupy specific SKU ranges based on release era:
 | **Disney Infinity 1.0** | `1000001` – `1000038` | Jack Sparrow, Sulley, Mr. Incredible |
 | **Disney Infinity 2.0** | `1000100` – `1000140` | Iron Man, Thor, Spider-Man, Maleficent |
 | **Disney Infinity 3.0** | `1000200` – `1000339` | Ahsoka, Anakin, Luke, Hulkbuster, Rey |
-| **Community Mods (Safe Range)** | `2000000`+ | Custom characters created by players |
+| **Community Mods (Safe Range)** | `1000340` – `1000999` | Custom characters allocated by CrabeLoader |
 
-When using `Crabe.VirtualReader.exposeCharacter()`, if you do not specify a `sku_id`, CrabeLoader automatically assigns a free ID from the safe range `2000000`+, avoiding conflicts with vanilla figurines.
+When using `Crabe.VirtualReader.exposeCharacter()`, if you do not specify a `sku_id`, CrabeLoader automatically assigns a free ID from `1000340`–`1000999`, avoiding conflicts with vanilla figurines.
+
+To ensure the engine recognizes dynamically registered custom character SKUs as avatar figures, CrabeLoader hooks `GetIGPType` (`0x9AB7B0`) and returns the avatar classification (`12`) for SKUs registered at load time while delegating all other IDs to the original function. This behavior is enabled by default and can be toggled in `Crabe/crabe.toml`:
+
+```toml
+[fixes]
+igp_custom_skus = true
+```
 
 ---
 
