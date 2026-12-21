@@ -11,6 +11,7 @@ tools/*
 !tools/asset_validator.py
 !tools/build_clean_install.py
 !tools/steam_manifest.py
+!tools/convert_dct.py
 !tools/build_stamp.cmake
 herald-report.txt
 mods/*
