@@ -43,6 +43,7 @@
 #include "infrastructure/patch/patch_keybind.hpp"
 #include "infrastructure/patch/patch_resolution.hpp"
 #include "infrastructure/patch/patch_bone_palette.hpp"
+#include "infrastructure/patch/patch_purecall_watch.hpp"
 #include "infrastructure/patch/patch_wwise_music.hpp"
 #include "presentation/dinput_hook.hpp"
 #include "presentation/input_hook.hpp"
@@ -760,6 +761,15 @@ bool Loader::initialize()
         crabe::infrastructure::patch::PatchBonePalette::get().install();
     }
 
+    if (!config.watchPureCall()) {
+        logger.info("Loader: CRT _purecall watcher disabled by crabe.toml ([fixes].watch_purecall = false).");
+    } else if (decision != crabe::domain::LoadDecision::Supported) {
+        logger.warning("Loader: CRT _purecall watcher skipped ({}); requires a measured game profile.",
+                       crabe::domain::describe(decision));
+    } else {
+        crabe::infrastructure::patch::PatchPureCallWatch::get().install();
+    }
+
     return true;
 }
 
@@ -767,6 +777,7 @@ void Loader::uninitialize()
 {
     crabe::application::PluginApi::get().shutdownPlugins();
     crabe::infrastructure::HttpRedirect::get().uninitialize();
+    crabe::infrastructure::patch::PatchPureCallWatch::get().remove();
     crabe::infrastructure::patch::PatchBonePalette::get().remove();
     crabe::infrastructure::patch::PatchWwiseMusic::get().remove();
     crabe::infrastructure::EngineAssetLoader::get().uninitialize();

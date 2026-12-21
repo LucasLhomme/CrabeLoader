@@ -30,7 +30,9 @@ namespace crabe::domain {
         constexpr std::array<std::string_view, 2> kKnownKeybindKeys = {"hotReload", "devOverlay"};
         constexpr std::array<std::string_view, 1> kKnownUpdatesKeys = {"check"};
         constexpr std::array<std::string_view, 1> kKnownStartupKeys = {"skipLogos"};
-        constexpr std::array<std::string_view, 1> kKnownFixesKeys = {"igp_custom_skus"};
+        constexpr std::array<std::string_view, 2> kKnownFixesKeys = {
+            "igp_custom_skus", "watch_purecall",
+        };
         constexpr std::array<std::string_view, 1> kKnownVfsKeys = {"loose_over_packed"};
         constexpr std::array<std::string_view, 1> kKnownAudioKeys = {"fix_music_streams"};
         constexpr std::array<std::string_view, 1> kKnownRenderKeys = {"fix_bone_palette"};
@@ -374,6 +376,8 @@ namespace crabe::domain {
         if (const auto* fixes = root["fixes"].as_table()) {
             if (auto value = (*fixes)["igp_custom_skus"].value<bool>())
                 config._igpCustomSkus = *value;
+            if (auto value = (*fixes)["watch_purecall"].value<bool>())
+                config._watchPureCall = *value;
             collectIgnored(*fixes, kKnownFixesKeys, "fixes", config._ignoredKeys);
         }
 
@@ -522,6 +526,7 @@ namespace crabe::domain {
         if (dottedKey == "updates.check") return _updateCheckEnabled ? "true" : "false";
         if (dottedKey == "startup.skipLogos") return _skipStartupLogos ? "true" : "false";
         if (dottedKey == "fixes.igp_custom_skus") return _igpCustomSkus ? "true" : "false";
+        if (dottedKey == "fixes.watch_purecall") return _watchPureCall ? "true" : "false";
         if (dottedKey == "audio.fix_music_streams") return _fixMusicStreams ? "true" : "false";
         if (dottedKey == "render.fix_bone_palette") return _fixBonePalette ? "true" : "false";
         if (dottedKey == "plugins.asi") return _asiEnabled ? "true" : "false";
@@ -692,6 +697,7 @@ skipLogos = false      # true = skip the Avalanche, Disney, Lucasfilm and Marvel
 # Engine compatibility fixes applied when a matching game profile is active.
 [fixes]
 igp_custom_skus = true # classify registered custom character SKUs as avatar figures
+watch_purecall  = true # log caller RVA and backtrace when CRT _purecall (R6025) fires
 
 # Virtual file system override behavior.
 [vfs]
