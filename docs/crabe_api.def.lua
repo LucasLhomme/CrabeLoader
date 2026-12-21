@@ -535,6 +535,17 @@ function Crabe.VirtualReader.addCharacter(entry) end
 ---@return table[] characters
 function Crabe.VirtualReader.listCharacters() end
 
+--- Looks up an already-registered SKU id for name (case-insensitive) without allocating one.
+---@param name string Character identifier.
+---@return string? sku_id Registered SKU identifier, or nil if absent.
+function Crabe.VirtualReader.findSkuForName(name) end
+
+--- Returns the SKU id for name, allocating and registering one in the modding range if absent.
+--- Use findSkuForName(name) when you only want to query already-registered names.
+---@param name string Character identifier.
+---@return string? sku_id Registered or newly allocated SKU identifier, or nil for empty/invalid input.
+function Crabe.VirtualReader.skuForName(name) end
+
 --------------------------------------------------------------------------------
 -- Game: Guarded Engine Facade
 --------------------------------------------------------------------------------

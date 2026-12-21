@@ -167,8 +167,8 @@ function Game.SetCharacter(sku, method, playerId)
 
     if type(sku) == "string" and not tonumber(sku) then
         local foundSku = nil
-        if Crabe and Crabe.VirtualReader and Crabe.VirtualReader.skuForName then
-            foundSku = Crabe.VirtualReader.skuForName(sku)
+        if Crabe and Crabe.VirtualReader and Crabe.VirtualReader.findSkuForName then
+            foundSku = Crabe.VirtualReader.findSkuForName(sku)
         end
         if not foundSku then
             local lowerName = string.lower(sku)

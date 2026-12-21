@@ -58,8 +58,8 @@ function Crabe.Portal.placeVirtualFigure(slot, sku)
         return false
     end
     local numSku = tonumber(sku)
-    if not numSku and type(sku) == "string" and Crabe.VirtualReader and Crabe.VirtualReader.skuForName then
-        numSku = tonumber(Crabe.VirtualReader.skuForName(sku))
+    if not numSku and type(sku) == "string" and Crabe.VirtualReader and Crabe.VirtualReader.findSkuForName then
+        numSku = tonumber(Crabe.VirtualReader.findSkuForName(sku))
     end
     if not numSku or numSku <= 0 then
         return false
