@@ -8,16 +8,16 @@
 ** Authors: @LucasLhomme
 */
 #include "infrastructure/diagnostics/crash_reporter.hpp"
+#include "infrastructure/diagnostics/crash_sink.hpp"
+#include "infrastructure/diagnostics/crash_stackwalk.hpp"
 #include "infrastructure/hooking/hook_registry.hpp"
 #include "shared/build_info.hpp"
 
 #include <windows.h>
 #include <dbghelp.h>
-#include <intrin.h>
 
 #include <cstddef>
 #include <cstring>
-#include <limits>
 #include <memory>
 
 #if !defined(_M_IX86)
@@ -188,29 +188,12 @@ bool isPrecededByCallInstruction(const std::uint8_t* bytesBeforeReturn,
     return false;
 }
 
-namespace {
-
-    // Copies source into destination, truncating to capacity and guaranteeing NUL termination.
-    void copyLabel(char* dst, std::size_t capacity, std::string_view src) noexcept
-    {
-        if (!dst || capacity == 0)
-            return;
-        std::size_t length = src.size();
-        if (length > capacity - 1)
-            length = capacity - 1;
-        dst[length] = '\0';
-        if (length != 0 && src.data() != nullptr)
-            std::memcpy(dst, src.data(), length);
-    }
-
-} // namespace
-
 void BreadcrumbRing::push(std::uint32_t threadId, std::string_view text) noexcept
 {
     const std::uint32_t ticket = _pushed.fetch_add(1, std::memory_order_relaxed);
     Slot& slot = _slots[ticket & (kCapacity - 1)];
     slot.threadId = threadId;
-    copyLabel(slot.text, kTextCapacity, text);
+    crash::copyLabel(slot.text, kTextCapacity, text);
 }
 
 void BreadcrumbRing::push(std::uint32_t threadId, std::string_view text,
@@ -283,21 +266,9 @@ void BreadcrumbRing::clear() noexcept
 
 namespace {
 
-    constexpr std::size_t kMaxModules = 256;
-    constexpr std::size_t kMaxFrames = 64;
-    constexpr std::size_t kMinWalkFramesBeforeScan = 4;
-    constexpr std::size_t kMaxRawScanFrames = 32;
-    constexpr std::size_t kMaxStackScanBytes = 64u * 1024u;
-    constexpr std::uintptr_t kMinUserAddress = 0x10000u;
-    constexpr DWORD kReadableProtectMask =
-        PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
-        PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
-    constexpr DWORD kExecutableProtectMask =
-        PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
-    constexpr std::size_t kModuleNameCapacity = 64;
-    constexpr std::size_t kSymbolNameCapacity = 384;
+    using crash::FileSink;
+
     constexpr std::size_t kVersionCapacity = 32;
-    constexpr std::size_t kSinkCapacity = 8192;
 
     struct ThreadSlot {
         std::atomic<std::uint32_t> threadId{0};
@@ -306,57 +277,13 @@ namespace {
         char activeHook[CrashReporter::kLabelCapacity]{};
     };
 
-    struct ModuleEntry {
-        std::uintptr_t base{0};
-        std::uint32_t size{0};
-        char name[kModuleNameCapacity]{};
-    };
-
     struct RegisteredMod {
         char id[CrashReporter::kLabelCapacity]{};
         char version[kVersionCapacity]{};
         bool loaded{false};
     };
 
-    struct UnicodeStringLite {
-        USHORT length;
-        USHORT maximumLength;
-        wchar_t* buffer;
-    };
-
-    struct LdrEntry {
-        LIST_ENTRY inLoadOrderLinks;
-        LIST_ENTRY inMemoryOrderLinks;
-        LIST_ENTRY inInitializationOrderLinks;
-        void* dllBase;
-        void* entryPoint;
-        ULONG sizeOfImage;
-        UnicodeStringLite fullDllName;
-        UnicodeStringLite baseDllName;
-    };
-
-    struct LdrData {
-        ULONG length;
-        BOOLEAN initialized;
-        void* ssHandle;
-        LIST_ENTRY inLoadOrderModuleList;
-        LIST_ENTRY inMemoryOrderModuleList;
-        LIST_ENTRY inInitializationOrderModuleList;
-    };
-
-    struct PebLite {
-        BYTE inheritedAddressSpace;
-        BYTE readImageFileExecOptions;
-        BYTE beingDebugged;
-        BYTE spareBool;
-        void* mutant;
-        void* imageBaseAddress;
-        LdrData* ldr;
-    };
-
     ThreadSlot g_threads[CrashReporter::kMaxThreadSlots];
-    ModuleEntry g_modules[kMaxModules];
-    std::atomic<std::size_t> g_moduleCount{0};
 
     RegisteredMod g_mods[CrashReporter::kMaxRegisteredMods];
     std::atomic<std::size_t> g_modCount{0};
@@ -391,124 +318,6 @@ namespace {
     void* g_vectoredHandle{nullptr};
     std::atomic<LPTOP_LEVEL_EXCEPTION_FILTER> g_previousFilter{nullptr};
 
-    CONTEXT g_walkContext{};
-    STACKFRAME64 g_walkFrame{};
-    std::uintptr_t g_seenFrames[kMaxFrames]{};
-    alignas(8) char g_symbolStorage[sizeof(SYMBOL_INFO) + kSymbolNameCapacity]{};
-    IMAGEHLP_LINE64 g_lineInfo{};
-
-    class FileSink final {
-    public:
-        bool open(const char* path) noexcept
-        {
-            _used = 0;
-            _handle = CreateFileA(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr,
-                                  CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-            return _handle != INVALID_HANDLE_VALUE;
-        }
-
-        void put(char c) noexcept
-        {
-            if (_used == kSinkCapacity)
-                flush();
-            _buffer[_used++] = c;
-        }
-
-        void text(const char* s) noexcept
-        {
-            if (!s)
-                return;
-            while (*s != '\0')
-                put(*s++);
-        }
-
-        void text(const char* s, std::size_t length) noexcept
-        {
-            for (std::size_t i = 0; i < length && s[i] != '\0'; ++i)
-                put(s[i]);
-        }
-
-        // Left-justified in width columns to align report labels.
-        void column(const char* s, std::size_t width) noexcept
-        {
-            std::size_t written = 0;
-            if (s) {
-                while (*s != '\0') {
-                    put(*s++);
-                    ++written;
-                }
-            }
-            while (written++ < width)
-                put(' ');
-        }
-
-        void hex(std::uint32_t value, std::size_t digits) noexcept
-        {
-            static const char kDigits[] = "0123456789ABCDEF";
-            for (std::size_t i = digits; i-- > 0;)
-                put(kDigits[(value >> (i * 4)) & 0xFu]);
-        }
-
-        // Emits hexadecimal value without leading zeros.
-        void hexCompact(std::uint32_t value) noexcept
-        {
-            static const char kDigits[] = "0123456789ABCDEF";
-            char scratch[8];
-            std::size_t count = 0;
-            do {
-                scratch[count++] = kDigits[value & 0xFu];
-                value >>= 4;
-            } while (value != 0 && count < sizeof(scratch));
-            while (count-- > 0)
-                put(scratch[count]);
-        }
-
-        void dec(std::uint32_t value, std::size_t minimumDigits = 1) noexcept
-        {
-            char scratch[12];
-            std::size_t count = 0;
-            do {
-                scratch[count++] = static_cast<char>('0' + (value % 10u));
-                value /= 10u;
-            } while (value != 0 && count < sizeof(scratch));
-            while (count < minimumDigits && count < sizeof(scratch))
-                scratch[count++] = '0';
-            while (count-- > 0)
-                put(scratch[count]);
-        }
-
-        void line() noexcept
-        {
-            put('\r');
-            put('\n');
-        }
-
-        void flush() noexcept
-        {
-            if (_handle == INVALID_HANDLE_VALUE || _used == 0) {
-                _used = 0;
-                return;
-            }
-            DWORD written = 0;
-            WriteFile(_handle, _buffer, static_cast<DWORD>(_used), &written, nullptr);
-            _used = 0;
-        }
-
-        void close() noexcept
-        {
-            flush();
-            if (_handle != INVALID_HANDLE_VALUE) {
-                CloseHandle(_handle);
-                _handle = INVALID_HANDLE_VALUE;
-            }
-        }
-
-    private:
-        HANDLE _handle{INVALID_HANDLE_VALUE};
-        std::size_t _used{0};
-        char _buffer[kSinkCapacity]{};
-    };
-
     FileSink g_sink;
 
     ThreadSlot* findSlot(std::uint32_t threadId) noexcept
@@ -534,402 +343,6 @@ namespace {
                 return &slot;
         }
         return nullptr;
-    }
-
-    void narrowName(char* destination, std::size_t capacity,
-                    const UnicodeStringLite& source) noexcept
-    {
-        destination[0] = '\0';
-        if (!source.buffer || source.length == 0)
-            return;
-
-        std::size_t count = source.length / sizeof(wchar_t);
-        if (count > capacity - 1)
-            count = capacity - 1;
-
-        destination[count] = '\0';
-        for (std::size_t i = 0; i < count; ++i) {
-            const wchar_t wide = source.buffer[i];
-            destination[i] = (wide > 0 && wide < 0x80) ? static_cast<char>(wide) : '?';
-        }
-    }
-
-    void snapshotModulesUnguarded() noexcept
-    {
-        const auto* peb =
-            reinterpret_cast<const PebLite*>(static_cast<std::uintptr_t>(__readfsdword(0x30)));
-        if (!peb || !peb->ldr)
-            return;
-
-        const LIST_ENTRY* head = &peb->ldr->inMemoryOrderModuleList;
-        std::size_t count = 0;
-
-        for (const LIST_ENTRY* node = head->Flink;
-             node != nullptr && node != head && count < kMaxModules;
-             node = node->Flink) {
-            const auto* entry = reinterpret_cast<const LdrEntry*>(
-                reinterpret_cast<const unsigned char*>(node) -
-                offsetof(LdrEntry, inMemoryOrderLinks));
-
-            if (!entry->dllBase || entry->sizeOfImage == 0)
-                continue;
-
-            ModuleEntry& module = g_modules[count];
-            module.base = reinterpret_cast<std::uintptr_t>(entry->dllBase);
-            module.size = entry->sizeOfImage;
-            narrowName(module.name, kModuleNameCapacity, entry->baseDllName);
-            ++count;
-        }
-
-        g_moduleCount.store(count, std::memory_order_release);
-    }
-
-    // Safely snapshots modules without taking loader lock.
-    void snapshotModules() noexcept
-    {
-        __try {
-            snapshotModulesUnguarded();
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-        }
-    }
-
-    const ModuleEntry* findModule(std::uintptr_t address) noexcept
-    {
-        const std::size_t count = g_moduleCount.load(std::memory_order_acquire);
-        for (std::size_t i = 0; i < count; ++i) {
-            const ModuleEntry& module = g_modules[i];
-            if (address >= module.base && address < module.base + module.size)
-                return &module;
-        }
-        return nullptr;
-    }
-
-    // Writes formatted module-relative or raw address to the sink.
-    void writeAddress(FileSink& sink, std::uintptr_t address) noexcept
-    {
-        const ModuleEntry* module = findModule(address);
-        if (module) {
-            sink.text(module->name);
-            sink.text("+0x");
-            sink.hex(static_cast<std::uint32_t>(address - module->base), 8);
-            return;
-        }
-        sink.text("<no-module>+0x");
-        sink.hex(static_cast<std::uint32_t>(address), 8);
-    }
-
-    void writeStamp(FileSink& sink, const SYSTEMTIME& now) noexcept
-    {
-        sink.dec(now.wYear, 4);
-        sink.put('-');
-        sink.dec(now.wMonth, 2);
-        sink.put('-');
-        sink.dec(now.wDay, 2);
-        sink.put(' ');
-        sink.dec(now.wHour, 2);
-        sink.put(':');
-        sink.dec(now.wMinute, 2);
-        sink.put(':');
-        sink.dec(now.wSecond, 2);
-    }
-
-    // Formats a timestamped crash report file path into destination buffer.
-    void buildPath(char* destination, const char* extension, const SYSTEMTIME& now,
-                   std::size_t ordinal) noexcept
-    {
-        std::size_t at = 0;
-        const auto append = [&](const char* text) noexcept {
-            while (*text != '\0' && at < MAX_PATH - 1)
-                destination[at++] = *text++;
-        };
-        const auto appendNumber = [&](std::uint32_t value, std::size_t digits) noexcept {
-            char scratch[12];
-            std::size_t count = 0;
-            do {
-                scratch[count++] = static_cast<char>('0' + (value % 10u));
-                value /= 10u;
-            } while (value != 0 && count < sizeof(scratch));
-            while (count < digits && count < sizeof(scratch))
-                scratch[count++] = '0';
-            while (count-- > 0 && at < MAX_PATH - 1)
-                destination[at++] = scratch[count];
-        };
-
-        append(g_reportDirectory);
-        append("\\crash-");
-        appendNumber(now.wYear, 4);
-        appendNumber(now.wMonth, 2);
-        appendNumber(now.wDay, 2);
-        append("-");
-        appendNumber(now.wHour, 2);
-        appendNumber(now.wMinute, 2);
-        appendNumber(now.wSecond, 2);
-        if (ordinal != 0) {
-            append("-");
-            appendNumber(static_cast<std::uint32_t>(ordinal + 1), 1);
-        }
-        append(extension);
-        destination[at] = '\0';
-    }
-
-    void writeRegisters(FileSink& sink, const CONTEXT& context) noexcept
-    {
-        const auto pair = [&](const char* name, DWORD value) noexcept {
-            sink.text(name);
-            sink.put('=');
-            sink.hex(value, 8);
-        };
-        const auto segment = [&](const char* name, DWORD value) noexcept {
-            sink.text(name);
-            sink.put('=');
-            sink.hex(value, 4);
-        };
-
-        sink.text("  ");
-        pair("EAX", context.Eax); sink.put(' ');
-        pair("EBX", context.Ebx); sink.put(' ');
-        pair("ECX", context.Ecx); sink.put(' ');
-        pair("EDX", context.Edx);
-        sink.line();
-
-        sink.text("  ");
-        pair("ESI", context.Esi); sink.put(' ');
-        pair("EDI", context.Edi); sink.put(' ');
-        pair("EBP", context.Ebp); sink.put(' ');
-        pair("ESP", context.Esp);
-        sink.line();
-
-        sink.text("  ");
-        pair("EIP", context.Eip); sink.put(' ');
-        pair("EFL", context.EFlags);
-        sink.line();
-
-        sink.text("  ");
-        segment("CS", context.SegCs); sink.put(' ');
-        segment("SS", context.SegSs); sink.put(' ');
-        segment("DS", context.SegDs); sink.put(' ');
-        segment("ES", context.SegEs); sink.put(' ');
-        segment("FS", context.SegFs); sink.put(' ');
-        segment("GS", context.SegGs);
-        sink.line();
-    }
-
-    void writeSymbol(FileSink& sink, HANDLE process, std::uintptr_t address) noexcept
-    {
-        if (!g_symbolsReady.load(std::memory_order_acquire))
-            return;
-
-        auto* symbol = reinterpret_cast<SYMBOL_INFO*>(g_symbolStorage);
-        std::memset(g_symbolStorage, 0, sizeof(g_symbolStorage));
-        symbol->SizeOfStruct = sizeof(SYMBOL_INFO);
-        symbol->MaxNameLen = static_cast<ULONG>(kSymbolNameCapacity - 1);
-
-        DWORD64 displacement = 0;
-        if (SymFromAddr(process, address, &displacement, symbol) &&
-            isAcceptableSymbolDisplacement(displacement)) {
-            sink.text("  ");
-            sink.text(symbol->Name);
-            if (displacement != 0) {
-                sink.text("+0x");
-                sink.hexCompact(static_cast<std::uint32_t>(displacement));
-            }
-        }
-
-        std::memset(&g_lineInfo, 0, sizeof(g_lineInfo));
-        g_lineInfo.SizeOfStruct = sizeof(IMAGEHLP_LINE64);
-        DWORD lineDisplacement = 0;
-        if (SymGetLineFromAddr64(process, address, &lineDisplacement, &g_lineInfo)) {
-            sink.text("  [");
-            sink.text(g_lineInfo.FileName);
-            sink.put(':');
-            sink.dec(g_lineInfo.LineNumber);
-            sink.put(']');
-        }
-    }
-
-    bool isPageReadable(const MEMORY_BASIC_INFORMATION& mbi) noexcept
-    {
-        return mbi.State == MEM_COMMIT &&
-               (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0 &&
-               (mbi.Protect & kReadableProtectMask) != 0;
-    }
-
-    bool isPageExecutable(const MEMORY_BASIC_INFORMATION& mbi) noexcept
-    {
-        return mbi.State == MEM_COMMIT &&
-               (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0 &&
-               (mbi.Protect & kExecutableProtectMask) != 0;
-    }
-
-    bool tryReadPtr(std::uintptr_t address, std::uintptr_t& out) noexcept
-    {
-        __try {
-            out = *reinterpret_cast<const std::uintptr_t*>(address);
-            return true;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            return false;
-        }
-    }
-
-    bool tryReadBytes(std::uintptr_t address, std::uint8_t* out, std::size_t length) noexcept
-    {
-        __try {
-            std::memcpy(out, reinterpret_cast<const void*>(address), length);
-            return true;
-        } __except (EXCEPTION_EXECUTE_HANDLER) {
-            return false;
-        }
-    }
-
-    bool containsFrame(std::size_t count, std::uintptr_t address) noexcept
-    {
-        for (std::size_t i = 0; i < count; ++i) {
-            if (g_seenFrames[i] == address)
-                return true;
-        }
-        return false;
-    }
-
-    // Checks whether address lies in a committed, executable page, caching the last region.
-    bool isAddressExecutable(std::uintptr_t address,
-                             std::uintptr_t& cachedStart,
-                             std::uintptr_t& cachedEnd) noexcept
-    {
-        if (address >= cachedStart && address < cachedEnd)
-            return true;
-
-        MEMORY_BASIC_INFORMATION mbi{};
-        if (VirtualQuery(reinterpret_cast<const void*>(address), &mbi, sizeof(mbi)) == 0)
-            return false;
-        if (!isPageExecutable(mbi))
-            return false;
-
-        cachedStart = reinterpret_cast<std::uintptr_t>(mbi.BaseAddress);
-        cachedEnd = cachedStart + mbi.RegionSize;
-        return address >= cachedStart && address < cachedEnd;
-    }
-
-    // Bounded raw stack scan fallback for frames missed by StackWalk64 (e.g. FPO binaries).
-    void writeRawStackScan(FileSink& sink, HANDLE process, const CONTEXT& context,
-                           std::size_t walkedCount) noexcept
-    {
-        std::uintptr_t cursor = context.Esp;
-        const std::uintptr_t alignMask = alignof(std::uintptr_t) - 1;
-        if ((cursor & alignMask) != 0)
-            cursor = (cursor + alignMask) & ~alignMask;
-
-        const std::uintptr_t maxAddr = std::numeric_limits<std::uintptr_t>::max();
-        const std::uintptr_t scanEnd = (maxAddr - cursor < kMaxStackScanBytes)
-                                           ? maxAddr
-                                           : (cursor + kMaxStackScanBytes);
-
-        std::size_t seenCount = walkedCount;
-        std::size_t rawFound = 0;
-        std::uintptr_t execStart = 0;
-        std::uintptr_t execEnd = 0;
-
-        while (cursor < scanEnd && rawFound < kMaxRawScanFrames && seenCount < kMaxFrames) {
-            MEMORY_BASIC_INFORMATION mbi{};
-            if (VirtualQuery(reinterpret_cast<const void*>(cursor), &mbi, sizeof(mbi)) == 0)
-                break;
-            if (!isPageReadable(mbi))
-                break;
-
-            const auto regionBase = reinterpret_cast<std::uintptr_t>(mbi.BaseAddress);
-            std::uintptr_t regionEnd = regionBase + mbi.RegionSize;
-            if (regionEnd < regionBase || regionEnd > scanEnd)
-                regionEnd = scanEnd;
-
-            for (; cursor + sizeof(std::uintptr_t) <= regionEnd &&
-                   rawFound < kMaxRawScanFrames && seenCount < kMaxFrames;
-                 cursor += sizeof(std::uintptr_t)) {
-                std::uintptr_t candidate = 0;
-                if (!tryReadPtr(cursor, candidate))
-                    break;
-                if (candidate < kMinUserAddress || containsFrame(seenCount, candidate))
-                    continue;
-
-                const ModuleEntry* module = findModule(candidate);
-                if (!module)
-                    continue;
-
-                const std::uintptr_t offset = candidate - module->base;
-                if (offset < 2)
-                    continue;
-
-                const std::size_t avail = offset < kMaxCallSiteBytes
-                                              ? static_cast<std::size_t>(offset)
-                                              : kMaxCallSiteBytes;
-                if (!isAddressExecutable(candidate - 1, execStart, execEnd))
-                    continue;
-
-                // Ensure the preceding bytes of a call instruction do not cross into an
-                // unmapped or non-executable page.
-                const std::uintptr_t siteStart = candidate - avail;
-                if (siteStart < execStart && !isAddressExecutable(siteStart, execStart, execEnd))
-                    continue;
-
-                std::uint8_t callBytes[kMaxCallSiteBytes]{};
-                if (!tryReadBytes(siteStart, callBytes, avail))
-                    continue;
-                if (!isPrecededByCallInstruction(callBytes, avail))
-                    continue;
-
-                if (rawFound == 0) {
-                    sink.text("  [raw stack scan fallback -- possible FPO]");
-                    sink.line();
-                }
-
-                g_seenFrames[seenCount++] = candidate;
-                sink.text("  ~");
-                sink.dec(static_cast<std::uint32_t>(rawFound), 2);
-                sink.put(' ');
-                writeAddress(sink, candidate);
-                writeSymbol(sink, process, candidate);
-                sink.line();
-                ++rawFound;
-            }
-        }
-    }
-
-    void writeStack(FileSink& sink, const CONTEXT& context) noexcept
-    {
-        std::memcpy(&g_walkContext, &context, sizeof(CONTEXT));
-        std::memset(&g_walkFrame, 0, sizeof(g_walkFrame));
-
-        g_walkFrame.AddrPC.Offset = g_walkContext.Eip;
-        g_walkFrame.AddrPC.Mode = AddrModeFlat;
-        g_walkFrame.AddrFrame.Offset = g_walkContext.Ebp;
-        g_walkFrame.AddrFrame.Mode = AddrModeFlat;
-        g_walkFrame.AddrStack.Offset = g_walkContext.Esp;
-        g_walkFrame.AddrStack.Mode = AddrModeFlat;
-
-        HANDLE process = GetCurrentProcess();
-        HANDLE thread = GetCurrentThread();
-        std::size_t walkedCount = 0;
-
-        for (std::size_t depth = 0; depth < kMaxFrames; ++depth) {
-            if (!StackWalk64(IMAGE_FILE_MACHINE_I386, process, thread, &g_walkFrame,
-                             &g_walkContext, nullptr, SymFunctionTableAccess64,
-                             SymGetModuleBase64, nullptr))
-                break;
-
-            const auto pc = static_cast<std::uintptr_t>(g_walkFrame.AddrPC.Offset);
-            if (pc == 0)
-                break;
-
-            g_seenFrames[walkedCount++] = pc;
-
-            sink.text("  #");
-            sink.dec(static_cast<std::uint32_t>(depth), 2);
-            sink.put(' ');
-            writeAddress(sink, pc);
-            writeSymbol(sink, process, pc);
-            sink.line();
-        }
-
-        if (walkedCount < kMinWalkFramesBeforeScan)
-            writeRawStackScan(sink, process, context, walkedCount);
     }
 
     void writeLoaderContext(FileSink& sink, std::uint32_t faultingThread) noexcept
@@ -1012,7 +425,7 @@ namespace {
         }
         for (std::size_t i = 0; i < count; ++i) {
             sink.text("  ");
-            writeAddress(sink, g_hookTable[i].target);
+            crash::writeAddress(sink, g_hookTable[i].target);
             sink.text(" +");
             sink.dec(static_cast<std::uint32_t>(g_hookTable[i].stolenBytes), 2);
             sink.text(" owner=");
@@ -1048,24 +461,6 @@ namespace {
         }
     }
 
-    void writeModules(FileSink& sink) noexcept
-    {
-        const std::size_t count = g_moduleCount.load(std::memory_order_acquire);
-        for (std::size_t i = 0; i < count; ++i) {
-            sink.text("  ");
-            sink.hex(static_cast<std::uint32_t>(g_modules[i].base), 8);
-            sink.text(" size 0x");
-            sink.hex(g_modules[i].size, 8);
-            sink.text("  ");
-            sink.text(g_modules[i].name);
-            sink.line();
-        }
-        if (count == 0) {
-            sink.text("  (the module list could not be read)");
-            sink.line();
-        }
-    }
-
     void writeReportHeader(FileSink& sink, const char* source, const SYSTEMTIME& now) noexcept
     {
         sink.text("=== CrabeLoader crash report ===");
@@ -1083,7 +478,7 @@ namespace {
 
         sink.column("Report time", 14);
         sink.text(": ");
-        writeStamp(sink, now);
+        crash::writeStamp(sink, now);
         sink.line();
 
         sink.column("Reported by", 14);
@@ -1140,7 +535,7 @@ namespace {
 
         sink.column("Address", 14);
         sink.text(": ");
-        writeAddress(sink, reinterpret_cast<std::uintptr_t>(record.ExceptionAddress));
+        crash::writeAddress(sink, reinterpret_cast<std::uintptr_t>(record.ExceptionAddress));
         sink.line();
 
         HookAttribution covering{};
@@ -1210,14 +605,14 @@ namespace {
 
         sink.text("--- Registers ---");
         sink.line();
-        writeRegisters(sink, context);
+        crash::writeRegisters(sink, context);
         sink.line();
 
         sink.text("--- Stack (module+RVA; symbols ");
         sink.text(g_symbolsReady.load(std::memory_order_acquire) ? "on" : "off");
         sink.text(") ---");
         sink.line();
-        writeStack(sink, context);
+        crash::writeStack(sink, context, g_symbolsReady.load(std::memory_order_acquire));
         sink.line();
 
         sink.text("--- Loader threads ---");
@@ -1226,10 +621,10 @@ namespace {
         sink.line();
 
         sink.text("--- Modules (");
-        sink.dec(static_cast<std::uint32_t>(g_moduleCount.load(std::memory_order_acquire)));
+        sink.dec(static_cast<std::uint32_t>(crash::moduleCount()));
         sink.text(") ---");
         sink.line();
-        writeModules(sink);
+        crash::writeModules(sink);
         sink.line();
 
         sink.column("Minidump", 14);
@@ -1297,7 +692,7 @@ namespace {
 
         sink.text("--- Registers ---");
         sink.line();
-        writeRegisters(sink, context);
+        crash::writeRegisters(sink, context);
         sink.line();
 
         sink.text("=== end of report ===");
@@ -1319,7 +714,7 @@ namespace {
 
         SYSTEMTIME now{};
         GetLocalTime(&now);
-        buildPath(g_stackOverflowPath, "-stackoverflow.txt", now, 0);
+        crash::buildCrashFilePath(g_stackOverflowPath, g_reportDirectory, "-stackoverflow.txt", now, 0);
 
         __try {
             writeStackOverflowReport(*pointers->ExceptionRecord, *pointers->ContextRecord, now);
@@ -1360,10 +755,10 @@ namespace {
 
         SYSTEMTIME now{};
         GetLocalTime(&now);
-        buildPath(g_reportPath, ".txt", now, ordinal);
-        buildPath(g_dumpPath, ".dmp", now, ordinal);
+        crash::buildCrashFilePath(g_reportPath, g_reportDirectory, ".txt", now, ordinal);
+        crash::buildCrashFilePath(g_dumpPath, g_reportDirectory, ".dmp", now, ordinal);
 
-        snapshotModules();
+        crash::snapshotModules();
 
         __try {
             writeReport(record, *pointers->ContextRecord, source, now);
@@ -1417,7 +812,7 @@ bool CrashReporter::install(const char* reportDirectory) noexcept
     if (g_installed.load(std::memory_order_acquire))
         return true;
 
-    copyLabel(g_reportDirectory, MAX_PATH, reportDirectory ? reportDirectory : ".");
+    crash::copyLabel(g_reportDirectory, MAX_PATH, reportDirectory ? reportDirectory : ".");
 
     std::size_t length = std::strlen(g_reportDirectory);
     while (length > 1 && (g_reportDirectory[length - 1] == '\\' ||
@@ -1434,7 +829,7 @@ bool CrashReporter::install(const char* reportDirectory) noexcept
     GetModuleFileNameA(nullptr, g_processPath, MAX_PATH);
     g_processPath[MAX_PATH - 1] = '\0';
 
-    snapshotModules();
+    crash::snapshotModules();
 
     g_stackOverflowReported.store(false, std::memory_order_release);
 
@@ -1458,7 +853,7 @@ void CrashReporter::completeInstall() noexcept
     if (SymInitialize(GetCurrentProcess(), nullptr, TRUE))
         g_symbolsReady.store(true, std::memory_order_release);
 
-    snapshotModules();
+    crash::snapshotModules();
 }
 
 void CrashReporter::uninstall() noexcept
@@ -1488,8 +883,8 @@ void CrashReporter::setGameProfile(std::string_view id, std::string_view display
                                    std::uint32_t timeDateStamp, std::uint32_t sizeOfImage,
                                    std::uint32_t checkSum) noexcept
 {
-    copyLabel(g_profileId, kLabelCapacity, id);
-    copyLabel(g_profileName, kLabelCapacity, displayName);
+    crash::copyLabel(g_profileId, kLabelCapacity, id);
+    crash::copyLabel(g_profileName, kLabelCapacity, displayName);
     g_profileTimeDateStamp = timeDateStamp;
     g_profileSizeOfImage = sizeOfImage;
     g_profileCheckSum = checkSum;
@@ -1499,13 +894,13 @@ void CrashReporter::setGameProfile(std::string_view id, std::string_view display
 void CrashReporter::setActiveMod(std::string_view modId) noexcept
 {
     if (ThreadSlot* slot = claimSlot())
-        copyLabel(slot->activeMod, kLabelCapacity, modId);
+        crash::copyLabel(slot->activeMod, kLabelCapacity, modId);
 }
 
 void CrashReporter::setActiveHook(std::string_view hookLabel) noexcept
 {
     if (ThreadSlot* slot = claimSlot())
-        copyLabel(slot->activeHook, kLabelCapacity, hookLabel);
+        crash::copyLabel(slot->activeHook, kLabelCapacity, hookLabel);
 }
 
 void CrashReporter::pushBreadcrumb(std::string_view text) noexcept
@@ -1552,8 +947,8 @@ void CrashReporter::registerMod(std::string_view id, std::string_view version,
     if (index >= kMaxRegisteredMods)
         return;
 
-    copyLabel(g_mods[index].id, kLabelCapacity, id);
-    copyLabel(g_mods[index].version, kVersionCapacity, version);
+    crash::copyLabel(g_mods[index].id, kLabelCapacity, id);
+    crash::copyLabel(g_mods[index].version, kVersionCapacity, version);
     g_mods[index].loaded = loaded;
     g_modCount.store(index + 1, std::memory_order_release);
 }

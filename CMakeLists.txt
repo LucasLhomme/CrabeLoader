@@ -207,6 +207,8 @@ set(CRABELOADER_CORE_SOURCES
 
     # Infrastructure Layer
     src/infrastructure/diagnostics/crash_handler.cpp
+    src/infrastructure/diagnostics/crash_sink.cpp
+    src/infrastructure/diagnostics/crash_stackwalk.cpp
     src/infrastructure/diagnostics/crash_reporter.cpp
     src/infrastructure/hooking/memory.cpp
     src/infrastructure/engine/game_profile_detect.cpp
@@ -558,6 +560,8 @@ crabe_add_test_target(test_bone_palette
         src/infrastructure/hooking/code_cave.cpp
         src/infrastructure/hooking/memory.cpp
         src/infrastructure/diagnostics/crash_handler.cpp
+        src/infrastructure/diagnostics/crash_sink.cpp
+        src/infrastructure/diagnostics/crash_stackwalk.cpp
         src/infrastructure/diagnostics/crash_reporter.cpp
         src/domain/runtime/config.cpp
         src/shared/logger.cpp
@@ -661,6 +665,8 @@ crabe_add_test_target(test_hash_key_and_script_call
         tests/cpp/test_hash_key_and_script_call.cpp
         src/infrastructure/scripting/script_call.cpp
         src/infrastructure/diagnostics/crash_handler.cpp
+        src/infrastructure/diagnostics/crash_sink.cpp
+        src/infrastructure/diagnostics/crash_stackwalk.cpp
         src/infrastructure/diagnostics/crash_reporter.cpp
         src/infrastructure/hooking/hook_registry.cpp
         src/shared/logger.cpp
@@ -674,6 +680,8 @@ crabe_add_test_target(test_hash_key_and_script_call
 crabe_add_test_target(test_crash_reporter
     SOURCES
         tests/cpp/test_crash_reporter.cpp
+        src/infrastructure/diagnostics/crash_sink.cpp
+        src/infrastructure/diagnostics/crash_stackwalk.cpp
         src/infrastructure/diagnostics/crash_reporter.cpp
         src/infrastructure/diagnostics/crash_handler.cpp
         src/infrastructure/hooking/hook_registry.cpp

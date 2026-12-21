@@ -20,6 +20,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 #include <windows.h>
 
 #include "application/loader/loader.hpp"
@@ -648,78 +649,211 @@ static void installHttpRedirects(const crabe::domain::Config& config)
         logger.error("Loader: [http.redirect] is configured but WinHTTP could not be hooked.");
 }
 
+// Tracks started loader subsystems and tears them down in exact reverse startup order.
+class SubsystemRegistry final {
+public:
+    using ShutdownFn = void (*)();
+
+    void registerShutdown(ShutdownFn shutdownFunction)
+    {
+        _shutdownOrder.push_back(shutdownFunction);
+    }
+
+    void shutdownAll() noexcept
+    {
+        while (!_shutdownOrder.empty()) {
+            const ShutdownFn shutdownFunction = _shutdownOrder.back();
+            _shutdownOrder.pop_back();
+            if (shutdownFunction)
+                shutdownFunction();
+        }
+    }
+
+private:
+    std::vector<ShutdownFn> _shutdownOrder;
+};
+
+SubsystemRegistry& subsystemRegistry()
+{
+    static SubsystemRegistry registry;
+    return registry;
+}
+
+void logConfigDiagnostics(const crabe::domain::Config& config, crabe::shared::Logger& logger)
+{
+    if (const auto& diagnostic = config.diagnostic()) {
+        logger.error("Loader: {}; using defaults. The file on disk was left untouched.",
+                     diagnostic->what());
+    }
+    for (const std::string& ignoredKey : config.getIgnoredKeys())
+        logger.debug("Loader: crabe.toml: key '{}' is not recognised and was ignored.", ignoredKey);
+    if (!config.activeProfileFound()) {
+        logger.warning("Loader: crabe.toml: [general].profile = \"{}\" names no [profiles.{}] table; "
+                       "loading every mod.", config.activeProfileName(), config.activeProfileName());
+    }
+}
+
+void logRefusedDecision(const crabe::lua_symbols::Resolution& resolution,
+                        crabe::shared::Logger& logger)
+{
+    const crabe::domain::PeIdentity identity = crabe::domain::runningGameIdentity();
+
+    logger.error("========================================================================");
+    logger.error("Loader: REFUSING TO MODIFY THIS GAME.");
+    logger.error("Loader: no profile matches this executable "
+                 "(TimeDateStamp 0x{:08X}, SizeOfImage 0x{:X}, CheckSum 0x{:08X}),",
+                 identity.timeDateStamp, identity.sizeOfImage, identity.checkSum);
+    logger.error("Loader: and {}/{} Lua symbols could not be found by scanning either.",
+                 resolution.total - resolution.resolved, resolution.total);
+    logger.error("Loader: nothing has been hooked and no byte has been patched. The game "
+                 "will start, unmodded.");
+    logger.error("Loader: add a profile for TimeDateStamp 0x{:08X} to "
+                 "src/domain/game_profile.cpp to support this build.",
+                 identity.timeDateStamp);
+    logger.error("========================================================================");
+}
+
+void logDegradedDecision(const crabe::lua_symbols::Resolution& resolution,
+                         crabe::shared::Logger& logger)
+{
+    const crabe::domain::PeIdentity identity = crabe::domain::runningGameIdentity();
+
+    logger.warning("========================================================================");
+    logger.warning("Loader: DEGRADED MODE -- unrecognised game build.");
+    logger.warning("Loader: no profile matches this executable "
+                   "(TimeDateStamp 0x{:08X}, SizeOfImage 0x{:X}).",
+                   identity.timeDateStamp, identity.sizeOfImage);
+    logger.warning("Loader: all {} Lua symbols were found by scanning, so mods will load, "
+                   "but no address was confirmed against a measured RVA.", resolution.total);
+    logger.warning("========================================================================");
+}
+
+void installConfiguredPatches(const crabe::domain::Config& config,
+                              crabe::domain::LoadDecision decision,
+                              crabe::shared::Logger& logger,
+                              SubsystemRegistry& registry)
+{
+    if (!config.fixMusicStreams()) {
+        logger.info("Loader: Wwise music stream fix disabled by crabe.toml ([audio].fix_music_streams = false).");
+    } else if (decision != crabe::domain::LoadDecision::Supported) {
+        logger.warning("Loader: Wwise music stream fix skipped ({}); requires a measured game profile.",
+                       crabe::domain::describe(decision));
+    } else {
+        crabe::infrastructure::patch::PatchWwiseMusic::get().install();
+    }
+    registry.registerShutdown([]() {
+        crabe::infrastructure::patch::PatchWwiseMusic::get().remove();
+    });
+
+    if (!config.fixBonePalette()) {
+        logger.info("Loader: bone palette widening disabled by crabe.toml ([render].fix_bone_palette = false).");
+    } else {
+        crabe::infrastructure::patch::PatchBonePalette::get().install();
+    }
+    registry.registerShutdown([]() {
+        crabe::infrastructure::patch::PatchBonePalette::get().remove();
+    });
+
+    if (!config.watchPureCall()) {
+        logger.info("Loader: CRT _purecall watcher disabled by crabe.toml ([fixes].watch_purecall = false).");
+    } else if (decision != crabe::domain::LoadDecision::Supported) {
+        logger.warning("Loader: CRT _purecall watcher skipped ({}); requires a measured game profile.",
+                       crabe::domain::describe(decision));
+    } else {
+        crabe::infrastructure::patch::PatchPureCallWatch::get().install();
+    }
+    registry.registerShutdown([]() {
+        crabe::infrastructure::patch::PatchPureCallWatch::get().remove();
+    });
+}
+
+void initializeRuntimeSubsystems(const crabe::domain::Config& config,
+                                 crabe::domain::LoadDecision decision,
+                                 crabe::shared::Logger& logger,
+                                 SubsystemRegistry& registry)
+{
+    if (!crabe::presentation::RenderHook::get().initialize())
+        logger.warning("Loader: failed to initialize the render hook (overlay disabled).");
+    registry.registerShutdown([]() { crabe::presentation::RenderHook::get().uninitialize(); });
+
+    crabe::infrastructure::MessageHook::get().initialize();
+    registry.registerShutdown([]() { crabe::infrastructure::MessageHook::get().uninitialize(); });
+
+    registry.registerShutdown([]() { crabe::infrastructure::EngineResolution::get().uninitialize(); });
+
+    crabe::infrastructure::EngineShaders::get().initialize();
+    registry.registerShutdown([]() { crabe::infrastructure::EngineShaders::get().uninitialize(); });
+
+    crabe::infrastructure::EngineMeridian::get().initialize();
+    registry.registerShutdown([]() { crabe::infrastructure::EngineMeridian::get().uninitialize(); });
+
+    crabe::infrastructure::EngineGateway::get().initialize();
+    registry.registerShutdown([]() { crabe::infrastructure::EngineGateway::get().uninitialize(); });
+
+    crabe::infrastructure::EngineFreeCamera::get().initialize();
+    registry.registerShutdown([]() { crabe::infrastructure::EngineFreeCamera::get().uninitialize(); });
+
+    crabe::presentation::DirectInputHook::get().initialize();
+    registry.registerShutdown([]() { crabe::presentation::DirectInputHook::get().uninitialize(); });
+
+    crabe::presentation::InputHook::get().initialize();
+    registry.registerShutdown([]() { crabe::presentation::InputHook::get().uninitialize(); });
+
+    if (!crabe::infrastructure::VfsOverrideManager::get().isInitialized())
+        crabe::infrastructure::VfsOverrideManager::get().initialize(std::filesystem::current_path());
+    registry.registerShutdown([]() { crabe::infrastructure::VfsOverrideManager::get().clear(); });
+
+    if (!crabe::infrastructure::VfsHook::get().isHooked())
+        crabe::infrastructure::VfsHook::get().initialize(config.looseOverPacked());
+    registry.registerShutdown([]() { crabe::infrastructure::VfsHook::get().uninitialize(); });
+
+    crabe::infrastructure::EngineAssetLoader::get().initialize();
+    registry.registerShutdown([]() { crabe::infrastructure::EngineAssetLoader::get().uninitialize(); });
+
+    installConfiguredPatches(config, decision, logger, registry);
+
+    // HTTP redirects and plugins must tear down before the patches and hooks they depend on.
+    registry.registerShutdown([]() { crabe::infrastructure::HttpRedirect::get().uninitialize(); });
+    registry.registerShutdown([]() { crabe::application::PluginApi::get().shutdownPlugins(); });
+}
+
 bool Loader::initialize()
 {
     crabe::shared::Logger& logger = crabe::shared::Logger::getInstance();
 
     crabe::domain::Config::initializeActive(std::filesystem::current_path());
     const crabe::domain::Config& config = crabe::domain::Config::active();
-
-    if (const auto& diagnostic = config.diagnostic()) {
-        logger.error("Loader: {}; using defaults. The file on disk was left untouched.",
-                     diagnostic->what());
-    }
-    if (!config.getIgnoredKeys().empty()) {
-        for (const std::string& key : config.getIgnoredKeys())
-            logger.debug("Loader: crabe.toml: key '{}' is not recognised and was ignored.", key);
-    }
-    if (!config.activeProfileFound()) {
-        logger.warning("Loader: crabe.toml: [general].profile = \"{}\" names no [profiles.{}] table; "
-                       "loading every mod.", config.activeProfileName(), config.activeProfileName());
-    }
+    logConfigDiagnostics(config, logger);
     applyConfiguredLogLevel(config.logLevel());
 
     crabe::application::startUpdateCheckInBackground(config.updateCheckEnabled());
 
-    auto base =reinterpret_cast<uintptr_t>(GetModuleHandle(nullptr));
-
+    const auto moduleBase = reinterpret_cast<uintptr_t>(GetModuleHandle(nullptr));
     const crabe::domain::GameProfile* profile = crabe::domain::activeProfile();
 
     loadOverridesFromDisk();
     loadCharactersFromDisk();
-    const crabe::lua_symbols::Resolution resolution = crabe::lua_symbols::resolveAll(base, profile);
-
+    const crabe::lua_symbols::Resolution resolution = crabe::lua_symbols::resolveAll(moduleBase, profile);
     const crabe::domain::LoadDecision decision =
         crabe::domain::decideLoad(profile != nullptr, resolution.allResolved());
 
     if (decision == crabe::domain::LoadDecision::Refuse) {
-        const crabe::domain::PeIdentity identity = crabe::domain::runningGameIdentity();
-
-        logger.error("========================================================================");
-        logger.error("Loader: REFUSING TO MODIFY THIS GAME.");
-        logger.error("Loader: no profile matches this executable "
-                     "(TimeDateStamp 0x{:08X}, SizeOfImage 0x{:X}, CheckSum 0x{:08X}),",
-                     identity.timeDateStamp, identity.sizeOfImage, identity.checkSum);
-        logger.error("Loader: and {}/{} Lua symbols could not be found by scanning either.",
-                     resolution.total - resolution.resolved, resolution.total);
-        logger.error("Loader: nothing has been hooked and no byte has been patched. The game "
-                     "will start, unmodded.");
-        logger.error("Loader: add a profile for TimeDateStamp 0x{:08X} to "
-                     "src/domain/game_profile.cpp to support this build.",
-                     identity.timeDateStamp);
-        logger.error("========================================================================");
+        logRefusedDecision(resolution, logger);
         return false;
     }
 
     installHttpRedirects(config);
 
-    if (decision == crabe::domain::LoadDecision::Degraded) {
-        const crabe::domain::PeIdentity identity = crabe::domain::runningGameIdentity();
-
-        logger.warning("========================================================================");
-        logger.warning("Loader: DEGRADED MODE -- unrecognised game build.");
-        logger.warning("Loader: no profile matches this executable "
-                       "(TimeDateStamp 0x{:08X}, SizeOfImage 0x{:X}).",
-                       identity.timeDateStamp, identity.sizeOfImage);
-        logger.warning("Loader: all {} Lua symbols were found by scanning, so mods will load, "
-                       "but no address was confirmed against a measured RVA.", resolution.total);
-        logger.warning("========================================================================");
-    }
+    if (decision == crabe::domain::LoadDecision::Degraded)
+        logDegradedDecision(resolution, logger);
 
     if (!crabe::infrastructure::LuaCall::get().initialize(resolution.addresses)) {
         logger.error("Loader: failed to initialize LuaCall.");
         return false;
     }
+
+    SubsystemRegistry& registry = subsystemRegistry();
+    registry.registerShutdown([]() { crabe::infrastructure::LuaCall::get().uninitialize(); });
 
     if (profile)
         logger.info("Loader: initialized against profile '{}'.", profile->id);
@@ -730,69 +864,13 @@ bool Loader::initialize()
     if (config.skipStartupLogos() && !crabe::infrastructure::EngineStartup::get().skipLogos())
         logger.warning("Loader: skipLogos is set in crabe.toml but the startup logos could not be skipped.");
 
-    if (!crabe::presentation::RenderHook::get().initialize()) {
-        logger.warning("Loader: failed to initialize the render hook (overlay disabled).");
-    }
-
-    crabe::presentation::InputHook::get().initialize();
-    crabe::presentation::DirectInputHook::get().initialize();
-    crabe::infrastructure::MessageHook::get().initialize();
-    crabe::infrastructure::EngineFreeCamera::get().initialize();
-    crabe::infrastructure::EngineGateway::get().initialize();
-    crabe::infrastructure::EngineMeridian::get().initialize();
-    crabe::infrastructure::EngineShaders::get().initialize();
-    if (!crabe::infrastructure::VfsOverrideManager::get().isInitialized())
-        crabe::infrastructure::VfsOverrideManager::get().initialize(std::filesystem::current_path());
-    if (!crabe::infrastructure::VfsHook::get().isHooked())
-        crabe::infrastructure::VfsHook::get().initialize(config.looseOverPacked());
-    crabe::infrastructure::EngineAssetLoader::get().initialize();
-    if (!config.fixMusicStreams()) {
-        logger.info("Loader: Wwise music stream fix disabled by crabe.toml ([audio].fix_music_streams = false).");
-    } else if (decision != crabe::domain::LoadDecision::Supported) {
-        logger.warning("Loader: Wwise music stream fix skipped ({}); requires a measured game profile.",
-                       crabe::domain::describe(decision));
-    } else {
-        crabe::infrastructure::patch::PatchWwiseMusic::get().install();
-    }
-
-    if (!config.fixBonePalette()) {
-        logger.info("Loader: bone palette widening disabled by crabe.toml ([render].fix_bone_palette = false).");
-    } else {
-        crabe::infrastructure::patch::PatchBonePalette::get().install();
-    }
-
-    if (!config.watchPureCall()) {
-        logger.info("Loader: CRT _purecall watcher disabled by crabe.toml ([fixes].watch_purecall = false).");
-    } else if (decision != crabe::domain::LoadDecision::Supported) {
-        logger.warning("Loader: CRT _purecall watcher skipped ({}); requires a measured game profile.",
-                       crabe::domain::describe(decision));
-    } else {
-        crabe::infrastructure::patch::PatchPureCallWatch::get().install();
-    }
-
+    initializeRuntimeSubsystems(config, decision, logger, registry);
     return true;
 }
 
 void Loader::uninitialize()
 {
-    crabe::application::PluginApi::get().shutdownPlugins();
-    crabe::infrastructure::HttpRedirect::get().uninitialize();
-    crabe::infrastructure::patch::PatchPureCallWatch::get().remove();
-    crabe::infrastructure::patch::PatchBonePalette::get().remove();
-    crabe::infrastructure::patch::PatchWwiseMusic::get().remove();
-    crabe::infrastructure::EngineAssetLoader::get().uninitialize();
-    crabe::infrastructure::VfsHook::get().uninitialize();
-    crabe::infrastructure::VfsOverrideManager::get().clear();
-    crabe::presentation::InputHook::get().uninitialize();
-    crabe::presentation::DirectInputHook::get().uninitialize();
-    crabe::infrastructure::EngineFreeCamera::get().uninitialize();
-    crabe::infrastructure::EngineGateway::get().uninitialize();
-    crabe::infrastructure::EngineMeridian::get().uninitialize();
-    crabe::infrastructure::EngineShaders::get().uninitialize();
-    crabe::infrastructure::EngineResolution::get().uninitialize();
-    crabe::infrastructure::MessageHook::get().uninitialize();
-    crabe::presentation::RenderHook::get().uninitialize();
-    crabe::infrastructure::LuaCall::get().uninitialize();
+    subsystemRegistry().shutdownAll();
 }
 
 } // namespace crabe::application

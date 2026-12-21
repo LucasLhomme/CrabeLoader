@@ -1087,6 +1087,168 @@ HRESULT __stdcall RenderHook::hkResizeBuffers(IDXGISwapChain* swapChain, UINT bu
     return hr;
 }
 
+namespace {
+
+void raiseBorderlessWindow(HWND windowHandle)
+{
+    SetWindowPos(windowHandle, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
+    BringWindowToTop(windowHandle);
+}
+
+void releaseFocusAndBorderlessTopmost(HWND windowHandle, WindowMode requestedMode)
+{
+    ClipCursor(nullptr);
+    if (requestedMode == WindowMode::BorderlessWindowed) {
+        SetWindowPos(windowHandle, HWND_NOTOPMOST, 0, 0, 0, 0,
+                     SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    }
+}
+
+} // namespace
+
+bool RenderHook::handleWindowFocusMessage(HWND windowHandle, UINT message,
+                                          WPARAM& wParam, LPARAM lParam, LRESULT& result)
+{
+    const WindowMode requestedMode = _requestedWindowMode.load();
+    switch (message) {
+        case WM_ACTIVATE: {
+            const bool isActive = (LOWORD(wParam) != WA_INACTIVE);
+            _isFocused.store(isActive);
+            if (!isActive) {
+                releaseFocusAndBorderlessTopmost(windowHandle, requestedMode);
+                wParam = MAKEWPARAM(WA_ACTIVE, HIWORD(wParam));
+            } else {
+                if (requestedMode == WindowMode::BorderlessWindowed)
+                    raiseBorderlessWindow(windowHandle);
+                updateCursorVisibility();
+            }
+            return false;
+        }
+        case WM_ACTIVATEAPP: {
+            const bool isActive = (wParam != FALSE);
+            _isFocused.store(isActive);
+            if (!isActive) {
+                releaseFocusAndBorderlessTopmost(windowHandle, requestedMode);
+            } else if (requestedMode == WindowMode::BorderlessWindowed) {
+                raiseBorderlessWindow(windowHandle);
+            }
+            wParam = TRUE;
+            return false;
+        }
+        case WM_NCACTIVATE:
+            result = CallWindowProcW(_originalWndProc, windowHandle, message, TRUE, lParam);
+            return true;
+        case WM_SIZE:
+            if (wParam == SIZE_MINIMIZED) {
+                result = 0;
+                return true;
+            }
+            if (wParam == SIZE_RESTORED && _hasWindowedRect)
+                _windowModeDirty = true;
+            return false;
+        case WM_KILLFOCUS:
+            _isFocused.store(false);
+            ClipCursor(nullptr);
+            return false;
+        case WM_SETFOCUS:
+            _isFocused.store(true);
+            if (requestedMode == WindowMode::BorderlessWindowed)
+                raiseBorderlessWindow(windowHandle);
+            updateCursorVisibility();
+            return false;
+        default:
+            return false;
+    }
+}
+
+bool RenderHook::handleWindowSystemMessage(HWND windowHandle, UINT message,
+                                           WPARAM wParam, LPARAM lParam, LRESULT& result)
+{
+    if (message == WM_SYSKEYDOWN) {
+        if (wParam == VK_RETURN && (lParam & (1 << 29))) {
+            if ((lParam & (1 << 30)) == 0) {
+                const WindowMode nextMode =
+                    (_requestedWindowMode.load() == WindowMode::BorderlessWindowed)
+                        ? WindowMode::Windowed
+                        : WindowMode::BorderlessWindowed;
+                requestWindowMode(nextMode);
+            }
+            result = 0;
+            return true;
+        }
+        if (wParam == VK_F4 && (lParam & (1 << 29))) {
+            result = DefWindowProcW(windowHandle, message, wParam, lParam);
+            return true;
+        }
+    }
+
+    if (message != WM_SYSCOMMAND)
+        return false;
+
+    const WPARAM command = wParam & 0xFFF0;
+    const WindowMode requestedMode = _requestedWindowMode.load();
+    if (command == SC_MINIMIZE) {
+        ClipCursor(nullptr);
+        if (requestedMode == WindowMode::BorderlessWindowed) {
+            result = 0;
+            return true;
+        }
+        if (!IsIconic(windowHandle) && !IsZoomed(windowHandle)) {
+            RECT windowRect{};
+            GetWindowRect(windowHandle, &windowRect);
+            if (windowRect.left > -30000) {
+                _windowedRect = windowRect;
+                _hasWindowedRect = true;
+            }
+        }
+    } else if (command == SC_RESTORE) {
+        if (requestedMode == WindowMode::BorderlessWindowed) {
+            raiseBorderlessWindow(windowHandle);
+        } else if (_hasWindowedRect && _windowedRect.left > -30000) {
+            WINDOWPLACEMENT placement{};
+            placement.length = sizeof(placement);
+            if (GetWindowPlacement(windowHandle, &placement)) {
+                placement.rcNormalPosition = _windowedRect;
+                placement.showCmd = SW_SHOWNORMAL;
+                SetWindowPlacement(windowHandle, &placement);
+            }
+        }
+    } else if (command == SC_KEYMENU && lParam != VK_SPACE) {
+        result = 0;
+        return true;
+    }
+
+    return false;
+}
+
+bool RenderHook::handleMenuInputFilter(HWND windowHandle, UINT message,
+                                       WPARAM wParam, LPARAM lParam, LRESULT& result)
+{
+    if (!_menuOpen.load())
+        return false;
+
+    if (message == WM_SYSKEYDOWN || message == WM_SYSKEYUP) {
+        if (wParam == VK_TAB || wParam == VK_F4 || wParam == VK_SPACE || wParam == VK_MENU) {
+            result = CallWindowProcW(_originalWndProc, windowHandle, message, wParam, lParam);
+            return true;
+        }
+    }
+
+    if (message >= WM_MOUSEFIRST && message <= WM_MOUSELAST) {
+        result = 0;
+        return true;
+    }
+
+    if (message == WM_KEYDOWN || message == WM_KEYUP || message == WM_CHAR) {
+        if (wParam != VK_INSERT && wParam != VK_F5 && wParam != VK_F4) {
+            result = 0;
+            return true;
+        }
+    }
+
+    return false;
+}
+
 // Intercepts input messages, handles alt-tab cursor release, and routes hotkeys.
 LRESULT CALLBACK RenderHook::hkWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam)
 {
@@ -1107,140 +1269,30 @@ LRESULT CALLBACK RenderHook::hkWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARA
     }
 
     if (msg == WM_WINDOWPOSCHANGING) {
-        auto* pos = reinterpret_cast<WINDOWPOS*>(lParam);
-        if (pos && pos->hwndInsertAfter == HWND_TOPMOST && !(pos->flags & SWP_NOZORDER))
-            pos->hwndInsertAfter = HWND_NOTOPMOST;
+        auto* windowPos = reinterpret_cast<WINDOWPOS*>(lParam);
+        if (windowPos && windowPos->hwndInsertAfter == HWND_TOPMOST
+            && !(windowPos->flags & SWP_NOZORDER)) {
+            windowPos->hwndInsertAfter = HWND_NOTOPMOST;
+        }
     }
 
     if (msg == WM_DISPLAYCHANGE)
         self._windowModeDirty = true;
 
-    if (msg == WM_ACTIVATE) {
-        const bool active = (LOWORD(wParam) != WA_INACTIVE);
-        self._isFocused.store(active);
-        if (!active) {
-            ClipCursor(nullptr);
-            if (self._requestedWindowMode.load() == WindowMode::BorderlessWindowed) {
-                SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            }
-        } else {
-            if (self._requestedWindowMode.load() == WindowMode::BorderlessWindowed) {
-                SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-                BringWindowToTop(hwnd);
-            }
-            self.updateCursorVisibility();
-        }
-        if (LOWORD(wParam) == WA_INACTIVE) {
-            wParam = MAKEWPARAM(WA_ACTIVE, HIWORD(wParam));
-        }
-    } else if (msg == WM_ACTIVATEAPP) {
-        const bool active = (wParam != FALSE);
-        self._isFocused.store(active);
-        if (!active) {
-            ClipCursor(nullptr);
-            if (self._requestedWindowMode.load() == WindowMode::BorderlessWindowed) {
-                SetWindowPos(hwnd, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-            }
-        } else {
-            if (self._requestedWindowMode.load() == WindowMode::BorderlessWindowed) {
-                SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-                BringWindowToTop(hwnd);
-            }
-        }
-        wParam = TRUE;
-    } else if (msg == WM_NCACTIVATE) {
-        return CallWindowProcW(self._originalWndProc, hwnd, msg, TRUE, lParam);
-    } else if (msg == WM_SIZE) {
-        if (wParam == SIZE_MINIMIZED) {
-            return 0;
-        }
-        if (wParam == SIZE_RESTORED && self._hasWindowedRect) {
-            self._windowModeDirty = true;
-        }
-    } else if (msg == WM_KILLFOCUS) {
-        self._isFocused.store(false);
-        ClipCursor(nullptr);
-    } else if (msg == WM_SETFOCUS) {
-        self._isFocused.store(true);
-        if (self._requestedWindowMode.load() == WindowMode::BorderlessWindowed) {
-            SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-            BringWindowToTop(hwnd);
-        }
-        self.updateCursorVisibility();
+    LRESULT handledResult = 0;
+    if (self.handleWindowFocusMessage(hwnd, msg, wParam, lParam, handledResult))
+        return handledResult;
+
+    if (msg == WM_SETCURSOR && self._menuOpen.load() && LOWORD(lParam) == HTCLIENT) {
+        SetCursor(nullptr);
+        return TRUE;
     }
 
-    if (msg == WM_SETCURSOR && self._menuOpen.load()) {
-        if (LOWORD(lParam) == HTCLIENT) {
-            SetCursor(nullptr);
-            return TRUE;
-        }
-    }
+    if (self.handleWindowSystemMessage(hwnd, msg, wParam, lParam, handledResult))
+        return handledResult;
 
-    if (msg == WM_SYSKEYDOWN) {
-        if (wParam == VK_RETURN && (lParam & (1 << 29))) {
-            if (lParam & (1 << 30))
-                return 0;
-            WindowMode next = (self._requestedWindowMode.load() == WindowMode::BorderlessWindowed)
-                ? WindowMode::Windowed : WindowMode::BorderlessWindowed;
-            self.requestWindowMode(next);
-            return 0;
-        }
-        if (wParam == VK_F4 && (lParam & (1 << 29))) {
-            return DefWindowProcW(hwnd, msg, wParam, lParam);
-        }
-    }
-
-    if (msg == WM_SYSCOMMAND) {
-        WPARAM cmd = wParam & 0xFFF0;
-        if (cmd == SC_MINIMIZE) {
-            ClipCursor(nullptr);
-            if (self._requestedWindowMode.load() == WindowMode::BorderlessWindowed) {
-                return 0;
-            }
-            if (!IsIconic(hwnd) && !IsZoomed(hwnd)) {
-                RECT r{};
-                GetWindowRect(hwnd, &r);
-                if (r.left > -30000) {
-                    self._windowedRect = r;
-                    self._hasWindowedRect = true;
-                }
-            }
-        }
-        if (cmd == SC_RESTORE) {
-            if (self._requestedWindowMode.load() == WindowMode::BorderlessWindowed) {
-                SetWindowPos(hwnd, HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE);
-                BringWindowToTop(hwnd);
-            } else if (self._hasWindowedRect && self._windowedRect.left > -30000) {
-                WINDOWPLACEMENT wp{};
-                wp.length = sizeof(wp);
-                if (GetWindowPlacement(hwnd, &wp)) {
-                    wp.rcNormalPosition = self._windowedRect;
-                    wp.showCmd = SW_SHOWNORMAL;
-                    SetWindowPlacement(hwnd, &wp);
-                }
-            }
-        }
-        if (cmd == SC_KEYMENU && lParam != VK_SPACE) {
-            return 0;
-        }
-    }
-
-    if (self._menuOpen.load()) {
-        if (msg == WM_SYSKEYDOWN || msg == WM_SYSKEYUP) {
-            if (wParam == VK_TAB || wParam == VK_F4 || wParam == VK_SPACE || wParam == VK_MENU)
-                return CallWindowProcW(self._originalWndProc, hwnd, msg, wParam, lParam);
-        }
-
-        if (msg >= WM_MOUSEFIRST && msg <= WM_MOUSELAST) {
-            return 0;
-        }
-
-        if (msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR) {
-            if (wParam != VK_INSERT && wParam != VK_F5 && wParam != VK_F4) {
-                return 0;
-            }
-        }
-    }
+    if (self.handleMenuInputFilter(hwnd, msg, wParam, lParam, handledResult))
+        return handledResult;
 
     if (msg == WM_KEYDOWN || msg == WM_KEYUP || msg == WM_CHAR) {
         if (crabe::application::Loader::get().isKeyCaptured(static_cast<int>(wParam)))
