@@ -50,7 +50,7 @@ To avoid collisions between independent mods, CrabeLoader allocates SKUs determi
 * A polynomial rolling string hash (`h = (h * 31 + byte)`) maps the character's actor name into the safe modding range **`1000340`–`1000999`**.
 * The C++ gateway and Lua runtime mirror this calculation identically, ensuring the in-memory figure registry slot always matches the Lua catalog entry.
 * **`Crabe.VirtualReader.skuForName(name)`** returns the registered SKU for `name` (case-insensitive), or **allocates and registers** a new one in `Crabe.VirtualReader._skus` if `name` is not yet registered.
-* **`Crabe.VirtualReader.findSkuForName(name)`** performs the same case-insensitive lookup **without allocating**, returning `nil` when `name` is not registered. Use `findSkuForName` when querying whether a character is already registered (for example before falling back to `Game.CHARACTER_ROSTER` or validating a name in `Crabe.Portal.placeVirtualFigure`).
+* **`Crabe.VirtualReader.findSkuForName(name)`** performs the same case-insensitive lookup **without allocating**, returning `nil` when `name` is not registered. Use `findSkuForName` when querying whether a character is already registered (for example before falling back to `Game.CHARACTER_ROSTER`).
 
 ```lua
 -- Non-allocating lookup: returns nil if "SOR_Sora" has not been registered yet
