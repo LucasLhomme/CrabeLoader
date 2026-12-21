@@ -250,30 +250,6 @@ set(CRABELOADER_CORE_SOURCES
     src/shared/loader_marker.cpp
 )
 
-# Multiplayer is work in progress and kept out of the repository (.gitignore):
-# it is built only where its sources are present, so a clean clone builds without it.
-set(CRABELOADER_MULTIPLAYER_SOURCES
-    src/application/multiplayer/multiplayer_manager.cpp
-    src/application/multiplayer/multiplayer_natives.cpp
-    src/infrastructure/multiplayer/memory_patcher.cpp
-    src/infrastructure/multiplayer/winhttp_redirector.cpp
-    src/infrastructure/multiplayer/fallback_response_provider.cpp
-    src/infrastructure/multiplayer/upnp_nat_service.cpp
-    src/infrastructure/multiplayer/steamworks_service.cpp
-)
-set(CRABELOADER_WITH_MULTIPLAYER ON)
-foreach(source IN LISTS CRABELOADER_MULTIPLAYER_SOURCES)
-    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/${source}")
-        set(CRABELOADER_WITH_MULTIPLAYER OFF)
-    endif()
-endforeach()
-if(CRABELOADER_WITH_MULTIPLAYER)
-    list(APPEND CRABELOADER_CORE_SOURCES ${CRABELOADER_MULTIPLAYER_SOURCES})
-    message(STATUS "CrabeLoader: multiplayer sources found, building with multiplayer")
-else()
-    message(STATUS "CrabeLoader: multiplayer sources absent, building without multiplayer")
-endif()
-
 set(CRABELOADER_SOURCES
     ${CRABELOADER_CORE_SOURCES}
 )
@@ -331,9 +307,6 @@ target_compile_definitions(${PROJECT_NAME}
 target_sources(${PROJECT_NAME} PRIVATE "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp")
 target_include_directories(${PROJECT_NAME} PRIVATE "${CRABE_BUILD_STAMP_DIR}")
 add_dependencies(${PROJECT_NAME} crabe_build_stamp)
-if(CRABELOADER_WITH_MULTIPLAYER)
-    target_compile_definitions(${PROJECT_NAME} PRIVATE CRABELOADER_WITH_MULTIPLAYER=1)
-endif()
 
 # Embedded Lua API generation
 find_package(Python3 COMPONENTS Interpreter REQUIRED)
@@ -386,10 +359,7 @@ if(CRABELOADER_BUILD_IMGUI)
             gdi32
             winhttp
             ole32
-            oleaut32
             windowscodecs
-            ws2_32
-            iphlpapi
     )
 endif()
 

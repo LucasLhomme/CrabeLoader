@@ -28,7 +28,6 @@ namespace crabe::domain {
         constexpr std::array<std::string_view, 3> kKnownGeneralKeys = {"language", "logLevel", "profile"};
         constexpr std::array<std::string_view, 2> kKnownDisplayKeys = {"windowMode", "frameLimit"};
         constexpr std::array<std::string_view, 2> kKnownKeybindKeys = {"hotReload", "devOverlay"};
-        constexpr std::array<std::string_view, 1> kKnownMultiplayerKeys = {"enabled"};
         constexpr std::array<std::string_view, 1> kKnownUpdatesKeys = {"check"};
         constexpr std::array<std::string_view, 1> kKnownStartupKeys = {"skipLogos"};
         constexpr std::array<std::string_view, 1> kKnownFixesKeys = {"igp_custom_skus"};
@@ -36,8 +35,8 @@ namespace crabe::domain {
         constexpr std::array<std::string_view, 1> kKnownAudioKeys = {"fix_music_streams"};
         constexpr std::array<std::string_view, 1> kKnownHttpKeys = {"redirect"};
         constexpr std::array<std::string_view, 2> kKnownPluginsKeys = {"asi", "skip"};
-        constexpr std::array<std::string_view, 13> kKnownTopLevelKeys = {
-            "general", "display", "keybinds", "multiplayer", "updates", "startup", "fixes", "vfs", "audio", "http",
+        constexpr std::array<std::string_view, 12> kKnownTopLevelKeys = {
+            "general", "display", "keybinds", "updates", "startup", "fixes", "vfs", "audio", "http",
             "plugins", "profiles", "quarantine",
         };
 
@@ -359,12 +358,6 @@ namespace crabe::domain {
             collectIgnored(*keybinds, kKnownKeybindKeys, "keybinds", config._ignoredKeys);
         }
 
-        if (const auto* multiplayer = root["multiplayer"].as_table()) {
-            if (auto value = (*multiplayer)["enabled"].value<bool>())
-                config._multiplayerEnabled = *value;
-            collectIgnored(*multiplayer, kKnownMultiplayerKeys, "multiplayer", config._ignoredKeys);
-        }
-
         if (const auto* updates = root["updates"].as_table()) {
             if (auto value = (*updates)["check"].value<bool>())
                 config._updateCheckEnabled = *value;
@@ -519,7 +512,6 @@ namespace crabe::domain {
         if (dottedKey == "display.frameLimit") return std::to_string(_frameLimit);
         if (dottedKey == "keybinds.hotReload") return _hotReloadKeybind;
         if (dottedKey == "keybinds.devOverlay") return _devOverlayKeybind;
-        if (dottedKey == "multiplayer.enabled") return _multiplayerEnabled ? "true" : "false";
         if (dottedKey == "updates.check") return _updateCheckEnabled ? "true" : "false";
         if (dottedKey == "startup.skipLogos") return _skipStartupLogos ? "true" : "false";
         if (dottedKey == "fixes.igp_custom_skus") return _igpCustomSkus ? "true" : "false";
@@ -681,9 +673,6 @@ frameLimit = 0   # max frames per second, 0 = unlimited
 [keybinds]
 hotReload  = "F4"      # reloads every mod from disk
 devOverlay = "Insert"  # toggles the debug overlay / console
-
-[multiplayer]
-enabled = false
 
 [updates]
 check = true           # ask GitHub at launch whether a newer CrabeLoader exists; false = never connect

@@ -1,7 +1,7 @@
 /*
 ** CrabeLoader
 ** File description:
-** Declares crabe.toml: general, display, keybinds, multiplayer, http, plugins, profiles, ...
+** Declares crabe.toml: general, display, keybinds, updates, http, plugins, profiles, ...
 ** A malformed file is reported and fallen back from, never overwritten; comments survive.
 ** Holds no Win32 type; key names stay strings, resolved by shared/keybind_names.hpp.
 **
@@ -120,7 +120,6 @@ namespace crabe::domain {
         [[nodiscard]] const std::string& logLevel() const noexcept { return _logLevel; }
         [[nodiscard]] ConfigWindowMode windowMode() const noexcept { return _windowMode; }
         [[nodiscard]] std::uint32_t frameLimit() const noexcept { return _frameLimit; }
-        [[nodiscard]] bool multiplayerEnabled() const noexcept { return _multiplayerEnabled; }
         [[nodiscard]] bool updateCheckEnabled() const noexcept { return _updateCheckEnabled; }
         [[nodiscard]] bool skipStartupLogos() const noexcept { return _skipStartupLogos; }
         [[nodiscard]] bool igpCustomSkus() const noexcept { return _igpCustomSkus; }
@@ -175,7 +174,6 @@ namespace crabe::domain {
         std::uint32_t _frameLimit{0};
 
         void writeDisplaySection(const std::filesystem::path& gameRoot) const;
-        bool _multiplayerEnabled{false};
         bool _updateCheckEnabled{true};
         bool _skipStartupLogos{false};
         bool _igpCustomSkus{true};
