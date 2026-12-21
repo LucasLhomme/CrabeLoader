@@ -1,8 +1,9 @@
 /*
 ** CrabeLoader
 ** File description:
-** Declares the bridge to Renderer::Light nodes looked up through ZoneManager::FindWorldNodeByName.
-** Every pointer is validated against the verified Renderer::Light vtable family before mutation.
+** Declares the bridge to Renderer::Light nodes looked up through
+** ZoneManager::FindWorldNodeByName. Every pointer is validated against
+** the verified Renderer::Light vtable family before mutation.
 **
 ** Authors: @LucasLhomme
 */

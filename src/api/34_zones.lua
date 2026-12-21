@@ -1,9 +1,8 @@
 -- CrabeLoader
 -- File description:
--- Declarative zone triggers and smooth teleport/scene transitions.
--- Supports sphere and AABB volumes, screen fades via Crabe.ImGui.DrawRect,
--- same-scene teleports with sky/light presets, and cross-scene Game.LoadLevel
--- transitions with persisted arrival coordinates across world_unloading.
+-- Declarative zone triggers and smooth teleport/scene transitions with
+-- sphere and AABB volumes, screen fades via Crabe.ImGui.DrawRect, sky/light
+-- presets, and cross-scene Game.LoadLevel arrival persistence.
 --
 -- Authors: @LucasLhomme
 

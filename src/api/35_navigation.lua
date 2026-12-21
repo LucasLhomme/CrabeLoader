@@ -86,11 +86,23 @@ function Game.NavMeshFindNearestSafePos(handle, x, y, z, searchRadius, flags)
     return rx, ry, rz
 end
 
+-- Disassembly-verified ABI: UseNavMesh_GetPointOnMesh (0x14C08E0) pops Vector3
+-- and pushes a boolean (0/1), not coordinates. Use NavMeshGetPointOnMeshY for Y-hinted queries.
 function Game.NavMeshGetPointOnMesh(handle, x, y, z)
+    if type(handle) ~= "number" then return false end
+    local px, py, pz = normalizePoint(x, y, z)
+    local ok, res = callActorNative(handle, "UseNavMesh_GetPointOnMesh", px, py, pz)
+    return ok and (res == true or res == 1)
+end
+
+-- Disassembly-verified ABI: UseNavMesh_GetPointOnMesh_Y (0x14C0960) pops (yHintFloat, Vector3)
+-- and returns (foundInt, rx, ry, rz).
+function Game.NavMeshGetPointOnMeshY(handle, x, y, z, yHint)
     if type(handle) ~= "number" then return nil end
     local px, py, pz = normalizePoint(x, y, z)
-    local ok, rx, ry, rz = callActorNative(handle, "UseNavMesh_GetPointOnMesh", px, py, pz)
-    if not ok or rx == nil then return nil end
+    local hint = tonumber(yHint) or py
+    local ok, found, rx, ry, rz = callActorNative(handle, "UseNavMesh_GetPointOnMesh_Y", px, py, pz, hint)
+    if not ok or not found or found == 0 or rx == nil then return nil end
     return rx, ry, rz
 end
 
@@ -107,12 +119,23 @@ function Game.NavMeshSetDestination(handle, x, y, z)
     return (callActorNative(handle, "UseNavMesh_SetDestination", px, py, pz))
 end
 
-function Game.NavMeshClearDestination(handle)
-    return (callActorNative(handle, "UseNavMesh_ClearDestination"))
+-- Disassembly-verified ABI: UseNavMesh_ClearDestination (0x14C5A10) pops a pointer/token (0x332000).
+-- Guard against missing/invalid pointers to avoid popping stack garbage or freeing invalid memory.
+function Game.NavMeshClearDestination(handle, destToken)
+    if type(handle) ~= "number" or handle == 0 then return false end
+    if type(destToken) ~= "number" or destToken < 0x10000 then return false end
+    return (callActorNative(handle, "UseNavMesh_ClearDestination", destToken))
 end
 
-function Game.NavMeshClearPath(handle)
-    return (callActorNative(handle, "UseNavMesh_ClearNavPath"))
+-- Disassembly-verified ABI: UseNavMesh_ClearNavPath (0x14C01E0) pops uint32/int slot
+-- (-1 clears all 3 slots 0..2; out-of-range values crash at 0x1466004).
+function Game.NavMeshClearPath(handle, slot)
+    if type(handle) ~= "number" or handle == 0 then return false end
+    local s = slot == nil and -1 or math.floor(tonumber(slot) or -1)
+    if s < -1 or s > 2 then
+        return false
+    end
+    return (callActorNative(handle, "UseNavMesh_ClearNavPath", s))
 end
 
 -- Disassembly-verified push order: (x, y, z, radiusFloat).
@@ -135,8 +158,13 @@ end
 --------------------------------------------------------------------------------
 
 -- MoveToPoint reads owner from ScriptFrame+0x34 and pops (speedFloat, Vector3).
+-- Guards liveness when ActorPosition is available because 0x14DC8C9 dereferences [ecx] without a null check.
 function Game.MoveToPoint(handle, x, y, z, speed)
-    if type(handle) ~= "number" then return false end
+    if type(handle) ~= "number" or handle == 0 then return false end
+    if type(Crabe._actorPosition) == "function" then
+        local okP, ax = pcall(Game.ActorPosition, handle)
+        if not okP or ax == nil then return false end
+    end
     local px, py, pz = normalizePoint(x, y, z)
     return (callActorNative(handle, "MoveToPoint", px, py, pz, tonumber(speed) or 1.0))
 end

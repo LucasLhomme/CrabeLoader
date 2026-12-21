@@ -24,7 +24,9 @@ suite.cases[#suite.cases + 1] = {
             elseif name == "UseNavMesh_FindNearestSafeNavMeshPos" then
                 return true, 1, 10, 2, 30
             elseif name == "UseNavMesh_GetPointOnMesh" then
-                return true, 11, 2, 31
+                return true, 1
+            elseif name == "UseNavMesh_GetPointOnMesh_Y" then
+                return true, 1, 11, 2, 31
             elseif name == "UseNavMesh_TestPointOnMesh" then
                 return true, 1
             end
@@ -36,10 +38,22 @@ suite.cases[#suite.cases + 1] = {
         assertEquals(x, 10)
         assertEquals(y, 2)
         assertEquals(z, 30)
+        assertTrue(state.Game.NavMeshGetPointOnMesh(42, 1, 2, 3))
+        local gx, gy, gz = state.Game.NavMeshGetPointOnMeshY(42, 1, 2, 3, 2)
+        assertEquals(gx, 11)
+        assertEquals(gy, 2)
+        assertEquals(gz, 31)
         assertTrue(state.Game.NavMeshTestPointOnMesh(42, { x = 1, y = 2, z = 3 }))
         assertTrue(state.Game.NavMeshSetDestination(42, 5, 6, 7))
+        assertFalse(state.Game.NavMeshClearDestination(42))
+        assertFalse(state.Game.NavMeshClearDestination(42, 1))
+        assertTrue(state.Game.NavMeshClearDestination(42, 0x100000))
+        assertTrue(state.Game.NavMeshClearPath(42))
+        assertTrue(state.Game.NavMeshClearPath(42, 1))
+        assertFalse(state.Game.NavMeshClearPath(42, 5))
+        assertFalse(state.Game.NavMeshClearPath(42, -2))
         assertTrue(state.Game.NavMeshCreateObstruction(42, 8, 9, 10, 2.5))
-        assertTrue(#calls >= 5)
+        assertTrue(#calls >= 9)
     end,
 }
 
