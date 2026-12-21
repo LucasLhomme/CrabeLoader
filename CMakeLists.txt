@@ -490,6 +490,32 @@ else()
     target_compile_options(test_vfs_override PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+add_executable(test_chunk_patches
+    tests/cpp/test_chunk_patches.cpp
+    src/application/loader_content.cpp
+    src/application/gateway.cpp
+    src/shared/logger.cpp
+    src/shared/version.cpp
+)
+target_include_directories(test_chunk_patches PRIVATE
+    include
+    include/application
+    include/domain
+    include/shared
+    src
+)
+target_link_libraries(test_chunk_patches PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(test_chunk_patches PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    _CRT_SECURE_NO_WARNINGS
+)
+if(MSVC)
+    target_compile_options(test_chunk_patches PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(test_chunk_patches PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 add_executable(test_input_remap
     tests/cpp/test_input_remap.cpp
     src/presentation/input_remap.cpp
@@ -895,6 +921,7 @@ endif()
 
 enable_testing()
 add_test(NAME test_vfs_override COMMAND test_vfs_override)
+add_test(NAME test_chunk_patches COMMAND test_chunk_patches)
 add_test(NAME test_input_remap COMMAND test_input_remap)
 add_test(NAME test_draw_primitives COMMAND test_draw_primitives)
 add_test(NAME test_telemetry COMMAND test_telemetry)

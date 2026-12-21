@@ -153,8 +153,7 @@ function Crabe.Settings._install(screenName)
     return true
 end
 
--- Arms chunk patch for the settings screen, under the shipped lowercase path and the legacy one.
--- Named patches are case-sensitive, so each spelling needs its own hook.
+-- Arms chunk patch for the settings screen under its normalized path.
 local function armPatch(screenName)
     if not Crabe.Settings._armed[screenName .. ":patch"] then
         Crabe.Settings._armed[screenName .. ":patch"] = true
@@ -164,7 +163,6 @@ local function armPatch(screenName)
 
         if Crabe.Hooks and Crabe.Hooks.patchNamedChunk then
             Crabe.Hooks.patchNamedChunk("presentation/" .. string.lower(screenName) .. ".lua", installer)
-            Crabe.Hooks.patchNamedChunk("Presentation/" .. screenName .. ".lua", installer)
         end
 
         if Crabe.Hooks and Crabe.Hooks.patchChunk then

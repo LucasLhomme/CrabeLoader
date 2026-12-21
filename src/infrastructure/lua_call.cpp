@@ -158,8 +158,8 @@ int __cdecl LuaCall::hkPcall(void* L, int nargs, int nresults, int errfunc)
     int result = LuaCall::get().originalPcall()(L, nargs, nresults, errfunc);
     --g_pcallDepth;
 
-    if (auto armed = loader.takePatchForDepth(g_pcallDepth))
-        LuaCall::get().runPatch(L, armed->source, armed->label);
+    for (const auto& armed : loader.takePatchesForDepth(g_pcallDepth))
+        LuaCall::get().runPatch(L, armed.source, armed.label);
 
     return result;
 }
