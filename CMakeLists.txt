@@ -228,6 +228,7 @@ set(CRABELOADER_CORE_SOURCES
     src/infrastructure/engine_asset_loader.cpp
     src/infrastructure/engine_sky.cpp
     src/infrastructure/engine_script_call.cpp
+    src/infrastructure/script_call.cpp
     src/infrastructure/script_natives.cpp
     src/infrastructure/message_hook.cpp
     src/infrastructure/lua_call.cpp
@@ -735,6 +736,36 @@ else()
     target_compile_options(test_installer PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+add_executable(test_hash_key_and_script_call
+    tests/cpp/test_hash_key_and_script_call.cpp
+    src/infrastructure/script_call.cpp
+    src/infrastructure/crash_handler.cpp
+    src/infrastructure/crash_reporter.cpp
+    src/infrastructure/hook_registry.cpp
+    src/shared/logger.cpp
+    src/shared/version.cpp
+    "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+)
+add_dependencies(test_hash_key_and_script_call crabe_build_stamp)
+target_include_directories(test_hash_key_and_script_call PRIVATE
+    include
+    include/infrastructure
+    include/shared
+    src
+    "${CRABE_BUILD_STAMP_DIR}"
+)
+target_link_libraries(test_hash_key_and_script_call PRIVATE dbghelp nlohmann_json::nlohmann_json)
+target_compile_definitions(test_hash_key_and_script_call PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    _CRT_SECURE_NO_WARNINGS
+)
+if(MSVC)
+    target_compile_options(test_hash_key_and_script_call PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(test_hash_key_and_script_call PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 add_executable(test_crash_reporter
     tests/cpp/test_crash_reporter.cpp
     src/infrastructure/crash_reporter.cpp
@@ -1042,6 +1073,7 @@ add_test(NAME test_telemetry COMMAND test_telemetry)
 add_test(NAME test_update_checker COMMAND test_update_checker)
 add_test(NAME test_installer COMMAND test_installer)
 add_test(NAME test_crash_reporter COMMAND test_crash_reporter)
+add_test(NAME test_hash_key_and_script_call COMMAND test_hash_key_and_script_call)
 add_test(NAME test_build_info COMMAND test_build_info)
 add_test(NAME test_bootstrap COMMAND test_bootstrap $<TARGET_FILE:asi_probe> $<TARGET_FILE:asi_probe_refuses>
     $<TARGET_FILE:asi_probe_init_crash>)
