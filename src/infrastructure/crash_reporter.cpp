@@ -17,6 +17,7 @@
 
 #include <cstddef>
 #include <cstring>
+#include <limits>
 #include <memory>
 
 #if !defined(_M_IX86)
@@ -109,6 +110,82 @@ const char* exceptionName(std::uint32_t code) noexcept
         default: break;
     }
     return "UNKNOWN";
+}
+
+bool isPrecededByCallInstruction(const std::uint8_t* bytesBeforeReturn,
+                                 std::size_t length) noexcept
+{
+    if (!bytesBeforeReturn || length == 0)
+        return false;
+
+    const auto at = [&](std::size_t back) noexcept -> std::uint8_t {
+        return bytesBeforeReturn[length - back];
+    };
+
+    // Near relative call: E8 rel32 (5 bytes).
+    if (length >= 5 && at(5) == 0xE8u)
+        return true;
+
+    // Indirect near call: FF /2 (ModRM.reg == 2).
+    // 2 bytes: FF D0..D7 (reg) or FF 10..13/16/17 ([reg], no SIB, no displacement).
+    if (length >= 2 && at(2) == 0xFFu) {
+        const std::uint8_t modrm = at(1);
+        const std::uint8_t mod = (modrm >> 6) & 0x03u;
+        const std::uint8_t reg = (modrm >> 3) & 0x07u;
+        const std::uint8_t rm = modrm & 0x07u;
+        if (reg == 2 && (mod == 3 || (mod == 0 && rm != 4 && rm != 5)))
+            return true;
+    }
+
+    // 3 bytes: FF 50..53/55..57 disp8 ([reg+disp8]) or FF 14 sib ([sib], base != 5).
+    if (length >= 3 && at(3) == 0xFFu) {
+        const std::uint8_t modrm = at(2);
+        const std::uint8_t mod = (modrm >> 6) & 0x03u;
+        const std::uint8_t reg = (modrm >> 3) & 0x07u;
+        const std::uint8_t rm = modrm & 0x07u;
+        if (reg == 2) {
+            if (mod == 1 && rm != 4)
+                return true;
+            if (mod == 0 && rm == 4 && (at(1) & 0x07u) != 5)
+                return true;
+        }
+    }
+
+    // 4 bytes: FF 54 sib disp8 ([sib+disp8]).
+    if (length >= 4 && at(4) == 0xFFu) {
+        const std::uint8_t modrm = at(3);
+        const std::uint8_t mod = (modrm >> 6) & 0x03u;
+        const std::uint8_t reg = (modrm >> 3) & 0x07u;
+        const std::uint8_t rm = modrm & 0x07u;
+        if (reg == 2 && mod == 1 && rm == 4)
+            return true;
+    }
+
+    // 6 bytes: FF 15 disp32 ([disp32]) or FF 90..93/95..97 disp32 ([reg+disp32]).
+    if (length >= 6 && at(6) == 0xFFu) {
+        const std::uint8_t modrm = at(5);
+        const std::uint8_t mod = (modrm >> 6) & 0x03u;
+        const std::uint8_t reg = (modrm >> 3) & 0x07u;
+        const std::uint8_t rm = modrm & 0x07u;
+        if (reg == 2 && ((mod == 0 && rm == 5) || (mod == 2 && rm != 4)))
+            return true;
+    }
+
+    // 7 bytes: FF 94 sib disp32 ([sib+disp32]) or FF 14 sib disp32 ([index*scale+disp32]).
+    if (length >= 7 && at(7) == 0xFFu) {
+        const std::uint8_t modrm = at(6);
+        const std::uint8_t mod = (modrm >> 6) & 0x03u;
+        const std::uint8_t reg = (modrm >> 3) & 0x07u;
+        const std::uint8_t rm = modrm & 0x07u;
+        if (reg == 2) {
+            if (mod == 2 && rm == 4)
+                return true;
+            if (mod == 0 && rm == 4 && (at(5) & 0x07u) == 5)
+                return true;
+        }
+    }
+
+    return false;
 }
 
 namespace {
@@ -206,9 +283,17 @@ void BreadcrumbRing::clear() noexcept
 
 namespace {
 
-    constexpr std::size_t kMaxThreadSlots = 16;
     constexpr std::size_t kMaxModules = 256;
     constexpr std::size_t kMaxFrames = 64;
+    constexpr std::size_t kMinWalkFramesBeforeScan = 4;
+    constexpr std::size_t kMaxRawScanFrames = 32;
+    constexpr std::size_t kMaxStackScanBytes = 64u * 1024u;
+    constexpr std::uintptr_t kMinUserAddress = 0x10000u;
+    constexpr DWORD kReadableProtectMask =
+        PAGE_READONLY | PAGE_READWRITE | PAGE_WRITECOPY |
+        PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
+    constexpr DWORD kExecutableProtectMask =
+        PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY;
     constexpr std::size_t kModuleNameCapacity = 64;
     constexpr std::size_t kSymbolNameCapacity = 384;
     constexpr std::size_t kVersionCapacity = 32;
@@ -269,7 +354,7 @@ namespace {
         LdrData* ldr;
     };
 
-    ThreadSlot g_threads[kMaxThreadSlots];
+    ThreadSlot g_threads[CrashReporter::kMaxThreadSlots];
     ModuleEntry g_modules[kMaxModules];
     std::atomic<std::size_t> g_moduleCount{0};
 
@@ -308,6 +393,7 @@ namespace {
 
     CONTEXT g_walkContext{};
     STACKFRAME64 g_walkFrame{};
+    std::uintptr_t g_seenFrames[kMaxFrames]{};
     alignas(8) char g_symbolStorage[sizeof(SYMBOL_INFO) + kSymbolNameCapacity]{};
     IMAGEHLP_LINE64 g_lineInfo{};
 
@@ -639,7 +725,8 @@ namespace {
         symbol->MaxNameLen = static_cast<ULONG>(kSymbolNameCapacity - 1);
 
         DWORD64 displacement = 0;
-        if (SymFromAddr(process, address, &displacement, symbol)) {
+        if (SymFromAddr(process, address, &displacement, symbol) &&
+            isAcceptableSymbolDisplacement(displacement)) {
             sink.text("  ");
             sink.text(symbol->Name);
             if (displacement != 0) {
@@ -660,6 +747,151 @@ namespace {
         }
     }
 
+    bool isPageReadable(const MEMORY_BASIC_INFORMATION& mbi) noexcept
+    {
+        return mbi.State == MEM_COMMIT &&
+               (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0 &&
+               (mbi.Protect & kReadableProtectMask) != 0;
+    }
+
+    bool isPageExecutable(const MEMORY_BASIC_INFORMATION& mbi) noexcept
+    {
+        return mbi.State == MEM_COMMIT &&
+               (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0 &&
+               (mbi.Protect & kExecutableProtectMask) != 0;
+    }
+
+    bool tryReadPtr(std::uintptr_t address, std::uintptr_t& out) noexcept
+    {
+        __try {
+            out = *reinterpret_cast<const std::uintptr_t*>(address);
+            return true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+    }
+
+    bool tryReadBytes(std::uintptr_t address, std::uint8_t* out, std::size_t length) noexcept
+    {
+        __try {
+            std::memcpy(out, reinterpret_cast<const void*>(address), length);
+            return true;
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            return false;
+        }
+    }
+
+    bool containsFrame(std::size_t count, std::uintptr_t address) noexcept
+    {
+        for (std::size_t i = 0; i < count; ++i) {
+            if (g_seenFrames[i] == address)
+                return true;
+        }
+        return false;
+    }
+
+    // Checks whether address lies in a committed, executable page, caching the last region.
+    bool isAddressExecutable(std::uintptr_t address,
+                             std::uintptr_t& cachedStart,
+                             std::uintptr_t& cachedEnd) noexcept
+    {
+        if (address >= cachedStart && address < cachedEnd)
+            return true;
+
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(reinterpret_cast<const void*>(address), &mbi, sizeof(mbi)) == 0)
+            return false;
+        if (!isPageExecutable(mbi))
+            return false;
+
+        cachedStart = reinterpret_cast<std::uintptr_t>(mbi.BaseAddress);
+        cachedEnd = cachedStart + mbi.RegionSize;
+        return address >= cachedStart && address < cachedEnd;
+    }
+
+    // Bounded raw stack scan fallback for frames missed by StackWalk64 (e.g. FPO binaries).
+    void writeRawStackScan(FileSink& sink, HANDLE process, const CONTEXT& context,
+                           std::size_t walkedCount) noexcept
+    {
+        std::uintptr_t cursor = context.Esp;
+        const std::uintptr_t alignMask = alignof(std::uintptr_t) - 1;
+        if ((cursor & alignMask) != 0)
+            cursor = (cursor + alignMask) & ~alignMask;
+
+        const std::uintptr_t maxAddr = std::numeric_limits<std::uintptr_t>::max();
+        const std::uintptr_t scanEnd = (maxAddr - cursor < kMaxStackScanBytes)
+                                           ? maxAddr
+                                           : (cursor + kMaxStackScanBytes);
+
+        std::size_t seenCount = walkedCount;
+        std::size_t rawFound = 0;
+        std::uintptr_t execStart = 0;
+        std::uintptr_t execEnd = 0;
+
+        while (cursor < scanEnd && rawFound < kMaxRawScanFrames && seenCount < kMaxFrames) {
+            MEMORY_BASIC_INFORMATION mbi{};
+            if (VirtualQuery(reinterpret_cast<const void*>(cursor), &mbi, sizeof(mbi)) == 0)
+                break;
+            if (!isPageReadable(mbi))
+                break;
+
+            const auto regionBase = reinterpret_cast<std::uintptr_t>(mbi.BaseAddress);
+            std::uintptr_t regionEnd = regionBase + mbi.RegionSize;
+            if (regionEnd < regionBase || regionEnd > scanEnd)
+                regionEnd = scanEnd;
+
+            for (; cursor + sizeof(std::uintptr_t) <= regionEnd &&
+                   rawFound < kMaxRawScanFrames && seenCount < kMaxFrames;
+                 cursor += sizeof(std::uintptr_t)) {
+                std::uintptr_t candidate = 0;
+                if (!tryReadPtr(cursor, candidate))
+                    break;
+                if (candidate < kMinUserAddress || containsFrame(seenCount, candidate))
+                    continue;
+
+                const ModuleEntry* module = findModule(candidate);
+                if (!module)
+                    continue;
+
+                const std::uintptr_t offset = candidate - module->base;
+                if (offset < 2)
+                    continue;
+
+                const std::size_t avail = offset < kMaxCallSiteBytes
+                                              ? static_cast<std::size_t>(offset)
+                                              : kMaxCallSiteBytes;
+                if (!isAddressExecutable(candidate - 1, execStart, execEnd))
+                    continue;
+
+                // Ensure the preceding bytes of a call instruction do not cross into an
+                // unmapped or non-executable page.
+                const std::uintptr_t siteStart = candidate - avail;
+                if (siteStart < execStart && !isAddressExecutable(siteStart, execStart, execEnd))
+                    continue;
+
+                std::uint8_t callBytes[kMaxCallSiteBytes]{};
+                if (!tryReadBytes(siteStart, callBytes, avail))
+                    continue;
+                if (!isPrecededByCallInstruction(callBytes, avail))
+                    continue;
+
+                if (rawFound == 0) {
+                    sink.text("  [raw stack scan fallback -- possible FPO]");
+                    sink.line();
+                }
+
+                g_seenFrames[seenCount++] = candidate;
+                sink.text("  ~");
+                sink.dec(static_cast<std::uint32_t>(rawFound), 2);
+                sink.put(' ');
+                writeAddress(sink, candidate);
+                writeSymbol(sink, process, candidate);
+                sink.line();
+                ++rawFound;
+            }
+        }
+    }
+
     void writeStack(FileSink& sink, const CONTEXT& context) noexcept
     {
         std::memcpy(&g_walkContext, &context, sizeof(CONTEXT));
@@ -674,6 +906,7 @@ namespace {
 
         HANDLE process = GetCurrentProcess();
         HANDLE thread = GetCurrentThread();
+        std::size_t walkedCount = 0;
 
         for (std::size_t depth = 0; depth < kMaxFrames; ++depth) {
             if (!StackWalk64(IMAGE_FILE_MACHINE_I386, process, thread, &g_walkFrame,
@@ -685,6 +918,8 @@ namespace {
             if (pc == 0)
                 break;
 
+            g_seenFrames[walkedCount++] = pc;
+
             sink.text("  #");
             sink.dec(static_cast<std::uint32_t>(depth), 2);
             sink.put(' ');
@@ -692,6 +927,9 @@ namespace {
             writeSymbol(sink, process, pc);
             sink.line();
         }
+
+        if (walkedCount < kMinWalkFramesBeforeScan)
+            writeRawStackScan(sink, process, context, walkedCount);
     }
 
     void writeLoaderContext(FileSink& sink, std::uint32_t faultingThread) noexcept
@@ -773,8 +1011,8 @@ namespace {
             return;
         }
         for (std::size_t i = 0; i < count; ++i) {
-            sink.text("  0x");
-            sink.hex(static_cast<std::uint32_t>(g_hookTable[i].target), 8);
+            sink.text("  ");
+            writeAddress(sink, g_hookTable[i].target);
             sink.text(" +");
             sink.dec(static_cast<std::uint32_t>(g_hookTable[i].stolenBytes), 2);
             sink.text(" owner=");
@@ -965,7 +1203,7 @@ namespace {
         writeMods(sink);
         sink.line();
 
-        sink.text("--- Installed hooks (address +bytes) ---");
+        sink.text("--- Installed hooks (module+RVA +bytes) ---");
         sink.line();
         writeHooks(sink);
         sink.line();
