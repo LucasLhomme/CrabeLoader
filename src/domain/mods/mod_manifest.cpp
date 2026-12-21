@@ -19,6 +19,7 @@
 #include <span>
 #include <utility>
 
+#include "shared/text_utils.hpp"
 #include "shared/version.hpp"
 #include "third_party/json.hpp"
 
@@ -348,14 +349,10 @@ namespace crabe::domain {
 
     std::string ManifestDiagnostic::what() const
     {
-        std::string out = file.empty() ? std::string("<no file>") : file.string();
-        if (line != 0)
-            out += std::format(":{}:{}", line, column);
-        out += ": ";
-        out += message;
+        std::string formatted = crabe::shared::formatDiagnosticLocation(file, line, column, message);
         if (line == 0 && !jsonPointer.empty())
-            out += std::format(" (at \"{}\")", jsonPointer);
-        return out;
+            formatted += std::format(" (at \"{}\")", jsonPointer);
+        return formatted;
     }
 
     // Validates a reverse-DNS mod identifier against the required format.

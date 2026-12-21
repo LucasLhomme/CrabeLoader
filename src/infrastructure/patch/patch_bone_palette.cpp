@@ -20,10 +20,12 @@
 
 #include <d3d11.h>
 #include <windows.h>
+#include <wrl/client.h>
 
 #include "infrastructure/diagnostics/crash_handler.hpp"
 #include "infrastructure/hooking/hook.hpp"
 #include "shared/logger.hpp"
+#include "shared/text_utils.hpp"
 
 namespace crabe::infrastructure::patch {
 
@@ -67,14 +69,6 @@ constexpr std::array<std::uint32_t, 64> kMd5Constants = {
     0xF7537E82u, 0xBD3AF235u, 0x2AD7D2BBu, 0xEB86D391u,
 };
 
-struct ComDeleter final {
-    void operator()(IUnknown* ptr) const noexcept
-    {
-        if (ptr)
-            ptr->Release();
-    }
-};
-
 std::mutex g_hookMutex;
 Hook g_createComputeShaderHook;
 std::atomic<bool> g_installed{false};
@@ -89,17 +83,8 @@ std::unordered_set<std::uint32_t> g_loggedFailedHashes;
     return (value << shift) | (value >> (32u - shift));
 }
 
-[[nodiscard]] std::uint32_t readU32LE(const std::uint8_t* ptr) noexcept
-{
-    std::uint32_t value = 0;
-    std::memcpy(&value, ptr, sizeof(value));
-    return value;
-}
-
-void writeU32LE(std::uint8_t* ptr, std::uint32_t value) noexcept
-{
-    std::memcpy(ptr, &value, sizeof(value));
-}
+using shared::readU32LE;
+using shared::writeU32LE;
 
 // Processes a single 64-byte block through the standard MD5 compression function.
 void compressMd5Block(std::array<std::uint32_t, 4>& state,
@@ -147,12 +132,7 @@ void compressMd5Block(std::array<std::uint32_t, 4>& state,
 [[nodiscard]] std::uint32_t computeShaderLogHash(const std::uint8_t* data,
                                                  std::size_t length) noexcept
 {
-    std::uint32_t hash = 2166136261u;
-    for (std::size_t i = 0; i < length; ++i) {
-        hash ^= data[i];
-        hash *= 16777619u;
-    }
-    return hash;
+    return shared::fnv1a32(std::span<const std::uint8_t>(data, length));
 }
 
 // Logs a widened shader once per unique hash.
@@ -194,16 +174,14 @@ void logFallbackOnce(std::uint32_t hash, HRESULT hr)
     };
 
     for (const D3D_DRIVER_TYPE driverType : kDriverTypes) {
-        ID3D11Device* rawDevice = nullptr;
-        ID3D11DeviceContext* rawContext = nullptr;
+        Microsoft::WRL::ComPtr<ID3D11Device> device;
+        Microsoft::WRL::ComPtr<ID3D11DeviceContext> context;
         const HRESULT hr = D3D11CreateDevice(
             nullptr, driverType, nullptr, 0,
             nullptr, 0, D3D11_SDK_VERSION,
-            &rawDevice, nullptr, &rawContext);
-        std::unique_ptr<ID3D11Device, ComDeleter> device(rawDevice);
-        std::unique_ptr<ID3D11DeviceContext, ComDeleter> context(rawContext);
+            device.GetAddressOf(), nullptr, context.GetAddressOf());
         if (SUCCEEDED(hr) && device) {
-            void** vtable = *reinterpret_cast<void***>(device.get());
+            void** vtable = *reinterpret_cast<void***>(device.Get());
             if (vtable && vtable[kCreateComputeShaderVtableIndex])
                 return vtable[kCreateComputeShaderVtableIndex];
         }

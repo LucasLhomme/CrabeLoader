@@ -13,6 +13,7 @@
 #include <windows.h>
 
 #include "domain/game_profile.hpp"
+#include "infrastructure/engine/engine_profile_check.hpp"
 #include "infrastructure/hooking/memory.hpp"
 #include "shared/logger.hpp"
 
@@ -23,15 +24,6 @@ namespace {
 
     constexpr const char* kParseBindingsPattern = "8B 44 24 04 83 EC 08 53 33 DB 38 58 01";
     constexpr const char* kParseBindingsSymbol = "Shader_ParseBindings";
-
-    bool matchesProfile(const crabe::domain::GameProfile* profile, std::uintptr_t base,
-                        const char* symbol, std::uintptr_t address)
-    {
-        if (!profile)
-            return true;
-        const std::uint32_t rva = profile->engineSymbolRva(symbol);
-        return rva != crabe::domain::kUnmeasured && base + rva == address;
-    }
 
 } // namespace
 
@@ -65,14 +57,14 @@ bool EngineShaders::resolve()
 
     if (_lookupTarget == 0) {
         const std::uintptr_t match = crabe::memory::patternScan(kLookupPattern, hGame);
-        if (match != 0 && matchesProfile(profile, base, kLookupSymbol, match)) {
+        if (match != 0 && engine::symbolMatchesProfile(profile, base, kLookupSymbol, match)) {
             _lookupTarget = match;
         }
     }
 
     if (_parseBindingsTarget == 0) {
         const std::uintptr_t match = crabe::memory::patternScan(kParseBindingsPattern, hGame);
-        if (match != 0 && matchesProfile(profile, base, kParseBindingsSymbol, match)) {
+        if (match != 0 && engine::symbolMatchesProfile(profile, base, kParseBindingsSymbol, match)) {
             _parseBindingsTarget = match;
         }
     }

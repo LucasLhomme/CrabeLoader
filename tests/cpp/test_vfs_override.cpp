@@ -22,15 +22,10 @@
 #include "domain/game_profile.hpp"
 #include "infrastructure/vfs/vfs_override_manager.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
-void require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << "[FAILED] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 void createDummyFile(const std::filesystem::path& path, const char* content = "test content")
 {

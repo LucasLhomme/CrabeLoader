@@ -18,18 +18,10 @@
 
 #include "infrastructure/hooking/memory.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
-int g_checks = 0;
-
-void require(bool condition, const std::string& message)
-{
-    ++g_checks;
-    if (!condition) {
-        std::cerr << "[FAILED] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 size_t systemPageSize()
 {
@@ -197,6 +189,6 @@ int main()
     testUncommittedSecondPage();
     testWriteCopyPages();
 
-    std::cout << "[OK] test_memory: " << g_checks << " checks passed." << std::endl;
+    std::cout << "[OK] test_memory: " << crabe::testing::defaultContext().checkCount() << " checks passed." << std::endl;
     return 0;
 }

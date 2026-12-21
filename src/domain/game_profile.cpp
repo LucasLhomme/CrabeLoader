@@ -9,6 +9,7 @@
 */
 
 #include "domain/game_profile.hpp"
+#include "shared/text_utils.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -42,25 +43,6 @@ namespace {
                             std::size_t offset, std::size_t size) noexcept
     {
         return offset <= image.size() && size <= image.size() - offset;
-    }
-
-    // Reads a 16-bit little-endian unsigned integer from the image.
-    [[nodiscard]] std::uint16_t readU16(std::span<const unsigned char> image,
-                                        std::size_t offset) noexcept
-    {
-        return static_cast<std::uint16_t>(static_cast<std::uint16_t>(image[offset])
-                                         | static_cast<std::uint16_t>(
-                                             static_cast<std::uint16_t>(image[offset + 1]) << 8));
-    }
-
-    // Reads a 32-bit little-endian unsigned integer from the image.
-    [[nodiscard]] std::uint32_t readU32(std::span<const unsigned char> image,
-                                        std::size_t offset) noexcept
-    {
-        return static_cast<std::uint32_t>(image[offset])
-             | (static_cast<std::uint32_t>(image[offset + 1]) << 8)
-             | (static_cast<std::uint32_t>(image[offset + 2]) << 16)
-             | (static_cast<std::uint32_t>(image[offset + 3]) << 24);
     }
 
     constexpr crabe::domain::SymbolRva kDi3GoldLuaSymbols[] = {
@@ -266,21 +248,22 @@ namespace crabe::domain {
     // Reads PE identity fields from a memory or file image byte buffer.
     std::optional<PeIdentity> readPeIdentity(std::span<const unsigned char> image) noexcept
     {
+        const std::span<const std::byte> imageBytes = std::as_bytes(image);
         if (!fits(image, kDosMagicOffset, kDosHeaderSize))
             return std::nullopt;
-        if (readU16(image, kDosMagicOffset) != kDosMagic)
+        if (crabe::shared::readU16LE(imageBytes, kDosMagicOffset) != kDosMagic)
             return std::nullopt;
 
-        const std::uint32_t lfanew = readU32(image, kLfanewOffset);
+        const std::uint32_t lfanew = crabe::shared::readU32LE(imageBytes, kLfanewOffset);
         const auto peOffset = static_cast<std::size_t>(lfanew);
 
         if (!fits(image, peOffset, kFileHeaderOffset + kFileHeaderSize))
             return std::nullopt;
-        if (readU32(image, peOffset) != kPeSignature)
+        if (crabe::shared::readU32LE(imageBytes, peOffset) != kPeSignature)
             return std::nullopt;
 
         const std::uint16_t sizeOfOptionalHeader =
-            readU16(image, peOffset + kSizeOfOptionalHeaderOffset);
+            crabe::shared::readU16LE(imageBytes, peOffset + kSizeOfOptionalHeaderOffset);
         if (sizeOfOptionalHeader < kOptionalHeaderNeeded)
             return std::nullopt;
 
@@ -288,14 +271,15 @@ namespace crabe::domain {
         if (!fits(image, optionalHeader, kOptionalHeaderNeeded))
             return std::nullopt;
 
-        const std::uint16_t optionalMagic = readU16(image, optionalHeader + kOptionalMagicOffset);
+        const std::uint16_t optionalMagic =
+            crabe::shared::readU16LE(imageBytes, optionalHeader + kOptionalMagicOffset);
         if (optionalMagic != kOptionalMagicPe32 && optionalMagic != kOptionalMagicPe32Plus)
             return std::nullopt;
 
         PeIdentity identity;
-        identity.timeDateStamp = readU32(image, peOffset + kTimeDateStampOffset);
-        identity.sizeOfImage = readU32(image, optionalHeader + kSizeOfImageOffset);
-        identity.checkSum = readU32(image, optionalHeader + kCheckSumOffset);
+        identity.timeDateStamp = crabe::shared::readU32LE(imageBytes, peOffset + kTimeDateStampOffset);
+        identity.sizeOfImage = crabe::shared::readU32LE(imageBytes, optionalHeader + kSizeOfImageOffset);
+        identity.checkSum = crabe::shared::readU32LE(imageBytes, optionalHeader + kCheckSumOffset);
         return identity;
     }
 

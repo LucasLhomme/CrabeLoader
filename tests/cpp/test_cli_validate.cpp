@@ -25,17 +25,12 @@
 #include "domain/mods/mod_manifest.hpp"
 #include "third_party/json.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
 namespace fs = std::filesystem;
 
-void require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << "[FAILED] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 void writeFile(const fs::path& path, const std::string& content = "data")
 {

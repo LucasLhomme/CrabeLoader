@@ -15,10 +15,10 @@
 #include "domain/mods/mod_id.hpp"
 #include "domain/mods/mod_manifest.hpp"
 #include "sdk/crabe_plugin.h"
+#include "shared/text_utils.hpp"
 #include "third_party/json.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <cstddef>
 #include <cstdint>
 #include <format>
@@ -36,22 +36,8 @@ namespace crabe::cli {
         constexpr std::uintmax_t kMaxIniFileBytes = 16ull * 1024 * 1024;
         constexpr std::string_view kPluginInitSymbol = CRABE_PLUGIN_INIT_SYMBOL;
 
-        // Converts a path to UTF-8 text without throwing on unusual filenames.
-        [[nodiscard]] std::string utf8(const std::filesystem::path& path)
-        {
-            const std::u8string text = path.u8string();
-            return std::string(text.begin(), text.end());
-        }
-
-        // Lowercases ASCII letters for case-insensitive extension and sort comparisons.
-        [[nodiscard]] std::string lowercase(std::string_view text)
-        {
-            std::string out(text);
-            std::ranges::transform(out, out.begin(), [](unsigned char c) {
-                return static_cast<char>(std::tolower(c));
-            });
-            return out;
-        }
+        using crabe::shared::lowercaseAscii;
+        using crabe::shared::pathToUtf8;
 
         // Reads up to maxBytes from a binary file; returns nullopt if it cannot be opened or read.
         [[nodiscard]] std::optional<std::vector<std::byte>> readBinaryFile(const std::filesystem::path& path,
@@ -76,7 +62,7 @@ namespace crabe::cli {
                                 std::vector<ValidateFinding>& findings)
         {
             for (const std::filesystem::path& plugin : asiPlugins) {
-                const std::string name = utf8(plugin.filename());
+                const std::string name = pathToUtf8(plugin.filename());
                 std::error_code sizeEc;
                 const std::uintmax_t fileSize = std::filesystem::file_size(plugin, sizeEc);
                 if (sizeEc) {
@@ -133,20 +119,20 @@ namespace crabe::cli {
             for (std::filesystem::recursive_directory_iterator it(modDir, iterEc), end;
                  !iterEc && it != end; it.increment(iterEc)) {
                 std::error_code typeEc;
-                if (it->is_regular_file(typeEc) && lowercase(utf8(it->path().extension())) == ".ini")
+                if (it->is_regular_file(typeEc) && lowercaseAscii(pathToUtf8(it->path().extension())) == ".ini")
                     iniFiles.push_back(it->path());
             }
 
             std::ranges::sort(iniFiles, {}, [&](const std::filesystem::path& file) {
                 std::error_code relEc;
                 const std::filesystem::path rel = std::filesystem::relative(file, modDir, relEc);
-                return lowercase(utf8(relEc ? file.filename() : rel.generic_string()));
+                return lowercaseAscii(pathToUtf8(relEc ? file.filename() : rel.generic_string()));
             });
 
             for (const std::filesystem::path& iniPath : iniFiles) {
                 std::error_code relEc;
                 const std::filesystem::path rel = std::filesystem::relative(iniPath, modDir, relEc);
-                const std::string displayName = relEc ? utf8(iniPath.filename()) : rel.generic_string();
+                const std::string displayName = relEc ? pathToUtf8(iniPath.filename()) : rel.generic_string();
 
                 std::error_code sizeEc;
                 const std::uintmax_t fileSize = std::filesystem::file_size(iniPath, sizeEc);

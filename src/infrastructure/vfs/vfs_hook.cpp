@@ -24,6 +24,7 @@
 #include "infrastructure/hooking/memory.hpp"
 #include "infrastructure/vfs/vfs_override_manager.hpp"
 #include "shared/logger.hpp"
+#include "shared/win32_text.hpp"
 
 namespace crabe::infrastructure {
 
@@ -118,21 +119,6 @@ struct ReentrancyScope final {
     ReentrancyScope& operator=(const ReentrancyScope&) = delete;
 };
 
-// Converts a wide character string to a UTF-8 string.
-std::string wideToUtf8(LPCWSTR wideStr)
-{
-    if (!wideStr || wideStr[0] == L'\0')
-        return {};
-
-    int requiredSize = WideCharToMultiByte(CP_UTF8, 0, wideStr, -1, nullptr, 0, nullptr, nullptr);
-    if (requiredSize <= 1)
-        return {};
-
-    std::string result(static_cast<std::size_t>(requiredSize - 1), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, wideStr, -1, result.data(), requiredSize, nullptr, nullptr);
-    return result;
-}
-
 // Calls `call` with the mod override of an ANSI path when one is indexed, else with the path itself.
 // Re-entrant calls and SEH faults fall through to the original path untouched.
 template <typename Result, typename Call>
@@ -170,7 +156,7 @@ Result redirectWide(LPCWSTR path, Result failure, const Call& call, const char* 
     Result result = failure;
 
     bool executed = CrashHandler::runGuarded([&]() {
-        std::string narrowName = wideToUtf8(path);
+        std::string narrowName = shared::wideToUtf8(path);
         std::filesystem::path overridePath;
         const bool redirected = !narrowName.empty() && VfsOverrideManager::get().resolve(narrowName, overridePath);
         traceTexture(scope, narrowName, redirected);

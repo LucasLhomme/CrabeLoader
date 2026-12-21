@@ -26,10 +26,12 @@
 #include <shlobj.h>
 #include <shobjidl.h>
 #include <tlhelp32.h>
+#include <wrl/client.h>
 
 #include "installer/game_installer.hpp"
 #include "installer/steam_locator.hpp"
 #include "shared/version.hpp"
+#include "shared/win32_text.hpp"
 
 #pragma comment(lib, "ole32.lib")
 #pragma comment(lib, "shell32.lib")
@@ -148,52 +150,14 @@ namespace {
         void operator()(void* memory) const noexcept { CoTaskMemFree(memory); }
     };
 
-    template <typename T>
-    struct ComReleaser {
-        void operator()(T* object) const noexcept { object->Release(); }
-    };
-
-    template <typename T>
-    using ComPtr = std::unique_ptr<T, ComReleaser<T>>;
-
-    class ComApartment final {
-    public:
-        ComApartment() noexcept
-            : _initialized(SUCCEEDED(CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)))
-        {
-        }
-
-        ~ComApartment()
-        {
-            if (_initialized)
-                CoUninitialize();
-        }
-
-        ComApartment(const ComApartment&) = delete;
-        ComApartment& operator=(const ComApartment&) = delete;
-        ComApartment(ComApartment&&) = delete;
-        ComApartment& operator=(ComApartment&&) = delete;
-
-    private:
-        bool _initialized;
-    };
+    using crabe::shared::ComApartment;
+    using crabe::shared::utf8ToWide;
+    using Microsoft::WRL::ComPtr;
 
     template <typename... Args>
     [[nodiscard]] std::wstring formatText(std::wstring_view pattern, const Args&... args)
     {
         return std::vformat(pattern, std::make_wformat_args(args...));
-    }
-
-    [[nodiscard]] std::wstring widen(std::string_view text)
-    {
-        if (text.empty())
-            return {};
-        const int length = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
-        if (length <= 0)
-            return {};
-        std::wstring wide(static_cast<std::size_t>(length), L'\0');
-        MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), length);
-        return wide;
     }
 
     [[nodiscard]] const Texts& chooseTexts() noexcept
@@ -315,10 +279,10 @@ namespace {
     [[nodiscard]] std::optional<std::filesystem::path> pickFolder(const Texts& texts,
                                                                   const std::optional<std::filesystem::path>& startAt)
     {
-        IFileOpenDialog* rawDialog = nullptr;
-        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&rawDialog))))
+        ComPtr<IFileOpenDialog> dialog;
+        if (FAILED(CoCreateInstance(CLSID_FileOpenDialog, nullptr, CLSCTX_INPROC_SERVER,
+                                    IID_PPV_ARGS(dialog.GetAddressOf()))))
             return std::nullopt;
-        const ComPtr<IFileOpenDialog> dialog(rawDialog);
 
         DWORD flags = 0;
         dialog->GetOptions(&flags);
@@ -328,23 +292,21 @@ namespace {
         dialog->SetTitle(title.c_str());
 
         if (startAt) {
-            IShellItem* rawStart = nullptr;
-            if (SUCCEEDED(SHCreateItemFromParsingName(startAt->c_str(), nullptr, IID_PPV_ARGS(&rawStart)))) {
-                const ComPtr<IShellItem> start(rawStart);
-                dialog->SetFolder(start.get());
-            }
+            ComPtr<IShellItem> startItem;
+            if (SUCCEEDED(SHCreateItemFromParsingName(startAt->c_str(), nullptr,
+                                                      IID_PPV_ARGS(startItem.GetAddressOf()))))
+                dialog->SetFolder(startItem.Get());
         }
 
         if (FAILED(dialog->Show(nullptr)))
             return std::nullopt;
 
-        IShellItem* rawResult = nullptr;
-        if (FAILED(dialog->GetResult(&rawResult)))
+        ComPtr<IShellItem> selectedItem;
+        if (FAILED(dialog->GetResult(selectedItem.GetAddressOf())))
             return std::nullopt;
-        const ComPtr<IShellItem> result(rawResult);
 
         PWSTR rawName = nullptr;
-        if (FAILED(result->GetDisplayName(SIGDN_FILESYSPATH, &rawName)))
+        if (FAILED(selectedItem->GetDisplayName(SIGDN_FILESYSPATH, &rawName)))
             return std::nullopt;
         const std::unique_ptr<wchar_t, CoTaskMemCloser> name(rawName);
         return std::filesystem::path(name.get());
@@ -422,12 +384,12 @@ namespace {
 
             const auto report = installer.install(InstallPayload{payloads->loader, payloads->bootstrap});
             if (!report) {
-                show(options, texts, formatText(failureText(texts, report.error().code), widen(report.error().detail)),
+                show(options, texts, formatText(failureText(texts, report.error().code), utf8ToWide(report.error().detail)),
                      MB_OK | MB_ICONERROR, IDOK);
                 return kExitFailed;
             }
 
-            const std::wstring version = widen(crabe::version::String);
+            const std::wstring version = utf8ToWide(crabe::version::String);
             const std::wstring_view done = report->performed == Plan::Update ? texts.updated : texts.installed;
             std::wstring message = formatText(done, version, folder->wstring());
             if (report->legacyOriginalRestored)
@@ -453,6 +415,6 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         return options.valid ? kExitInstalled : kExitFailed;
     }
 
-    const ComApartment apartment;
+    const ComApartment apartment(COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
     return run(options);
 }

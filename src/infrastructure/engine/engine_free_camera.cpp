@@ -15,6 +15,7 @@
 
 #include "domain/game_profile.hpp"
 #include "infrastructure/diagnostics/crash_handler.hpp"
+#include "infrastructure/engine/engine_profile_check.hpp"
 #include "infrastructure/hooking/memory.hpp"
 #include "shared/logger.hpp"
 
@@ -53,16 +54,6 @@ namespace {
     T readAt(std::uintptr_t address)
     {
         return *reinterpret_cast<const T*>(address);
-    }
-
-    // Verifies whether an address matches the profile symbol RVA, or true in degraded mode.
-    bool matchesProfile(const crabe::domain::GameProfile* profile, std::uintptr_t base,
-                        const char* symbol, std::uintptr_t address)
-    {
-        if (!profile)
-            return true;
-        const std::uint32_t rva = profile->engineSymbolRva(symbol);
-        return rva != crabe::domain::kUnmeasured && base + rva == address;
     }
 
 } // namespace
@@ -121,7 +112,7 @@ void __fastcall EngineFreeCamera::hkCreateFreeCameras(void* scenes, void* edx)
 bool EngineFreeCamera::resolve()
 {
     auto& logger = crabe::shared::Logger::getInstance();
-    const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const std::uintptr_t base = engine::mainModuleBase();
 
     const std::uintptr_t activate = crabe::memory::patternScan(kActivatePattern);
     const std::uintptr_t caller = crabe::memory::patternScan(kCallerPattern);
@@ -140,8 +131,8 @@ bool EngineFreeCamera::resolve()
 
     const std::uintptr_t scenes = *reinterpret_cast<const std::uint32_t*>(caller + kCallerScenesImmOffset);
     const crabe::domain::GameProfile* profile = crabe::domain::activeProfile();
-    if (!matchesProfile(profile, base, kActivateSymbol, activate)
-        || !matchesProfile(profile, base, kScenesSymbol, scenes)) {
+    if (!engine::symbolMatchesProfile(profile, base, kActivateSymbol, activate)
+        || !engine::symbolMatchesProfile(profile, base, kScenesSymbol, scenes)) {
         logger.error("EngineFreeCamera: scan landed off profile '{}' (activate rva 0x{:X}, s_Scenes rva 0x{:X}); refusing.",
                      profile->id, activate - base, scenes - base);
         return false;
@@ -161,7 +152,7 @@ bool EngineFreeCamera::resolve()
     const std::uintptr_t create = crabe::memory::resolveCall(caller + kCallerCreateCallOffset);
     if (!create || !crabe::memory::isReadable(create, sizeof(kCreatePrologue))
         || std::memcmp(reinterpret_cast<const void*>(create), kCreatePrologue, sizeof(kCreatePrologue)) != 0
-        || !matchesProfile(profile, base, kCreateSymbol, create)) {
+        || !engine::symbolMatchesProfile(profile, base, kCreateSymbol, create)) {
         logger.warning("EngineFreeCamera: CreateFreeCameras not found (rva 0x{:X}); "
                        "the free camera will not come back after a world change.", create ? create - base : 0);
         return true;

@@ -19,6 +19,7 @@
 #include "presentation/render/draw_buffer.hpp"
 #include "presentation/input/pad_state.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
 using crabe::presentation::DrawBuffer;
@@ -27,16 +28,7 @@ using crabe::presentation::DrawOp;
 using crabe::presentation::PadState;
 using crabe::presentation::PadStateStore;
 
-int g_checks = 0;
-
-void require(bool condition, const std::string& message)
-{
-    ++g_checks;
-    if (!condition) {
-        std::cerr << "[FAILED] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 constexpr ImU32 kRed = IM_COL32(255, 0, 0, 255);
 constexpr ImU32 kBlue = IM_COL32(0, 0, 255, 200);
@@ -414,6 +406,6 @@ int main()
     testFocusIsHarmless();
     ImGui::DestroyContext();
 
-    std::cout << "[PASSED] draw primitives and pad store: " << g_checks << " checks" << std::endl;
+    std::cout << "[PASSED] draw primitives and pad store: " << crabe::testing::defaultContext().checkCount() << " checks" << std::endl;
     return 0;
 }

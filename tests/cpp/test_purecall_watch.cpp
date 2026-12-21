@@ -17,21 +17,13 @@
 #include "domain/game_profile.hpp"
 #include "infrastructure/patch/patch_purecall_watch.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
 namespace domain = crabe::domain;
 namespace patch = crabe::infrastructure::patch;
 
-int g_checks = 0;
-
-void require(bool condition, const std::string& message)
-{
-    ++g_checks;
-    if (!condition) {
-        std::cerr << "[FAILED] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 void writeLeU32(std::array<std::uint8_t, 25>& bytes, std::size_t offset, std::uint32_t value)
 {
@@ -140,6 +132,6 @@ int main()
     testPrologueMatcher();
     testProfileAndConfig();
 
-    std::cout << "[OK] test_purecall_watch: " << g_checks << " checks passed." << std::endl;
+    std::cout << "[OK] test_purecall_watch: " << crabe::testing::defaultContext().checkCount() << " checks passed." << std::endl;
     return 0;
 }

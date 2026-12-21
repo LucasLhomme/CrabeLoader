@@ -25,6 +25,8 @@
 #include <thread>
 #include <vector>
 
+#include "test_harness.hpp"
+
 namespace {
 
 using crabe::infrastructure::CrashHandler;
@@ -38,18 +40,9 @@ using crabe::infrastructure::kMaxSymbolDisplacement;
 
 namespace fs = std::filesystem;
 
-int g_checks = 0;
+using crabe::testing::require;
 int g_previousFilterCalls = 0;
 DWORD g_lastForwardedCode = 0;
-
-void require(bool condition, const std::string& message)
-{
-    ++g_checks;
-    if (!condition) {
-        std::cerr << "[FAILED] " << message << std::endl;
-        std::exit(1);
-    }
-}
 
 LONG WINAPI sentinelUnhandledFilter(EXCEPTION_POINTERS* pointers) noexcept
 {
@@ -448,6 +441,6 @@ int main()
 
     fs::remove_all(tempDir, ec);
 
-    std::cout << "[PASSED] test_crash_reporter (" << g_checks << " checks)" << std::endl;
+    std::cout << "[PASSED] test_crash_reporter (" << crabe::testing::defaultContext().checkCount() << " checks)" << std::endl;
     return 0;
 }

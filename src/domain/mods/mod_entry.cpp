@@ -11,9 +11,9 @@
 #include "domain/mods/mod_entry.hpp"
 
 #include "domain/mods/mod_manifest.hpp"
+#include "shared/text_utils.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <format>
 #include <string_view>
 #include <system_error>
@@ -37,28 +37,14 @@ namespace {
         return out;
     }
 
-    // Lowercases ASCII letters for case-insensitive file extension comparisons.
-    [[nodiscard]] std::string lowercase(std::string_view text)
-    {
-        std::string out(text);
-        std::ranges::transform(out, out.begin(), [](unsigned char c) {
-            return static_cast<char>(std::tolower(c));
-        });
-        return out;
-    }
-
-    // Converts a path to UTF-8 text without throwing on unusual filenames.
-    [[nodiscard]] std::string utf8(const std::filesystem::path& path)
-    {
-        const std::u8string text = path.u8string();
-        return std::string(text.begin(), text.end());
-    }
+    using crabe::shared::lowercaseAscii;
+    using crabe::shared::pathToUtf8;
 
     // Returns true if the path extension matches expected (lowercase, with leading dot).
     [[nodiscard]] bool hasExtensionIgnoreCase(const std::filesystem::path& path,
                                               std::string_view expected)
     {
-        return lowercase(utf8(path.extension())) == expected;
+        return lowercaseAscii(pathToUtf8(path.extension())) == expected;
     }
 
     // Returns true if the mod contains any non-Lua payload recognized at runtime.
@@ -158,7 +144,7 @@ ModEntryPlan planModEntry(const std::filesystem::path& modPath, const std::strin
             plan.asiPlugins.push_back(it->path());
     }
     std::ranges::sort(plan.asiPlugins, {}, [](const std::filesystem::path& file) {
-        return lowercase(utf8(file.filename()));
+        return lowercaseAscii(pathToUtf8(file.filename()));
     });
 
     std::error_code vfsEc;

@@ -19,21 +19,13 @@
 #include "domain/runtime/config.hpp"
 #include "domain/game_profile.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
 namespace gateway = crabe::application::gateway;
 namespace domain = crabe::domain;
 
-int g_checks = 0;
-
-void require(bool condition, const std::string& message)
-{
-    ++g_checks;
-    if (!condition) {
-        std::cerr << "[FAILED] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 void testResolveAndClassifyCustomSkus()
 {
@@ -179,6 +171,6 @@ int main()
     testConcurrentAccess();
     testProfileAndConfig();
 
-    std::cout << "[OK] test_igp_custom_skus: " << g_checks << " checks passed." << std::endl;
+    std::cout << "[OK] test_igp_custom_skus: " << crabe::testing::defaultContext().checkCount() << " checks passed." << std::endl;
     return 0;
 }

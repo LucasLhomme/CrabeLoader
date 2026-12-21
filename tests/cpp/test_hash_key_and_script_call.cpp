@@ -22,18 +22,10 @@
 #include "infrastructure/scripting/script_call.hpp"
 #include "shared/hash_key.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
-int g_checks = 0;
-
-void require(bool condition, const std::string& message)
-{
-    ++g_checks;
-    if (!condition) {
-        std::cerr << "[FAILED] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 using crabe::infrastructure::ScriptCall;
 using crabe::infrastructure::ScriptCallError;
@@ -321,6 +313,6 @@ int main()
     testHashKeyVectors();
     testScriptCallTypedRoundTrip();
     testScriptCallVoidAndBalanceRecovery();
-    std::cout << "[OK] test_hash_key_and_script_call: " << g_checks << " checks passed." << std::endl;
+    std::cout << "[OK] test_hash_key_and_script_call: " << crabe::testing::defaultContext().checkCount() << " checks passed." << std::endl;
     return 0;
 }

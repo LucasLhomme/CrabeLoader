@@ -8,16 +8,10 @@
 #include "infrastructure/diagnostics/telemetry_monitor.hpp"
 #include "third_party/json.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
-/// Asserts that a boolean condition is satisfied or exits immediately.
-void require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << "[FAIL] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 /// Asserts that two double precision values are equal within an epsilon.
 void requireNear(double a, double b, double eps, const char* message)

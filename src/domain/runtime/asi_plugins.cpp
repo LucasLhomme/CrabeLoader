@@ -11,7 +11,6 @@
 #include "domain/runtime/asi_plugins.hpp"
 
 #include <algorithm>
-#include <cctype>
 #include <format>
 #include <optional>
 #include <string_view>
@@ -19,6 +18,7 @@
 
 #include "domain/mods/mod_id.hpp"
 #include "domain/mods/mod_manifest.hpp"
+#include "shared/text_utils.hpp"
 
 namespace crabe::domain {
 
@@ -43,20 +43,10 @@ namespace crabe::domain {
         constexpr std::size_t kExportAddrNamesOffset = 32;
         constexpr std::size_t kExportAddrOrdinalsOffset = 36;
 
-        /// Lowercases ASCII letters only, which is all a file-name comparison here needs.
-        std::string lowercase(std::string_view text)
-        {
-            std::string out(text);
-            std::ranges::transform(out, out.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-            return out;
-        }
-
-        /// Returns a path component as UTF-8 text, which never throws whatever the file name holds.
-        std::string utf8(const fs::path& path)
-        {
-            const std::u8string text = path.u8string();
-            return std::string(text.begin(), text.end());
-        }
+        using crabe::shared::lowercaseAscii;
+        using crabe::shared::pathToUtf8;
+        using crabe::shared::readU16LE;
+        using crabe::shared::readU32LE;
 
         /// Lists the .asi files directly inside a folder, sorted by name without regard to case.
         std::vector<fs::path> asiFilesIn(const fs::path& folder)
@@ -65,10 +55,10 @@ namespace crabe::domain {
             std::error_code error;
             for (fs::directory_iterator it(folder, error), end; !error && it != end; it.increment(error)) {
                 std::error_code typeError;
-                if (it->is_regular_file(typeError) && lowercase(utf8(it->path().extension())) == ".asi")
+                if (it->is_regular_file(typeError) && lowercaseAscii(pathToUtf8(it->path().extension())) == ".asi")
                     files.push_back(it->path());
             }
-            std::ranges::sort(files, {}, [](const fs::path& file) { return lowercase(utf8(file.filename())); });
+            std::ranges::sort(files, {}, [](const fs::path& file) { return lowercaseAscii(pathToUtf8(file.filename())); });
             return files;
         }
 
@@ -79,20 +69,20 @@ namespace crabe::domain {
             std::error_code error;
             for (fs::directory_iterator it(modsFolder, error), end; !error && it != end; it.increment(error)) {
                 std::error_code typeError;
-                const std::string name = utf8(it->path().filename());
+                const std::string name = pathToUtf8(it->path().filename());
                 if (it->is_directory(typeError) && !name.empty() && name[0] != '.' && name[0] != '_')
                     folders.push_back(it->path());
             }
-            std::ranges::sort(folders, {}, [](const fs::path& folder) { return lowercase(utf8(folder.filename())); });
+            std::ranges::sort(folders, {}, [](const fs::path& folder) { return lowercaseAscii(pathToUtf8(folder.filename())); });
             return folders;
         }
 
         /// Whether [plugins].skip names this file, compared on the file name alone and without regard to case.
         bool isListedInSkip(const Config& config, const fs::path& file)
         {
-            const std::string name = lowercase(utf8(file.filename()));
+            const std::string name = lowercaseAscii(pathToUtf8(file.filename()));
             return std::ranges::any_of(config.asiSkipList(),
-                                       [&](const std::string& entry) { return lowercase(entry) == name; });
+                                       [&](const std::string& entry) { return lowercaseAscii(entry) == name; });
         }
 
         /// Returns the id ModManager filters a mod folder by: the one mod.json declares, else the synthesised one.
@@ -101,21 +91,7 @@ namespace crabe::domain {
             const ModManifest manifest(modFolder / "mod.json");
             if (manifest.isValid() && !manifest.getId().empty())
                 return manifest.getId();
-            return synthesiseModId(utf8(modFolder.filename()));
-        }
-
-        /// Reads a little-endian 16-bit field.
-        std::uint16_t readU16(std::span<const std::byte> bytes, std::size_t at) noexcept
-        {
-            return static_cast<std::uint16_t>(std::to_integer<unsigned>(bytes[at]) |
-                                              (std::to_integer<unsigned>(bytes[at + 1]) << 8));
-        }
-
-        /// Reads a little-endian 32-bit field.
-        std::uint32_t readU32(std::span<const std::byte> bytes, std::size_t at) noexcept
-        {
-            return static_cast<std::uint32_t>(readU16(bytes, at)) |
-                   (static_cast<std::uint32_t>(readU16(bytes, at + 2)) << 16);
+            return synthesiseModId(pathToUtf8(modFolder.filename()));
         }
 
         /// Bounds-checked view over a PE32 image's header and section table for RVA translation.
@@ -138,10 +114,10 @@ namespace crabe::domain {
 
                 for (std::uint16_t i = 0; i < numSections; ++i) {
                     const std::size_t sec = sectionTableOffset + static_cast<std::size_t>(i) * kSectionHeaderBytes;
-                    const std::uint32_t virtualSize = readU32(image, sec + 8);
-                    const std::uint32_t virtualAddress = readU32(image, sec + 12);
-                    const std::uint32_t sizeOfRawData = readU32(image, sec + 16);
-                    const std::uint32_t pointerToRawData = readU32(image, sec + 20);
+                    const std::uint32_t virtualSize = readU32LE(image, sec + 8);
+                    const std::uint32_t virtualAddress = readU32LE(image, sec + 12);
+                    const std::uint32_t sizeOfRawData = readU32LE(image, sec + 16);
+                    const std::uint32_t pointerToRawData = readU32LE(image, sec + 20);
 
                     if (rva < virtualAddress || pointerToRawData > image.size())
                         continue;
@@ -207,15 +183,15 @@ namespace crabe::domain {
     {
         if (header.size() < kPeOffsetField + 4 || header[0] != std::byte{'M'} || header[1] != std::byte{'Z'})
             return PluginBinary::NotPortableExecutable;
-        const std::uint32_t peOffset = readU32(header, kPeOffsetField);
+        const std::uint32_t peOffset = readU32LE(header, kPeOffsetField);
         if (peOffset > header.size() || header.size() - peOffset < kPeHeaderBytes)
             return PluginBinary::NotPortableExecutable;
         if (header[peOffset] != std::byte{'P'} || header[peOffset + 1] != std::byte{'E'} ||
             header[peOffset + 2] != std::byte{0} || header[peOffset + 3] != std::byte{0})
             return PluginBinary::NotPortableExecutable;
-        if (readU16(header, peOffset + 4) != kMachineI386)
+        if (readU16LE(header, peOffset + 4) != kMachineI386)
             return PluginBinary::NotWin32;
-        if ((readU16(header, peOffset + 22) & kFileIsDll) == 0)
+        if ((readU16LE(header, peOffset + 22) & kFileIsDll) == 0)
             return PluginBinary::NotADll;
         return PluginBinary::Win32Dll;
     }
@@ -240,22 +216,22 @@ namespace crabe::domain {
         if (symbolName.empty() || classifyPluginBinary(image) != PluginBinary::Win32Dll)
             return false;
 
-        const std::size_t peOffset = readU32(image, kPeOffsetField);
-        const std::uint16_t numSections = readU16(image, peOffset + 6);
-        const std::size_t sizeOfOptionalHeader = readU16(image, peOffset + 20);
+        const std::size_t peOffset = readU32LE(image, kPeOffsetField);
+        const std::uint16_t numSections = readU16LE(image, peOffset + 6);
+        const std::size_t sizeOfOptionalHeader = readU16LE(image, peOffset + 20);
         const std::size_t optOffset = peOffset + kPeHeaderBytes;
 
         if (sizeOfOptionalHeader < kMinOptionalHeaderBytes || sizeOfOptionalHeader > image.size() - optOffset)
             return false;
-        if (readU16(image, optOffset) != kOptionalMagicPe32)
+        if (readU16LE(image, optOffset) != kOptionalMagicPe32)
             return false;
 
-        const std::uint32_t numRvaSizes = readU32(image, optOffset + kOptHeaderNumRvaSizesOffset);
+        const std::uint32_t numRvaSizes = readU32LE(image, optOffset + kOptHeaderNumRvaSizesOffset);
         if (numRvaSizes == 0)
             return false;
 
-        const std::uint32_t exportRva = readU32(image, optOffset + kOptHeaderExportDirOffset);
-        const std::uint32_t exportSize = readU32(image, optOffset + kOptHeaderExportDirOffset + 4);
+        const std::uint32_t exportRva = readU32LE(image, optOffset + kOptHeaderExportDirOffset);
+        const std::uint32_t exportSize = readU32LE(image, optOffset + kOptHeaderExportDirOffset + 4);
         if (exportRva == 0 || exportSize < kExportDirBytes)
             return false;
 
@@ -267,18 +243,18 @@ namespace crabe::domain {
             image,
             sectionTableOffset,
             numSections,
-            readU32(image, optOffset + kOptHeaderSizeOfHeadersOffset),
+            readU32LE(image, optOffset + kOptHeaderSizeOfHeadersOffset),
         };
 
         const std::optional<std::span<const std::byte>> exportDir = view.sliceRva(exportRva, kExportDirBytes);
         if (!exportDir)
             return false;
 
-        const std::uint32_t numberOfFunctions = readU32(*exportDir, kExportNumFunctionsOffset);
-        const std::uint32_t numberOfNames = readU32(*exportDir, kExportNumNamesOffset);
-        const std::uint32_t functionsRva = readU32(*exportDir, kExportAddrFunctionsOffset);
-        const std::uint32_t namesRva = readU32(*exportDir, kExportAddrNamesOffset);
-        const std::uint32_t ordinalsRva = readU32(*exportDir, kExportAddrOrdinalsOffset);
+        const std::uint32_t numberOfFunctions = readU32LE(*exportDir, kExportNumFunctionsOffset);
+        const std::uint32_t numberOfNames = readU32LE(*exportDir, kExportNumNamesOffset);
+        const std::uint32_t functionsRva = readU32LE(*exportDir, kExportAddrFunctionsOffset);
+        const std::uint32_t namesRva = readU32LE(*exportDir, kExportAddrNamesOffset);
+        const std::uint32_t ordinalsRva = readU32LE(*exportDir, kExportAddrOrdinalsOffset);
 
         if (numberOfFunctions == 0 || numberOfNames == 0 ||
             functionsRva == 0 || namesRva == 0 || ordinalsRva == 0)
@@ -297,17 +273,17 @@ namespace crabe::domain {
             return false;
 
         for (std::uint32_t i = 0; i < numberOfNames; ++i) {
-            const std::uint32_t nameRva = readU32(*names, static_cast<std::size_t>(i) * sizeof(std::uint32_t));
+            const std::uint32_t nameRva = readU32LE(*names, static_cast<std::size_t>(i) * sizeof(std::uint32_t));
             const std::optional<std::span<const std::byte>> nameBytes = view.sliceRva(nameRva, 1);
             if (!nameBytes || !cStringEquals(*nameBytes, symbolName))
                 continue;
 
-            const std::uint16_t ordinal = readU16(*ordinals, static_cast<std::size_t>(i) * sizeof(std::uint16_t));
+            const std::uint16_t ordinal = readU16LE(*ordinals, static_cast<std::size_t>(i) * sizeof(std::uint16_t));
             if (ordinal >= numberOfFunctions)
                 return false;
 
             const std::uint32_t functionRva =
-                readU32(*functions, static_cast<std::size_t>(ordinal) * sizeof(std::uint32_t));
+                readU32LE(*functions, static_cast<std::size_t>(ordinal) * sizeof(std::uint32_t));
             return functionRva != 0;
         }
 
