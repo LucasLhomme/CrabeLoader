@@ -10,12 +10,11 @@
 
 #include "infrastructure/engine_sky.hpp"
 
-#include <cstddef>
 #include <cstring>
 #include <windows.h>
 
-#include "infrastructure/crash_handler.hpp"
 #include "infrastructure/memory.hpp"
+#include "infrastructure/script_call.hpp"
 #include "infrastructure/script_natives.hpp"
 #include "shared/logger.hpp"
 
@@ -33,22 +32,6 @@ namespace {
         0x8B, 0x51, 0x20, 0x8B, 0x02, 0x48, 0x89, 0x02, 0x8B, 0x49, 0x0C,
         0x8B, 0x11, 0x8B, 0x0A, 0x83, 0x3C, 0xC1, 0x02,
     };
-    constexpr std::uint32_t kStringType = 2;
-
-    struct ScriptValue {
-        std::uint32_t type;
-        const char* text;
-    };
-
-    struct ScriptFrame {
-        std::uint8_t unused0[0x0C];
-        ScriptValue*** values;
-        std::uint8_t unused1[0x20 - 0x10];
-        std::int32_t* top;
-    };
-    static_assert(offsetof(ScriptFrame, values) == 0x0C && offsetof(ScriptFrame, top) == 0x20);
-
-    using HandlerFn = void(__cdecl*)(ScriptFrame* frame);
 
 } // namespace
 
@@ -94,17 +77,18 @@ bool EngineSky::loadSkyDome(const std::string& realmName)
     if (!_handler || realmName.empty())
         return false;
 
-    ScriptValue argument{ kStringType, realmName.c_str() };
-    ScriptValue* slots = &argument;
-    ScriptValue** slotsRef = &slots;
-    std::int32_t top = 1;
-    ScriptFrame frame{};
-    frame.values = &slotsRef;
-    frame.top = &top;
+    ScriptCall call;
+    if (!call.pushString(realmName))
+        return false;
 
-    const auto handler = reinterpret_cast<HandlerFn>(_handler);
-    const bool completed = CrashHandler::runGuarded([&] { handler(&frame); }, "EngineSky::loadSkyDome");
-    crabe::shared::Logger::getInstance().info("EngineSky: sky '{}' {}.", realmName, completed ? "loaded" : "faulted");
+    const auto handler = reinterpret_cast<ScriptNativeFn>(_handler);
+    const auto result = call.invoke(handler, "EngineSky::loadSkyDome", 0);
+    const bool completed = result.has_value();
+    const char* outcome = "loaded";
+    if (!completed) {
+        outcome = result.error() == ScriptCallError::Faulted ? "faulted" : "failed";
+    }
+    crabe::shared::Logger::getInstance().info("EngineSky: sky '{}' {}.", realmName, outcome);
     return completed;
 }
 
