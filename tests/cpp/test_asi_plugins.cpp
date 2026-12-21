@@ -14,6 +14,7 @@
 #include <filesystem>
 #include <format>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <string>
 #include <string_view>
@@ -27,7 +28,36 @@
 #include "domain/config.hpp"
 #include "infrastructure/asi_loader.hpp"
 
+// Verify ABI v1 and v2 prefix layout stability on Win32 (strictly append-only v3).
+static_assert(offsetof(CrabePluginApi, size) == 0);
+static_assert(offsetof(CrabePluginApi, version) == sizeof(uint32_t));
+static_assert(offsetof(CrabePluginApi, loaderVersion) == 2 * sizeof(uint32_t));
+static_assert(offsetof(CrabePluginApi, pluginName) == 2 * sizeof(uint32_t) + sizeof(void*));
+static_assert(offsetof(CrabePluginApi, getValue) + sizeof(void*) == CRABE_PLUGIN_API_V1_SIZE);
+static_assert(offsetof(CrabePluginApi, onBeforeResize) + sizeof(void*) == CRABE_PLUGIN_API_V2_SIZE);
+static_assert(offsetof(CrabePluginApi, guardedCall) == CRABE_PLUGIN_API_V2_SIZE);
+static_assert(sizeof(CrabePluginApi) > CRABE_PLUGIN_API_V2_SIZE);
+#if defined(_M_IX86)
+static_assert(CRABE_PLUGIN_API_V1_SIZE == 40);
+static_assert(CRABE_PLUGIN_API_V2_SIZE == 48);
+static_assert(sizeof(CrabePluginApi) == 88);
+#endif
+
 namespace {
+
+int runSehThunk(void (*fn)(void*), void* ctx, CrabeFaultInfo* outFault) noexcept
+{
+    __try {
+        fn(ctx);
+        return 1;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        if (outFault) {
+            outFault->code = GetExceptionCode();
+            outFault->address = nullptr;
+        }
+        return 0;
+    }
+}
 
 /// Records what the plugin API asked of the loader, instead of logging, hooking or running Lua.
 class FakeHost final : public crabe::application::PluginHost {
@@ -37,10 +67,23 @@ public:
         std::string name;
         void* target;
     };
+    struct NativeReg {
+        std::string table;
+        std::string field;
+        CrabeLuaCFunction fn;
+    };
+    struct LuaExItem {
+        std::string owner;
+        std::string code;
+        std::function<void(bool ok, const std::string& result)> onResult;
+    };
 
     std::vector<std::pair<int, std::string>> logs;
     std::vector<Hook> hooks;
     std::vector<std::pair<std::string, std::string>> lua;
+    std::vector<LuaExItem> luaEx;
+    std::vector<std::string> breadcrumbs;
+    std::vector<NativeReg> natives;
 
     /// Keeps the line.
     void log(int level, std::string_view line) override { logs.emplace_back(level, std::string(line)); }
@@ -60,6 +103,45 @@ public:
 
     /// Keeps the chunk.
     void queueLua(const std::string& owner, std::string code) override { lua.emplace_back(owner, std::move(code)); }
+
+    /// Keeps the chunk and callback for explicit execution.
+    void queueLuaEx(const std::string& owner, std::string code,
+                    std::function<void(bool ok, const std::string& result)> onResult) override
+    {
+        luaEx.push_back({owner, std::move(code), std::move(onResult)});
+    }
+
+    /// Runs the callable inside an SEH guard.
+    bool runGuarded(const std::function<void()>& action, const char*, CrabeFaultInfo* outFault) override
+    {
+        auto invoker = [](void* ctx) { (*static_cast<const std::function<void()>*>(ctx))(); };
+        return runSehThunk(invoker, const_cast<void*>(static_cast<const void*>(&action)), outFault) == 1;
+    }
+
+    /// Records breadcrumbs.
+    void pushBreadcrumb(std::string_view message) override { breadcrumbs.emplace_back(message); }
+
+    /// Records Lua native registrations.
+    bool registerLuaNative(const std::string& tableName, const std::string& fieldName,
+                           CrabeLuaCFunction fn) override
+    {
+        natives.push_back({tableName, fieldName, fn});
+        return true;
+    }
+
+    /// Returns fixed environment metadata.
+    [[nodiscard]] crabe::application::PluginEnvInfo envInfo() const override
+    {
+        return {0x12345678u, 0x01000000u, 0xABCDEF01u, "C:/game", "pc_103", "PC 1.03"};
+    }
+
+    /// Returns test config values.
+    [[nodiscard]] std::optional<std::string> configValue(std::string_view dottedKey) const override
+    {
+        if (dottedKey == "display.windowMode")
+            return "borderless";
+        return std::nullopt;
+    }
 
     /// Whether a logged line contains the text.
     [[nodiscard]] bool logged(std::string_view text) const
@@ -297,7 +379,7 @@ void testPluginApi(const fs::path& probe, const fs::path& crashingProbe)
     crabe::application::PluginApi api(host);
     require(api.startPlugins({record}) == 1, "the plugin receives the API");
     require(host.logged("[api_probe.asi] probe started {not a format}"), "log is prefixed and not a format string");
-    require(host.logged("api_probe.asi started with plugin API v2"), "the start is logged");
+    require(host.logged("api_probe.asi started with plugin API v3"), "the start is logged");
     require(api.value("probe.name") == "api_probe.asi", "pluginName and setValue reach the shared values");
     require(api.value("probe.readBack") == "ok", "getValue returns the full length and cuts the copy short");
     require(api.value("probe.missing") == "ok", "getValue answers -1 for an unset key");
@@ -331,6 +413,58 @@ void testPluginApi(const fs::path& probe, const fs::path& crashingProbe)
 
     api.setValue("probe.name", std::nullopt);
     require(!api.value("probe.name").has_value(), "an empty value erases the key");
+
+    /* v3 assertions */
+    require(api.value("probe.guarded") == "1 42 0 0xC0000005",
+            "guardedCall runs cleanly and captures SEH faults");
+    require(host.breadcrumbs.size() == 1 && host.breadcrumbs[0] == "[api_probe.asi] probe-crumb",
+            "breadcrumb prefixes plugin name");
+    require(api.value("probe.take") == "5:hello:-1",
+            "takeValue reads atomically and returns -1 on second call");
+    require(api.value("probe.watch") == "2 watch.item <null>",
+            "onValueChanged fires on set and erase without deadlocking");
+    require(api.value("probe.nativeReg") == "ok" && host.natives.size() == 1 &&
+                host.natives[0].table == "Probe" && host.natives[0].field == "fn",
+            "registerLuaNative forwards to host");
+    require(api.value("probe.env") == "pc_103|C:/game|0x12345678", "getEnvInfo populates fields");
+    require(api.value("probe.cfg") == "10:borderless:-1", "getConfigValue reads config and returns -1 when unset");
+
+    require(host.luaEx.size() == 1 && host.luaEx[0].code == "return 'ex_ok'", "runLuaEx queues snippet");
+    host.luaEx[0].onResult(true, "ex_ok");
+    require(api.value("probe.luaEx") == "1:ex_ok", "runLuaEx delivers result callback");
+
+    api.dispatchFrameFromPresentIfIdle(0.032);
+    require(api.value("probe.frame") == "1 0.032", "onFrame falls back to Present when main loop idle");
+    api.dispatchFrame(0.016);
+    require(api.value("probe.frame") == "2 0.016", "onFrame runs from main loop");
+    api.dispatchFrameFromPresentIfIdle(0.032);
+    require(api.value("probe.frame") == "2 0.016", "Present fallback suppressed while main loop active");
+
+    api.dispatchEvent("world_loaded", "hub");
+    require(api.value("probe.event") == "1 world_loaded:hub", "onEvent receives lifecycle event payload");
+    api.dispatchEvent("other_event", "x");
+    require(api.value("probe.event") == "1 world_loaded:hub", "onEvent filters by eventName");
+
+    /* Reverse-order CrabePluginShutdown across two distinct loaded plugin modules */
+    fs::copy_file(probe, root / "second_probe.asi");
+    const auto second = crabe::infrastructure::loadAsiPlugin(
+        AsiCandidate{root / "second_probe.asi", "game folder", {}});
+    require(second.status == AsiLoadStatus::Loaded && second.module != nullptr, "second_probe.asi loads");
+    require(api.startPlugins({second}) == 1, "second plugin starts");
+    api.setValue("probe.shutdownOrder", std::nullopt);
+    api.shutdownPlugins();
+    require(api.value("probe.shutdownOrder") == "second_probe.asi,api_probe.asi",
+            "CrabePluginShutdown dispatches in reverse load order");
+    api.shutdownPlugins();
+    require(api.value("probe.shutdownOrder") == "second_probe.asi,api_probe.asi",
+            "CrabePluginShutdown runs at most once per plugin");
+
+    /* Verify Config::value reads both defaults and custom plugin sections */
+    const Config cfg = parseConfig("[display]\nwindowMode = \"windowed\"\n[my_plugin]\nport = 7777\nenabled = true\n");
+    require(cfg.value("display.windowMode") == "windowed", "Config::value reads built-in key");
+    require(cfg.value("my_plugin.port") == "7777", "Config::value reads custom integer key");
+    require(cfg.value("my_plugin.enabled") == "true", "Config::value reads custom bool key");
+    require(!cfg.value("my_plugin.absent").has_value(), "Config::value returns nullopt when missing");
 
     const auto crashing = crabe::infrastructure::loadAsiPlugin(AsiCandidate{root / "init_crash.asi", "game folder", {}});
     require(crashing.status == AsiLoadStatus::Loaded, "init_crash.asi loads");

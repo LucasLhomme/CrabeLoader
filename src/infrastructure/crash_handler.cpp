@@ -50,6 +50,13 @@ bool executeGuardedSeh(void (*callable)(void*), void* context, ExceptionDetails*
 // Traps hardware faults and logs exception details on failure.
 bool CrashHandler::runGuarded(const std::function<void()>& action, const char* contextLabel)
 {
+    return runGuarded(action, contextLabel, nullptr);
+}
+
+// Traps hardware faults, logs exception details, and reports code/address through outFault.
+bool CrashHandler::runGuarded(const std::function<void()>& action, const char* contextLabel,
+                              FaultInfo* outFault)
+{
     if (!action) {
         return false;
     }
@@ -60,6 +67,10 @@ bool CrashHandler::runGuarded(const std::function<void()>& action, const char* c
         (*fn)();
     };
     if (!executeGuardedSeh(invoker, const_cast<void*>(static_cast<const void*>(&action)), &details)) {
+        if (outFault) {
+            outFault->code = static_cast<std::uint32_t>(details.code);
+            outFault->address = details.address;
+        }
         const char* label = contextLabel ? contextLabel : "Unknown";
         crabe::shared::Logger::getInstance().error(
             "CrashHandler: [{}] Exception 0x{:08X} at address {}",

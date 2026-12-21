@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <expected>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -143,6 +144,10 @@ namespace crabe::domain {
         // Returns true if the given mod id is enabled under the active profile.
         [[nodiscard]] bool isModEnabled(std::string_view modId) const noexcept;
 
+        // Returns a scalar value from crabe.toml by dotted key (e.g. "display.windowMode"),
+        // falling back to known built-in defaults when absent from the file.
+        [[nodiscard]] std::optional<std::string> value(std::string_view dottedKey) const;
+
         // Persists a runtime window mode change into crabe.toml's [display] section.
         void setWindowMode(const std::filesystem::path& gameRoot, ConfigWindowMode mode);
 
@@ -184,6 +189,7 @@ namespace crabe::domain {
         bool _activeProfileFound{true};
         std::vector<std::string> _activeProfilePatterns{"*"};
         std::unordered_map<std::string, std::vector<std::string>> _profiles;
+        std::map<std::string, std::string> _flatValues;
 
         QuarantineSnapshot _quarantine;
     };

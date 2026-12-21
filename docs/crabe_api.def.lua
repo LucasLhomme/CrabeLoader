@@ -114,7 +114,7 @@ function Crabe.Sandbox.import(name) end
 Crabe.Events = {}
 
 --- Registers an event handler for the given event name.
---- Standard events: "init", "tick", "update", "keyDown", "reload", "playerDeath".
+--- Standard events: "init", "tick", "update", "keyDown", "reload", "playerDeath", "lua_ready", "world_loaded", "world_unloading".
 ---@param eventName string Event identifier.
 ---@param handler fun(...: any): any Callback function.
 ---@return fun(...: any): any handler The registered handler.
@@ -211,6 +211,13 @@ function Crabe.Hooks.patchNamedChunk(chunkName, luaCode) end
 ---@param luaCode string Replacement Lua source code.
 function Crabe.Hooks.overrideChunk(matchPattern, luaCode) end
 
+--- Wraps a global Lua function (dotted path supported), refusing to overwrite Crabe or Crabe.*.
+--- Automatically restored on mod reload or when the returned unwrap function is called.
+---@param path string Global function path (e.g. "UI_LaunchLevel" or "Game.LoadLevel").
+---@param wrapper fun(orig: function, ...: any): any Wrapper receiving original function first.
+---@return fun(): boolean unwrap Removes this wrapper and restores the previous function.
+function Crabe.Hooks.wrapGlobal(path, wrapper) end
+
 --- Installs an x86 code cave (facade over Crabe.Memory.installCodeCave).
 ---@param address number Hook site virtual address.
 ---@param shellcodeBytes number[] Assembly payload bytes.
@@ -283,6 +290,22 @@ function Crabe.Plugins.get(key) end
 ---@param value string|number|boolean|nil Stored as a string (tostring); nil erases.
 ---@return boolean ok false for a missing key or a loader without the bridge.
 function Crabe.Plugins.set(key, value) end
+
+--- Atomically reads and erases a shared value under the same lock as get/set.
+---@param key string Shared key.
+---@return string? value nil when the key is not set or the loader lacks the bridge.
+function Crabe.Plugins.take(key) end
+
+--- Watches shared keys starting with prefix ("" matches all keys). Automatically revoked on reload.
+---@param prefix string Key prefix filter.
+---@param handler fun(key: string, value: string|nil) Callback fired when a matching key changes or is erased.
+---@return fun(key: string, value: string|nil) handler The registered handler.
+function Crabe.Plugins.watch(prefix, handler) end
+
+--- Unregisters a watcher previously added with Crabe.Plugins.watch.
+---@param handler fun(key: string, value: string|nil) Handler function to remove.
+---@return boolean removed True if found and removed.
+function Crabe.Plugins.unwatch(handler) end
 
 --- Whether a plugin of that file name (any folder, any case) is loaded.
 ---@param name string File name, e.g. "example.asi".
