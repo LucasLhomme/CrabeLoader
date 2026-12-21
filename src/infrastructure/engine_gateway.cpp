@@ -13,6 +13,8 @@
 #include <cstring>
 #include <windows.h>
 
+#include "application/gateway.hpp"
+#include "domain/config.hpp"
 #include "domain/game_profile.hpp"
 #include "infrastructure/crash_handler.hpp"
 #include "infrastructure/memory.hpp"
@@ -47,6 +49,13 @@ namespace {
     constexpr const char* kVirtualReaderSymbol = "g_VirtualReader";
     constexpr const char* kChangeAvatarSymbol = "VirtualReaderSystem::ChangeAvatar";
     constexpr const char* kVirtualReaderReadSymbol = "VirtualReaderSystem::ReadAvatarTag";
+    constexpr const char* kIgpTypeSymbol = "GetIGPType";
+    constexpr const char* kIgpHookOwner = "CrabeLoader:IgpCustomSkus";
+
+    // Verified PC 1.03 GetIGPType prologue: mov eax, [esp+4]; xor ecx, ecx.
+    constexpr std::initializer_list<std::uint8_t> kIgpTypePrologue = {
+        0x8B, 0x44, 0x24, 0x04, 0x33, 0xC9,
+    };
 
     constexpr std::uintptr_t kWriterMapCallOffset = 0x0A;
     constexpr std::uintptr_t kWriterTagCallOffset = 0x31;
@@ -69,6 +78,8 @@ namespace {
     using WriteProgressionFn = bool(__thiscall*)(void* gateway, std::uint64_t uid, const std::uint8_t* bits, bool flush);
     using WriteFn = bool(__fastcall*)(void* gateway, void* edx, std::uint32_t uidLo, std::uint32_t uidHi,
                                       std::uint32_t value, std::uint32_t flush);
+    // PC 1.03 GetIGPType(uint32_t skuId) is __thiscall (this ignored), ret 4.
+    using GetIgpTypeFn = int(__thiscall*)(void* self, std::uint32_t skuId);
 
     thread_local bool t_ownWrite = false;
 
@@ -195,36 +206,80 @@ void EngineGateway::resolveOnce()
 void EngineGateway::initialize()
 {
     resolveOnce();
-    if (!_resolved)
+    if (_resolved) {
+        const auto install = [this]<Field F>() {
+            constexpr auto index = static_cast<std::size_t>(F);
+            Hook& hook = _writeHooks[index];
+            if (hook.isInstalled())
+                return;
+            if (!hook.install(reinterpret_cast<void*>(_writers[index]), reinterpret_cast<void*>(&EngineGateway::hkWrite<F>),
+                              kWriters[index].symbol)) {
+                crabe::shared::Logger::getInstance().warning(
+                    "EngineGateway: could not hook {}; the game's writes to figures will not be seen.", kWriters[index].symbol);
+            }
+        };
+        install.template operator()<Field::Experience>();
+        install.template operator()<Field::Level>();
+        install.template operator()<Field::LastPlayed>();
+        install.template operator()<Field::Action>();
+        install.template operator()<Field::Owner>();
+        install.template operator()<Field::Progression>();
+    }
+    installIgpTypeHook();
+}
+
+void EngineGateway::installIgpTypeHook()
+{
+    if (_igpTypeHook.isInstalled())
         return;
 
-    const auto install = [this]<Field F>() {
-        constexpr auto index = static_cast<std::size_t>(F);
-        Hook& hook = _writeHooks[index];
-        if (hook.isInstalled())
-            return;
-        if (!hook.install(reinterpret_cast<void*>(_writers[index]), reinterpret_cast<void*>(&EngineGateway::hkWrite<F>),
-                          kWriters[index].symbol)) {
-            crabe::shared::Logger::getInstance().warning(
-                "EngineGateway: could not hook {}; the game's writes to figures will not be seen.", kWriters[index].symbol);
-        }
-    };
-    install.template operator()<Field::Experience>();
-    install.template operator()<Field::Level>();
-    install.template operator()<Field::LastPlayed>();
-    install.template operator()<Field::Action>();
-    install.template operator()<Field::Owner>();
-    install.template operator()<Field::Progression>();
+    auto& logger = crabe::shared::Logger::getInstance();
+    if (!crabe::domain::Config::active().igpCustomSkus()) {
+        logger.info("EngineGateway: GetIGPType custom SKU hook disabled by crabe.toml ([fixes].igp_custom_skus = false).");
+        return;
+    }
+
+    const crabe::domain::GameProfile* profile = crabe::domain::activeProfile();
+    const std::uint32_t rva = profile ? profile->getIgpTypeRva() : crabe::domain::kUnmeasured;
+    if (rva == crabe::domain::kUnmeasured) {
+        logger.info("EngineGateway: no GetIGPType RVA for active profile; custom SKU hook skipped.");
+        return;
+    }
+
+    const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    const std::uintptr_t target = base + rva;
+    if (!bytesAt(target, kIgpTypePrologue)) {
+        logger.warning("EngineGateway: GetIGPType at rva 0x{:X} does not have the expected prologue; refusing.", rva);
+        return;
+    }
+
+    const auto installed = _igpTypeHook.installChecked(
+        kIgpHookOwner, reinterpret_cast<void*>(target),
+        reinterpret_cast<void*>(&EngineGateway::hkGetIgpType), kIgpTypeSymbol);
+    if (!installed) {
+        logger.warning("EngineGateway: could not hook {} at rva 0x{:X}: {}.",
+                       kIgpTypeSymbol, rva, describe(installed.error()));
+        return;
+    }
+    logger.info("EngineGateway: GetIGPType custom SKU hook installed (rva 0x{:X}).", rva);
 }
 
 void EngineGateway::uninitialize()
 {
+    _igpTypeHook.remove();
     for (Hook& hook : _writeHooks)
         hook.remove();
     std::lock_guard lock(_mutex);
     _watched.clear();
     _addedOnAntenna.clear();
     _writes.clear();
+}
+
+int __fastcall EngineGateway::hkGetIgpType(void* self, void* /*edx*/, std::uint32_t skuId)
+{
+    const auto original = reinterpret_cast<GetIgpTypeFn>(get()._igpTypeHook.getOriginal());
+    return crabe::application::gateway::classifyIgpType(
+        skuId, [self, original](std::uint32_t id) { return original ? original(self, id) : 0; });
 }
 
 template <EngineGateway::Field F>

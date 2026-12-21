@@ -4,7 +4,7 @@
 
 Community reference of verified Relative Virtual Addresses (RVAs) for **Disney Infinity 3.0: Gold Edition (Steam)** (`TimeDateStamp = 0x5851C5D1`, ImageBase `0x00400000`), organized by engine subsystem.
 
-- **Unique verified RVAs**: `269`
+- **Unique verified RVAs**: `270`
 - **Target binary**: `DisneyInfinity3.exe` (Win32 x86)
 
 ---
@@ -211,7 +211,7 @@ Community reference of verified Relative Virtual Addresses (RVAs) for **Disney I
 | `kSkinSwapperStart` | `0xF76D80` | `.text` |  |
 | `kSkinSwapperEnd` | `0xF76DB0` | `.text` |  |
 
-## Core Engine & Memory (102)
+## Core Engine & Memory (103)
 
 | Symbol | RVA | Section | Notes |
 | :--- | :--- | :--- | :--- |
@@ -258,6 +258,7 @@ Community reference of verified Relative Virtual Addresses (RVAs) for **Disney I
 | `kMasterAssetCreateFromOct` | `0x385CB0` | `.text` |  |
 | `kBipedCOMDataInitRva` | `0x817B60` | `.text` |  |
 | `kSecondPicker` | `0x857F70` | `.text` |  |
+| `kGetIgpType` | `0x9AB7B0` | `.text` | GetIGPType(uint32_t skuId) __thiscall, ret 4 (avatar=12) |
 | `kEnableVisRegionCulling` | `0xCCAD30` | `.text` |  |
 | `kRegisterGadgets` | `0xCCE460` | `.text` |  |
 | `kPureCallRva` | `0xEB9B85` | `.text` | _purecall (__cdecl) |

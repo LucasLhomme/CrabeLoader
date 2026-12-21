@@ -11,10 +11,14 @@
 #ifndef CRABELOADER_APPLICATION_GATEWAY_HPP_
 #define CRABELOADER_APPLICATION_GATEWAY_HPP_
 
+#include <cstdint>
 #include <string>
 #include <vector>
 
 namespace crabe::application::gateway {
+
+    // Classification value returned by GetIGPType for avatar figures (PC 1.03).
+    inline constexpr int kIgpTypeAvatar = 12;
 
     struct Entry {
         std::string name;
@@ -33,6 +37,24 @@ namespace crabe::application::gateway {
 
     // Resolves unique SKU IDs among mod entries and reports conflicts.
     [[nodiscard]] std::vector<std::string> resolveSkus(std::vector<Entry>& entries);
+
+    // Registers a numeric SKU ID as a dynamically added custom avatar figure.
+    void registerCustomAvatarSku(std::uint32_t skuId);
+
+    // Removes all registered custom avatar SKU IDs.
+    void clearCustomAvatarSkus();
+
+    // Returns true if skuId was dynamically registered as a custom avatar figure.
+    [[nodiscard]] bool isCustomAvatarSku(std::uint32_t skuId);
+
+    // Classifies skuId as an avatar if dynamically registered, otherwise delegates to original.
+    template <typename OriginalFn>
+    [[nodiscard]] int classifyIgpType(std::uint32_t skuId, OriginalFn&& original)
+    {
+        if (isCustomAvatarSku(skuId))
+            return kIgpTypeAvatar;
+        return static_cast<int>(original(skuId));
+    }
 
     // Returns gateway chunk identifier key.
     [[nodiscard]] const std::string& containerKey();

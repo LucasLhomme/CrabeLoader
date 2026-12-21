@@ -395,6 +395,7 @@ void Loader::loadCharactersFromDisk()
         }
     }
 
+    gateway::clearCustomAvatarSkus();
     if (exposed.empty() && combined.empty()) {
         logger.debug("Loader: no characters/*.lua or character manifests found; the character grid is left alone.");
         return;
