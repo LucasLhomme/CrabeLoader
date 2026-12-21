@@ -16,11 +16,10 @@
 #include <mutex>
 
 #include <intrin.h>
-#include <windows.h>
 
 #include "domain/game_profile.hpp"
-#include "infrastructure/hooking/hook.hpp"
 #include "infrastructure/hooking/memory.hpp"
+#include "infrastructure/patch/rva_detour.hpp"
 #include "shared/logger.hpp"
 
 #pragma intrinsic(_ReturnAddress)
@@ -29,24 +28,24 @@ namespace crabe::infrastructure::patch {
 
 namespace {
 
-using SeekOnStarvationFn = int(__thiscall*)(void* self, std::uint32_t arg);
+using SeekOnStarvationFn = int(__thiscall*)(void* self, std::uint32_t argument);
 
+constexpr const char* kComponentName = "PatchWwiseMusic";
 constexpr const char* kHookOwner = "CrabeLoader:WwiseMusicFix";
 constexpr const char* kHookName = "CAkMusicPBI::SeekOnStarvation";
 
-std::mutex g_mutex;
-Hook g_seekHook;
-std::atomic<bool> g_installed{false};
-std::atomic<std::uintptr_t> g_moduleBase{0};
+std::mutex g_detourMutex;
+RvaDetour g_seekDetour;
 std::atomic<std::uint32_t> g_callerRva{domain::kUnmeasured};
 
 // Verifies the position-independent prologue bytes at target before installing a detour.
-[[nodiscard]] bool verifyTargetPrologue(std::uintptr_t target) noexcept
+[[nodiscard]] bool verifyTargetPrologue(std::uintptr_t targetAddress) noexcept
 {
-    if (!memory::isReadable(target, kMusicSeekPrologue.size()))
+    if (!memory::isReadable(targetAddress, kMusicSeekPrologue.size()))
         return false;
-    const auto* bytes = reinterpret_cast<const std::uint8_t*>(target);
-    return matchesMusicSeekPrologue(std::span<const std::uint8_t>(bytes, kMusicSeekPrologue.size()));
+    const auto* prologueBytes = reinterpret_cast<const std::uint8_t*>(targetAddress);
+    return matchesMusicSeekPrologue(
+        std::span<const std::uint8_t>(prologueBytes, kMusicSeekPrologue.size()));
 }
 
 // Verifies the `call edx; cmp eax, 1` sequence immediately around the recorded return address.
@@ -54,25 +53,25 @@ std::atomic<std::uint32_t> g_callerRva{domain::kUnmeasured};
 {
     if (callerReturnAddress < 2)
         return false;
-    const std::uintptr_t site = callerReturnAddress - 2;
-    if (!memory::isReadable(site, kMusicSeekCallerSite.size()))
+    const std::uintptr_t callSiteAddress = callerReturnAddress - 2;
+    if (!memory::isReadable(callSiteAddress, kMusicSeekCallerSite.size()))
         return false;
-    return std::memcmp(reinterpret_cast<const void*>(site),
+    return std::memcmp(reinterpret_cast<const void*>(callSiteAddress),
                        kMusicSeekCallerSite.data(),
                        kMusicSeekCallerSite.size()) == 0;
 }
 
 // __thiscall detour matching CAkMusicPBI slot 13 (this in ECX, one stack arg, callee cleans 4).
-int __fastcall hkSeekOnStarvation(void* self, void* /*edx*/, std::uint32_t arg)
+int __fastcall hkSeekOnStarvation(void* self, void* /*edx*/, std::uint32_t argument)
 {
     const auto returnAddress = reinterpret_cast<std::uintptr_t>(_ReturnAddress());
-    const std::uintptr_t moduleBase = g_moduleBase.load(std::memory_order_acquire);
+    const std::uintptr_t moduleBase = g_seekDetour.moduleBase();
     const std::uint32_t callerRva = g_callerRva.load(std::memory_order_acquire);
     if (shouldSuppressMusicSeek(returnAddress, moduleBase, callerRva))
         return 0;
 
-    auto orig = reinterpret_cast<SeekOnStarvationFn>(g_seekHook.getOriginal());
-    return orig ? orig(self, arg) : 0;
+    auto originalFunction = g_seekDetour.originalAs<SeekOnStarvationFn>();
+    return originalFunction ? originalFunction(self, argument) : 0;
 }
 
 } // namespace
@@ -87,82 +86,70 @@ PatchWwiseMusic& PatchWwiseMusic::get() noexcept
 // Installs the detour after verifying active profile RVAs and target instruction bytes.
 bool PatchWwiseMusic::install()
 {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    if (g_installed.load(std::memory_order_relaxed))
+    std::lock_guard<std::mutex> lock(g_detourMutex);
+    if (g_seekDetour.isInstalled())
         return true;
 
     shared::Logger& logger = shared::Logger::getInstance();
-    const domain::GameProfile* profile = domain::activeProfile();
-    const std::uint32_t seekRva = profile ? profile->wwiseMusicSeekRva() : domain::kUnmeasured;
-    const std::uint32_t callerRva = profile ? profile->wwiseMusicSeekCallerRva() : domain::kUnmeasured;
+    const domain::GameProfile* activeGameProfile = domain::activeProfile();
+    const std::uint32_t seekRva =
+        activeGameProfile ? activeGameProfile->wwiseMusicSeekRva() : domain::kUnmeasured;
+    const std::uint32_t callerRva =
+        activeGameProfile ? activeGameProfile->wwiseMusicSeekCallerRva() : domain::kUnmeasured;
     if (seekRva == domain::kUnmeasured || callerRva == domain::kUnmeasured) {
-        logger.info("PatchWwiseMusic: active profile has no Wwise music seek RVAs; skipping.");
+        logger.info("{}: active profile has no Wwise music seek RVAs; skipping.", kComponentName);
         return false;
     }
 
-    const HMODULE mainModule = GetModuleHandleW(nullptr);
-    if (!mainModule) {
-        logger.warning("PatchWwiseMusic: failed to resolve main module handle.");
-        return false;
-    }
-
-    const auto base = reinterpret_cast<std::uintptr_t>(mainModule);
-    const std::uintptr_t target = base + seekRva;
-    const std::uintptr_t callerReturn = base + callerRva;
-
-    if (!verifyTargetPrologue(target)) {
-        logger.warning(
-            "PatchWwiseMusic: target at rva 0x{:X} does not match expected prologue; refusing.",
-            seekRva);
-        return false;
-    }
-    if (!verifyCallerSite(callerReturn)) {
-        logger.warning(
-            "PatchWwiseMusic: caller site at rva 0x{:X} does not match expected bytes; refusing.",
-            callerRva);
-        return false;
-    }
-
-    g_moduleBase.store(base, std::memory_order_release);
     g_callerRva.store(callerRva, std::memory_order_release);
-
-    const auto installed = g_seekHook.installChecked(
+    const bool installed = g_seekDetour.install(
+        kComponentName,
         kHookOwner,
-        reinterpret_cast<void*>(target),
+        kHookName,
+        seekRva,
         reinterpret_cast<void*>(&hkSeekOnStarvation),
-        kHookName);
+        "active profile has no Wwise music seek RVAs",
+        [&](std::uintptr_t targetAddress, std::uintptr_t moduleBase) {
+            if (!verifyTargetPrologue(targetAddress)) {
+                logger.warning(
+                    "{}: target at rva 0x{:X} does not match expected prologue; refusing.",
+                    kComponentName, seekRva);
+                return false;
+            }
+            if (!verifyCallerSite(moduleBase + callerRva)) {
+                logger.warning(
+                    "{}: caller site at rva 0x{:X} does not match expected bytes; refusing.",
+                    kComponentName, callerRva);
+                return false;
+            }
+            return true;
+        });
+
     if (!installed) {
-        g_moduleBase.store(0, std::memory_order_release);
         g_callerRva.store(domain::kUnmeasured, std::memory_order_release);
-        logger.warning("PatchWwiseMusic: could not hook {} at rva 0x{:X}: {}.",
-                       kHookName, seekRva, describe(installed.error()));
         return false;
     }
 
-    g_installed.store(true, std::memory_order_release);
-    logger.info("PatchWwiseMusic: installed seek-loop fix (target rva 0x{:X}, caller rva 0x{:X}).",
-                seekRva, callerRva);
+    logger.info("{}: installed seek-loop fix (target rva 0x{:X}, caller rva 0x{:X}).",
+                kComponentName, seekRva, callerRva);
     return true;
 }
 
 // Removes the detour if currently installed.
 void PatchWwiseMusic::remove()
 {
-    std::lock_guard<std::mutex> lock(g_mutex);
-    if (!g_installed.load(std::memory_order_relaxed))
+    std::lock_guard<std::mutex> lock(g_detourMutex);
+    if (!g_seekDetour.remove())
         return;
 
-    g_seekHook.remove();
-    g_moduleBase.store(0, std::memory_order_release);
     g_callerRva.store(domain::kUnmeasured, std::memory_order_release);
-    g_installed.store(false, std::memory_order_release);
-    shared::Logger::getInstance().info("PatchWwiseMusic: removed seek-loop fix.");
+    shared::Logger::getInstance().info("{}: removed seek-loop fix.", kComponentName);
 }
 
 // Returns true when the Wwise music stream detour is active.
 bool PatchWwiseMusic::isInstalled() const noexcept
 {
-    return g_installed.load(std::memory_order_acquire);
+    return g_seekDetour.isInstalled();
 }
 
 } // namespace crabe::infrastructure::patch

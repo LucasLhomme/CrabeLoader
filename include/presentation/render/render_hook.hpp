@@ -187,6 +187,14 @@ class RenderHook {
         // Subclassed window procedure handling hotkeys, alt-tab, and input routing.
         static LRESULT CALLBACK hkWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam);
 
+        // Cohesive handlers dispatched from hkWndProc.
+        bool handleWindowFocusMessage(HWND windowHandle, UINT message,
+                                      WPARAM& wParam, LPARAM lParam, LRESULT& result);
+        bool handleWindowSystemMessage(HWND windowHandle, UINT message,
+                                       WPARAM wParam, LPARAM lParam, LRESULT& result);
+        bool handleMenuInputFilter(HWND windowHandle, UINT message,
+                                   WPARAM wParam, LPARAM lParam, LRESULT& result);
+
         typedef HRESULT(__stdcall* t_Present)(IDXGISwapChain*, UINT, UINT);
         typedef HRESULT(__stdcall* t_ResizeBuffers)(IDXGISwapChain*, UINT, UINT, UINT, DXGI_FORMAT, UINT);
         typedef HRESULT(__stdcall* t_SetFullscreenState)(IDXGISwapChain*, BOOL, IDXGIOutput*);

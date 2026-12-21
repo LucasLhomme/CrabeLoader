@@ -68,6 +68,88 @@ namespace {
         return manifest.getVersion().empty() ? std::string("(no version)") : manifest.getVersion();
     }
 
+    void validateCandidateManifests(std::vector<DiscoveredMod>& candidates,
+                                    crabe::shared::Logger& logger)
+    {
+        for (DiscoveredMod& candidate : candidates) {
+            if (candidate.manifest.isMalformed() && candidate.manifest.diagnostic().has_value()) {
+                logger.error("ModManager: mod '{}' has an unusable mod.json, ignoring it: {}",
+                             candidate.name, candidate.manifest.diagnostic()->what());
+                candidate.manifest = ModManifest{};
+            } else if (candidate.manifest.isValid() && !candidate.manifest.getIgnoredKeys().empty()) {
+                std::string ignoredKeysList;
+                for (const std::string& ignoredKey : candidate.manifest.getIgnoredKeys()) {
+                    if (!ignoredKeysList.empty())
+                        ignoredKeysList += ", ";
+                    ignoredKeysList += ignoredKey;
+                }
+                logger.debug("ModManager: mod '{}': mod.json (manifestVersion {}) has keys this "
+                             "loader does not read: {}",
+                             candidate.name, candidate.manifest.getManifestVersion(), ignoredKeysList);
+            }
+        }
+    }
+
+    std::vector<DiscoveredMod> filterEnabledCandidates(std::vector<DiscoveredMod> candidates,
+                                                       crabe::shared::Logger& logger)
+    {
+        crabe::domain::Config& activeConfig = crabe::domain::Config::active();
+        std::vector<DiscoveredMod> enabledCandidates;
+        enabledCandidates.reserve(candidates.size());
+
+        for (DiscoveredMod& candidate : candidates) {
+            const std::string provisionalId =
+                (candidate.manifest.isValid() && !candidate.manifest.getId().empty())
+                    ? candidate.manifest.getId()
+                    : synthesiseModId(candidate.name);
+            if (activeConfig.isModEnabled(provisionalId)) {
+                enabledCandidates.push_back(std::move(candidate));
+            } else {
+                logger.debug("ModManager: mod '{}' ({}) skipped: disabled by profile '{}'.",
+                             candidate.name, provisionalId, activeConfig.activeProfileName());
+            }
+        }
+        return enabledCandidates;
+    }
+
+    void logIdRenumberings(const std::vector<DiscoveredMod>& candidates,
+                           const std::vector<ModIdRenumbering>& renumbered,
+                           crabe::shared::Logger& logger)
+    {
+        for (const ModIdRenumbering& collision : renumbered) {
+            logger.warning("ModManager: mod '{}' would be called '{}', which is already taken; "
+                           "calling it '{}' instead. Rename the folder, or give it a mod.json with "
+                           "an \"id\", if anything needs to depend on it by name.",
+                           candidates[collision.index].name, collision.wantedId, collision.chosenId);
+        }
+    }
+
+    void logRejectedMods(const std::vector<DiscoveredMod>& candidates,
+                         const std::vector<bool>& ran,
+                         const ResolutionResult& resolution,
+                         crabe::shared::Logger& logger)
+    {
+        std::multimap<std::string, std::size_t> rejectedCopies;
+        for (std::size_t index = 0; index < candidates.size(); ++index) {
+            if (!ran[index])
+                rejectedCopies.emplace(candidates[index].id, index);
+        }
+
+        for (const RejectedMod& rejection : resolution.rejected) {
+            std::string version = "(no version)";
+            std::string folder = "(no folder)";
+            const auto copy = rejectedCopies.find(rejection.id);
+            if (copy != rejectedCopies.end()) {
+                version = versionLabel(candidates[copy->second].manifest);
+                folder = candidates[copy->second].name;
+                rejectedCopies.erase(copy);
+            }
+            logger.warning("ModManager: [--] {} {} in '{}' -- not loaded, {}: {}",
+                           rejection.id.empty() ? std::string("(unnamed)") : rejection.id, version,
+                           folder, describe(rejection.reason), rejection.detail);
+        }
+    }
+
 } // namespace
 
 // Returns the singleton instance of ModManager.
@@ -201,61 +283,20 @@ void ModManager::discoverAndLoadMods(void* L, const std::filesystem::path& modsF
     crabe::shared::Logger& logger = crabe::shared::Logger::getInstance();
     logger.debug("ModManager: reading mods folder '{}'...", modsFolder.string());
 
-    std::error_code ec;
-    if (!std::filesystem::exists(modsFolder, ec)) {
+    std::error_code errorCode;
+    if (!std::filesystem::exists(modsFolder, errorCode)) {
         logger.info("ModManager: mods folder does not exist, creating...");
-        std::filesystem::create_directories(modsFolder, ec);
+        std::filesystem::create_directories(modsFolder, errorCode);
         return;
     }
 
     std::vector<DiscoveredMod> candidates = scanModsDirectory(modsFolder);
-
-    for (DiscoveredMod& candidate : candidates) {
-        if (candidate.manifest.isMalformed() && candidate.manifest.diagnostic().has_value()) {
-            logger.error("ModManager: mod '{}' has an unusable mod.json, ignoring it: {}",
-                         candidate.name, candidate.manifest.diagnostic()->what());
-            candidate.manifest = ModManifest{};
-        } else if (candidate.manifest.isValid() && !candidate.manifest.getIgnoredKeys().empty()) {
-            std::string ignoredKeysList;
-            for (const std::string& key : candidate.manifest.getIgnoredKeys()) {
-                if (!ignoredKeysList.empty())
-                    ignoredKeysList += ", ";
-                ignoredKeysList += key;
-            }
-            logger.debug("ModManager: mod '{}': mod.json (manifestVersion {}) has keys this "
-                         "loader does not read: {}",
-                         candidate.name, candidate.manifest.getManifestVersion(), ignoredKeysList);
-        }
-    }
-
-    {
-        crabe::domain::Config& activeConfig = crabe::domain::Config::active();
-        std::vector<DiscoveredMod> enabledCandidates;
-        enabledCandidates.reserve(candidates.size());
-        for (DiscoveredMod& candidate : candidates) {
-            const std::string provisionalId =
-                (candidate.manifest.isValid() && !candidate.manifest.getId().empty())
-                    ? candidate.manifest.getId()
-                    : synthesiseModId(candidate.name);
-            if (activeConfig.isModEnabled(provisionalId)) {
-                enabledCandidates.push_back(std::move(candidate));
-            } else {
-                logger.debug("ModManager: mod '{}' ({}) skipped: disabled by profile '{}'.",
-                             candidate.name, provisionalId, activeConfig.activeProfileName());
-            }
-        }
-        candidates = std::move(enabledCandidates);
-    }
+    validateCandidateManifests(candidates, logger);
+    candidates = filterEnabledCandidates(std::move(candidates), logger);
 
     std::vector<ModIdRenumbering> renumbered;
     assignDiscoveredModIds(candidates, &renumbered);
-
-    for (const ModIdRenumbering& collision : renumbered) {
-        logger.warning("ModManager: mod '{}' would be called '{}', which is already taken; "
-                       "calling it '{}' instead. Rename the folder, or give it a mod.json with "
-                       "an \"id\", if anything needs to depend on it by name.",
-                       candidates[collision.index].name, collision.wantedId, collision.chosenId);
-    }
+    logIdRenumberings(candidates, renumbered, logger);
 
     const SemVer loaderVersion(crabe::version::Major, crabe::version::Minor,
                                crabe::version::Patch);
@@ -267,13 +308,12 @@ void ModManager::discoverAndLoadMods(void* L, const std::filesystem::path& modsF
 
     std::vector<bool> ran(candidates.size(), false);
     _mods.reserve(resolution.loadOrder.size());
-
     crabe::infrastructure::CrashReporter::forgetMods();
 
     for (std::size_t position = 0; position < resolution.loadOrder.size(); ++position) {
-        const std::size_t index = resolution.sourceIndex[position];
-        DiscoveredMod& candidate = candidates[index];
-        ran[index] = true;
+        const std::size_t candidateIndex = resolution.sourceIndex[position];
+        DiscoveredMod& candidate = candidates[candidateIndex];
+        ran[candidateIndex] = true;
 
         const crabe::infrastructure::ScopedMod scopedMod(candidate.id);
         crabe::infrastructure::CrashReporter::pushBreadcrumb("ModManager: running ", candidate.id);
@@ -302,25 +342,7 @@ void ModManager::discoverAndLoadMods(void* L, const std::filesystem::path& modsF
         });
     }
 
-    std::multimap<std::string, std::size_t> rejectedCopies;
-    for (std::size_t index = 0; index < candidates.size(); ++index) {
-        if (!ran[index])
-            rejectedCopies.emplace(candidates[index].id, index);
-    }
-
-    for (const RejectedMod& rejection : resolution.rejected) {
-        std::string version = "(no version)";
-        std::string folder = "(no folder)";
-        const auto copy = rejectedCopies.find(rejection.id);
-        if (copy != rejectedCopies.end()) {
-            version = versionLabel(candidates[copy->second].manifest);
-            folder = candidates[copy->second].name;
-            rejectedCopies.erase(copy);
-        }
-        logger.warning("ModManager: [--] {} {} in '{}' -- not loaded, {}: {}",
-                       rejection.id.empty() ? std::string("(unnamed)") : rejection.id, version,
-                       folder, describe(rejection.reason), rejection.detail);
-    }
+    logRejectedMods(candidates, ran, resolution, logger);
 
     crabe::infrastructure::LuaCall::get().runSnippet(L,
         "if Crabe and Crabe.Mod and Crabe.Mod.dispatchInit then "

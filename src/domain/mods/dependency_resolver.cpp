@@ -175,81 +175,86 @@ namespace crabe::domain {
             return lhs.tail.compare(rhs.tail) <=> 0;
         }
 
-    } // namespace
-
-    // Resolves dependencies, conflicts, and topological load order for discovered mods.
-    ResolutionResult resolve(std::span<const ResolverInput> inputs, const SemVer& loaderVersion)
-    {
-        ResolutionResult result;
-
-        std::vector<Entry> entries;
-        entries.reserve(inputs.size());
-
-        auto rejectId = [&result](const ModId& id, Rejection reason, std::string detail) {
+        void recordRejection(ResolutionResult& result, const ModId& id,
+                             Rejection reason, std::string detail)
+        {
             result.rejected.push_back(RejectedMod{id, reason, std::move(detail)});
-        };
-        auto rejectEntry = [&rejectId](Entry& entry, Rejection reason, std::string detail) {
+        }
+
+        void rejectEntry(ResolutionResult& result, Entry& entry,
+                         Rejection reason, std::string detail)
+        {
             entry.alive = false;
-            rejectId(entry.id, reason, std::move(detail));
-        };
-
-        for (const ResolverInput& input : inputs) {
-            Entry entry{input.id, input.manifest, true};
-
-            if (entry.manifest == nullptr) {
-                entry.alive = false;
-                rejectId(entry.id, Rejection::InvalidManifest,
-                         "no manifest was supplied for it, so nothing about it could be checked");
-            } else if (entry.manifest->isMalformed()) {
-                entry.alive = false;
-                rejectId(entry.id, Rejection::InvalidManifest,
-                         std::format("its mod.json could not be read: {}",
-                                     entry.manifest->diagnostic().has_value()
-                                         ? entry.manifest->diagnostic()->what()
-                                         : std::string("the parser recorded no diagnostic")));
-            } else if (entry.id.empty()) {
-                entry.alive = false;
-                rejectId(entry.id, Rejection::InvalidManifest,
-                         std::format("it declares no id (its mod.json is manifestVersion {}, which "
-                                     "has no \"id\" key) and none was supplied for it; the load "
-                                     "order has to name it somehow",
-                                     entry.manifest->getManifestVersion()));
-            } else if (const auto ok = validateModId(entry.id); !ok) {
-                entry.alive = false;
-                rejectId(entry.id, Rejection::InvalidManifest,
-                         std::format("its id \"{}\" cannot be used: {}", entry.id, ok.error()));
-            }
-
-            entries.push_back(std::move(entry));
+            recordRejection(result, entry.id, reason, std::move(detail));
         }
 
-        for (Entry& entry : entries) {
-            if (!entry.alive || !entry.manifest->isValid())
-                continue;
+        std::vector<Entry> collectValidatedEntries(std::span<const ResolverInput> inputs,
+                                                   ResolutionResult& result)
+        {
+            std::vector<Entry> entries;
+            entries.reserve(inputs.size());
 
-            const std::string& minimum = entry.manifest->getMinLoaderVersion();
-            if (!minimum.empty()) {
-                if (const auto required = SemVer::parse(minimum); required
-                    && loaderVersion < *required) {
-                    rejectEntry(entry, Rejection::LoaderTooOld,
-                                std::format("it needs CrabeLoader {} or newer, but this loader is {}",
-                                            required->toString(), loaderVersion.toString()));
+            for (const ResolverInput& input : inputs) {
+                Entry entry{input.id, input.manifest, true};
+
+                if (entry.manifest == nullptr) {
+                    rejectEntry(result, entry, Rejection::InvalidManifest,
+                                "no manifest was supplied for it, so nothing about it could be checked");
+                } else if (entry.manifest->isMalformed()) {
+                    rejectEntry(result, entry, Rejection::InvalidManifest,
+                                std::format("its mod.json could not be read: {}",
+                                            entry.manifest->diagnostic().has_value()
+                                                ? entry.manifest->diagnostic()->what()
+                                                : std::string("the parser recorded no diagnostic")));
+                } else if (entry.id.empty()) {
+                    rejectEntry(result, entry, Rejection::InvalidManifest,
+                                std::format("it declares no id (its mod.json is manifestVersion {}, which "
+                                            "has no \"id\" key) and none was supplied for it; the load "
+                                            "order has to name it somehow",
+                                            entry.manifest->getManifestVersion()));
+                } else if (const auto idCheck = validateModId(entry.id); !idCheck) {
+                    rejectEntry(result, entry, Rejection::InvalidManifest,
+                                std::format("its id \"{}\" cannot be used: {}", entry.id, idCheck.error()));
+                }
+
+                entries.push_back(std::move(entry));
+            }
+            return entries;
+        }
+
+        void filterByLoaderVersion(std::vector<Entry>& entries,
+                                   const SemVer& loaderVersion,
+                                   ResolutionResult& result)
+        {
+            for (Entry& entry : entries) {
+                if (!entry.alive || !entry.manifest->isValid())
                     continue;
-                }
-            }
 
-            const std::string& ceiling = entry.manifest->getMaxLoaderVersion();
-            if (!ceiling.empty()) {
-                if (const auto range = VersionRange::parse(ceiling); range
-                    && range->exceededBy(loaderVersion)) {
-                    rejectEntry(entry, Rejection::LoaderTooNew,
-                                std::format("it was written for CrabeLoader {} at the newest, but "
-                                            "this loader is {}",
-                                            ceiling, loaderVersion.toString()));
+                const std::string& minimum = entry.manifest->getMinLoaderVersion();
+                if (!minimum.empty()) {
+                    if (const auto required = SemVer::parse(minimum);
+                        required && loaderVersion < *required) {
+                        rejectEntry(result, entry, Rejection::LoaderTooOld,
+                                    std::format("it needs CrabeLoader {} or newer, but this loader is {}",
+                                                required->toString(), loaderVersion.toString()));
+                        continue;
+                    }
+                }
+
+                const std::string& ceiling = entry.manifest->getMaxLoaderVersion();
+                if (!ceiling.empty()) {
+                    if (const auto range = VersionRange::parse(ceiling);
+                        range && range->exceededBy(loaderVersion)) {
+                        rejectEntry(result, entry, Rejection::LoaderTooNew,
+                                    std::format("it was written for CrabeLoader {} at the newest, but "
+                                                "this loader is {}",
+                                                ceiling, loaderVersion.toString()));
+                    }
                 }
             }
         }
 
+        void supersedeDuplicateIds(std::vector<Entry>& entries, ResolutionResult& result)
         {
             std::map<ModId, std::size_t> champions;
             std::map<std::size_t, SupersedeKey> keys;
@@ -259,9 +264,7 @@ namespace crabe::domain {
                     continue;
                 keys.emplace(index, supersedeKeyOf(*entries[index].manifest));
                 const auto [slot, inserted] = champions.try_emplace(entries[index].id, index);
-                if (inserted)
-                    continue;
-                if (compareKeys(keys.at(index), keys.at(slot->second)) > 0)
+                if (!inserted && compareKeys(keys.at(index), keys.at(slot->second)) > 0)
                     slot->second = index;
             }
 
@@ -271,7 +274,7 @@ namespace crabe::domain {
                 const std::size_t champion = champions.at(entries[index].id);
                 if (champion == index)
                     continue;
-                rejectEntry(entries[index], Rejection::DuplicateSupersededId,
+                rejectEntry(result, entries[index], Rejection::DuplicateSupersededId,
                             std::format("another copy of \"{}\" is present declaring version {}, "
                                         "which supersedes this copy's {}",
                                         entries[index].id,
@@ -280,7 +283,8 @@ namespace crabe::domain {
             }
         }
 
-        auto aliveSortedIndices = [&entries]() {
+        std::vector<std::size_t> aliveSortedIndices(const std::vector<Entry>& entries)
+        {
             std::vector<std::size_t> indices;
             for (std::size_t index = 0; index < entries.size(); ++index) {
                 if (entries[index].alive)
@@ -291,40 +295,43 @@ namespace crabe::domain {
                           return entries[lhs].id < entries[rhs].id;
                       });
             return indices;
-        };
+        }
 
-        auto suppliersOf = [&entries, &aliveSortedIndices](std::string_view name) {
+        std::vector<std::size_t> suppliersOf(const std::vector<Entry>& entries,
+                                             std::string_view name)
+        {
             std::vector<std::size_t> found;
-            for (std::size_t index : aliveSortedIndices()) {
+            for (std::size_t index : aliveSortedIndices(entries)) {
                 if (supplies(entries[index], name))
                     found.push_back(index);
             }
             return found;
-        };
+        }
 
-        auto describeCandidates = [&entries](const std::vector<std::size_t>& candidates) {
-            std::string out;
+        std::string describeCandidates(const std::vector<Entry>& entries,
+                                       const std::vector<std::size_t>& candidates)
+        {
+            std::string summary;
             for (std::size_t index : candidates) {
-                if (!out.empty())
-                    out += ", ";
-                out += std::format("{} {}", entries[index].id,
-                                   versionLabel(*entries[index].manifest));
+                if (!summary.empty())
+                    summary += ", ";
+                summary += std::format("{} {}", entries[index].id,
+                                       versionLabel(*entries[index].manifest));
             }
-            return out;
-        };
+            return summary;
+        }
 
-        auto runConflictPass = [&]() {
+        bool runConflictPass(std::vector<Entry>& entries, ResolutionResult& result)
+        {
             bool changed = false;
-            const std::vector<std::size_t> snapshot = aliveSortedIndices();
+            const std::vector<std::size_t> snapshot = aliveSortedIndices(entries);
 
             std::map<ModId, std::size_t> byId;
             for (std::size_t index : snapshot)
                 byId.emplace(entries[index].id, index);
 
             for (std::size_t index : snapshot) {
-                if (!entries[index].alive)
-                    continue;
-                if (!entries[index].manifest->isValid())
+                if (!entries[index].alive || !entries[index].manifest->isValid())
                     continue;
 
                 for (const std::string& other : entries[index].manifest->getConflicts()) {
@@ -335,11 +342,11 @@ namespace crabe::domain {
                         continue;
 
                     const ModId declarer = entries[index].id;
-                    rejectEntry(entries[slot->second], Rejection::DeclaredConflict,
+                    rejectEntry(result, entries[slot->second], Rejection::DeclaredConflict,
                                 std::format("\"{}\" declares a conflict with it, and both are "
                                             "present",
                                             declarer));
-                    rejectEntry(entries[index], Rejection::DeclaredConflict,
+                    rejectEntry(result, entries[index], Rejection::DeclaredConflict,
                                 std::format("it declares a conflict with \"{}\", which is also "
                                             "present",
                                             other));
@@ -348,24 +355,23 @@ namespace crabe::domain {
                 }
             }
             return changed;
-        };
+        }
 
-        auto runDependencyPass = [&]() {
+        bool runDependencyPass(std::vector<Entry>& entries, ResolutionResult& result)
+        {
             bool changed = false;
-            for (std::size_t index : aliveSortedIndices()) {
-                if (!entries[index].alive)
-                    continue;
-                if (!entries[index].manifest->isValid())
+            for (std::size_t index : aliveSortedIndices(entries)) {
+                if (!entries[index].alive || !entries[index].manifest->isValid())
                     continue;
 
                 for (const ManifestDependency& dependency :
                      entries[index].manifest->getDependencies()) {
-                    const std::vector<std::size_t> candidates = suppliersOf(dependency.id);
+                    const std::vector<std::size_t> candidates = suppliersOf(entries, dependency.id);
 
                     if (candidates.empty()) {
                         const bool wasRejected = result.findRejection(dependency.id) != nullptr;
-                        rejectEntry(entries[index], Rejection::MissingDependency,
-                                     wasRejected
+                        rejectEntry(result, entries[index], Rejection::MissingDependency,
+                                    wasRejected
                                         ? std::format("it requires \"{}\" {}, which was discovered "
                                                       "but rejected",
                                                       dependency.id, specLabel(dependency))
@@ -381,107 +387,125 @@ namespace crabe::domain {
                             return versionSatisfies(*entries[candidate].manifest, dependency.range);
                         });
                     if (!satisfied) {
-                        rejectEntry(entries[index], Rejection::VersionMismatch,
+                        rejectEntry(result, entries[index], Rejection::VersionMismatch,
                                     std::format("it requires \"{}\" {}, but the only version "
                                                 "present is {}",
                                                 dependency.id, specLabel(dependency),
-                                                describeCandidates(candidates)));
+                                                describeCandidates(entries, candidates)));
                         changed = true;
                         break;
                     }
                 }
             }
             return changed;
-        };
-
-        for (bool changed = true; changed;) {
-            changed = runConflictPass();
-            changed = runDependencyPass() || changed;
         }
 
-        const std::vector<std::size_t> survivors = aliveSortedIndices();
-        const std::size_t count = survivors.size();
-
-        std::map<std::size_t, std::size_t> nodeOf;
-        for (std::size_t node = 0; node < count; ++node)
-            nodeOf.emplace(survivors[node], node);
-
-        std::vector<std::vector<std::size_t>> prerequisites(count);
-        std::vector<std::vector<std::size_t>> dependents(count);
-        std::set<std::pair<std::size_t, std::size_t>> edges;
-
-        auto addEdge = [&](std::size_t before, std::size_t after) {
-            if (before == after)
-                return;
-            if (!edges.emplace(before, after).second)
-                return;
-            prerequisites[after].push_back(before);
-            dependents[before].push_back(after);
+        struct DependencyGraph {
+            std::vector<std::size_t> survivors;
+            std::vector<std::vector<std::size_t>> prerequisites;
+            std::vector<std::vector<std::size_t>> dependents;
         };
 
-        for (std::size_t node = 0; node < count; ++node) {
-            const ModManifest& manifest = *entries[survivors[node]].manifest;
-            if (!manifest.isValid())
-                continue;
+        DependencyGraph buildDependencyGraph(const std::vector<Entry>& entries)
+        {
+            DependencyGraph graph;
+            graph.survivors = aliveSortedIndices(entries);
+            const std::size_t count = graph.survivors.size();
+            graph.prerequisites.resize(count);
+            graph.dependents.resize(count);
 
-            auto link = [&](std::string_view name, bool supplierFirst, const VersionRange* range) {
-                for (std::size_t candidate : suppliersOf(name)) {
-                    if (range != nullptr && !versionSatisfies(*entries[candidate].manifest, *range))
-                        continue;
-                    const std::size_t other = nodeOf.at(candidate);
-                    if (supplierFirst)
-                        addEdge(other, node);
-                    else
-                        addEdge(node, other);
-                }
+            std::map<std::size_t, std::size_t> nodeOf;
+            for (std::size_t node = 0; node < count; ++node)
+                nodeOf.emplace(graph.survivors[node], node);
+
+            std::set<std::pair<std::size_t, std::size_t>> edges;
+            auto addEdge = [&](std::size_t before, std::size_t after) {
+                if (before == after || !edges.emplace(before, after).second)
+                    return;
+                graph.prerequisites[after].push_back(before);
+                graph.dependents[before].push_back(after);
             };
 
-            for (const ManifestDependency& dependency : manifest.getDependencies())
-                link(dependency.id, true, &dependency.range);
-            for (const ManifestDependency& dependency : manifest.getOptionalDependencies())
-                link(dependency.id, true, &dependency.range);
-            for (const std::string& name : manifest.getLoadAfter())
-                link(name, true, nullptr);
-            for (const std::string& name : manifest.getLoadBefore())
-                link(name, false, nullptr);
-        }
+            for (std::size_t node = 0; node < count; ++node) {
+                const ModManifest& manifest = *entries[graph.survivors[node]].manifest;
+                if (!manifest.isValid())
+                    continue;
 
-        std::vector<std::size_t> indegree(count, 0);
-        for (std::size_t node = 0; node < count; ++node)
-            indegree[node] = prerequisites[node].size();
+                auto link = [&](std::string_view name, bool supplierFirst,
+                                const VersionRange* range) {
+                    for (std::size_t candidate : suppliersOf(entries, name)) {
+                        if (range != nullptr
+                            && !versionSatisfies(*entries[candidate].manifest, *range)) {
+                            continue;
+                        }
+                        const std::size_t other = nodeOf.at(candidate);
+                        if (supplierFirst)
+                            addEdge(other, node);
+                        else
+                            addEdge(node, other);
+                    }
+                };
 
-        std::priority_queue<std::size_t, std::vector<std::size_t>, std::greater<std::size_t>> ready;
-        for (std::size_t node = 0; node < count; ++node) {
-            if (indegree[node] == 0)
-                ready.push(node);
-        }
-
-        std::vector<bool> ordered(count, false);
-        result.loadOrder.reserve(count);
-        result.sourceIndex.reserve(count);
-        while (!ready.empty()) {
-            const std::size_t node = ready.top();
-            ready.pop();
-            ordered[node] = true;
-            result.loadOrder.push_back(entries[survivors[node]].id);
-            result.sourceIndex.push_back(survivors[node]);
-            for (std::size_t next : dependents[node]) {
-                if (--indegree[next] == 0)
-                    ready.push(next);
+                for (const ManifestDependency& dependency : manifest.getDependencies())
+                    link(dependency.id, true, &dependency.range);
+                for (const ManifestDependency& dependency : manifest.getOptionalDependencies())
+                    link(dependency.id, true, &dependency.range);
+                for (const std::string& name : manifest.getLoadAfter())
+                    link(name, true, nullptr);
+                for (const std::string& name : manifest.getLoadBefore())
+                    link(name, false, nullptr);
             }
+
+            return graph;
         }
 
-        if (result.loadOrder.size() != count) {
-            enum class Mark : std::uint8_t { White, Grey, Black };
+        std::vector<bool> topologicalSort(const std::vector<Entry>& entries,
+                                          const DependencyGraph& graph,
+                                          ResolutionResult& result)
+        {
+            const std::size_t count = graph.survivors.size();
+            std::vector<std::size_t> indegree(count, 0);
+            for (std::size_t node = 0; node < count; ++node)
+                indegree[node] = graph.prerequisites[node].size();
 
-            std::vector<Mark> mark(count, Mark::Black);
+            std::priority_queue<std::size_t, std::vector<std::size_t>,
+                                std::greater<std::size_t>> ready;
+            for (std::size_t node = 0; node < count; ++node) {
+                if (indegree[node] == 0)
+                    ready.push(node);
+            }
+
+            std::vector<bool> ordered(count, false);
+            result.loadOrder.reserve(count);
+            result.sourceIndex.reserve(count);
+            while (!ready.empty()) {
+                const std::size_t node = ready.top();
+                ready.pop();
+                ordered[node] = true;
+                result.loadOrder.push_back(entries[graph.survivors[node]].id);
+                result.sourceIndex.push_back(graph.survivors[node]);
+                for (std::size_t next : graph.dependents[node]) {
+                    if (--indegree[next] == 0)
+                        ready.push(next);
+                }
+            }
+            return ordered;
+        }
+
+        std::vector<std::string> findCycleDescriptions(const std::vector<Entry>& entries,
+                                                       const DependencyGraph& graph,
+                                                       const std::vector<bool>& ordered)
+        {
+            enum class VisitMark : std::uint8_t { Unvisited, Active, Done };
+
+            const std::size_t count = graph.survivors.size();
+            std::vector<VisitMark> marks(count, VisitMark::Done);
             for (std::size_t node = 0; node < count; ++node) {
                 if (!ordered[node])
-                    mark[node] = Mark::White;
+                    marks[node] = VisitMark::Unvisited;
             }
 
-            std::vector<std::string> cycleOf(count);
-
+            std::vector<std::string> cycleByNode(count);
             auto recordCycle = [&](std::vector<std::size_t> cycle) {
                 if (cycle.empty())
                     return;
@@ -490,100 +514,140 @@ namespace crabe::domain {
 
                 std::string text;
                 for (std::size_t member : cycle) {
-                    text += entries[survivors[member]].id;
+                    text += entries[graph.survivors[member]].id;
                     text += " -> ";
                 }
-                text += entries[survivors[cycle.front()]].id;
+                text += entries[graph.survivors[cycle.front()]].id;
 
                 for (std::size_t member : cycle) {
-                    if (cycleOf[member].empty())
-                        cycleOf[member] = text;
+                    if (cycleByNode[member].empty())
+                        cycleByNode[member] = text;
                 }
             };
 
-            struct Frame {
+            struct TraversalFrame {
                 std::size_t node{0};
-                std::size_t next{0};
+                std::size_t nextParent{0};
             };
 
             for (std::size_t start = 0; start < count; ++start) {
-                if (mark[start] != Mark::White)
+                if (marks[start] != VisitMark::Unvisited)
                     continue;
 
-                std::vector<Frame> stack;
+                std::vector<TraversalFrame> stack;
                 std::vector<std::size_t> path;
-                mark[start] = Mark::Grey;
+                marks[start] = VisitMark::Active;
                 path.push_back(start);
-                stack.push_back(Frame{start, 0});
+                stack.push_back(TraversalFrame{start, 0});
 
                 while (!stack.empty()) {
                     const std::size_t current = stack.back().node;
-                    const std::vector<std::size_t>& parents = prerequisites[current];
+                    const std::vector<std::size_t>& parents = graph.prerequisites[current];
 
-                    if (stack.back().next >= parents.size()) {
-                        mark[current] = Mark::Black;
+                    if (stack.back().nextParent >= parents.size()) {
+                        marks[current] = VisitMark::Done;
                         path.pop_back();
                         stack.pop_back();
                         continue;
                     }
 
-                    const std::size_t child = parents[stack.back().next++];
-                    if (mark[child] == Mark::Black)
+                    const std::size_t parent = parents[stack.back().nextParent++];
+                    if (marks[parent] == VisitMark::Done)
                         continue;
-                    if (mark[child] == Mark::Grey) {
-                        const auto closes = std::find(path.begin(), path.end(), child);
-                        recordCycle(std::vector<std::size_t>(closes, path.end()));
+                    if (marks[parent] == VisitMark::Active) {
+                        const auto cycleStart = std::find(path.begin(), path.end(), parent);
+                        recordCycle(std::vector<std::size_t>(cycleStart, path.end()));
                         continue;
                     }
-                    mark[child] = Mark::Grey;
-                    path.push_back(child);
-                    stack.push_back(Frame{child, 0});
+                    marks[parent] = VisitMark::Active;
+                    path.push_back(parent);
+                    stack.push_back(TraversalFrame{parent, 0});
                 }
             }
+            return cycleByNode;
+        }
 
-            auto blockingCycle = [&](std::size_t from) -> std::optional<std::size_t> {
-                std::vector<bool> seen(count, false);
-                std::queue<std::size_t> frontier;
-                seen[from] = true;
-                frontier.push(from);
-                while (!frontier.empty()) {
-                    const std::size_t node = frontier.front();
-                    frontier.pop();
-                    if (!cycleOf[node].empty())
-                        return node;
-                    for (std::size_t parent : prerequisites[node]) {
-                        if (!seen[parent] && !ordered[parent]) {
-                            seen[parent] = true;
-                            frontier.push(parent);
-                        }
+        std::optional<std::size_t> findBlockingCycleNode(const DependencyGraph& graph,
+                                                         const std::vector<bool>& ordered,
+                                                         const std::vector<std::string>& cycleByNode,
+                                                         std::size_t startNode)
+        {
+            const std::size_t count = graph.survivors.size();
+            std::vector<bool> seen(count, false);
+            std::queue<std::size_t> frontier;
+            seen[startNode] = true;
+            frontier.push(startNode);
+            while (!frontier.empty()) {
+                const std::size_t node = frontier.front();
+                frontier.pop();
+                if (!cycleByNode[node].empty())
+                    return node;
+                for (std::size_t parent : graph.prerequisites[node]) {
+                    if (!seen[parent] && !ordered[parent]) {
+                        seen[parent] = true;
+                        frontier.push(parent);
                     }
                 }
-                return std::nullopt;
-            };
+            }
+            return std::nullopt;
+        }
 
-            for (std::size_t node = 0; node < count; ++node) {
+        void rejectCyclicEntries(std::vector<Entry>& entries,
+                                 const DependencyGraph& graph,
+                                 const std::vector<bool>& ordered,
+                                 ResolutionResult& result)
+        {
+            const std::vector<std::string> cycleByNode =
+                findCycleDescriptions(entries, graph, ordered);
+
+            for (std::size_t node = 0; node < graph.survivors.size(); ++node) {
                 if (ordered[node])
                     continue;
 
-                Entry& mod = entries[survivors[node]];
-                if (!cycleOf[node].empty()) {
-                    rejectEntry(mod, Rejection::CyclicDependency,
-                                std::format("it is part of a dependency cycle: {}", cycleOf[node]));
+                Entry& modEntry = entries[graph.survivors[node]];
+                if (!cycleByNode[node].empty()) {
+                    rejectEntry(result, modEntry, Rejection::CyclicDependency,
+                                std::format("it is part of a dependency cycle: {}",
+                                            cycleByNode[node]));
                     continue;
                 }
 
-                if (const auto blocker = blockingCycle(node); blocker.has_value()) {
-                    rejectEntry(mod, Rejection::CyclicDependency,
+                if (const auto blocker =
+                        findBlockingCycleNode(graph, ordered, cycleByNode, node);
+                    blocker.has_value()) {
+                    rejectEntry(result, modEntry, Rejection::CyclicDependency,
                                 std::format("it must load after \"{}\", which is part of a "
                                             "dependency cycle: {}",
-                                            entries[survivors[*blocker]].id, cycleOf[*blocker]));
+                                            entries[graph.survivors[*blocker]].id,
+                                            cycleByNode[*blocker]));
                     continue;
                 }
 
-                rejectEntry(mod, Rejection::CyclicDependency,
+                rejectEntry(result, modEntry, Rejection::CyclicDependency,
                             "it waits on a dependency cycle that could not be spelled out");
             }
         }
+
+    } // namespace
+
+    // Resolves dependencies, conflicts, and topological load order for discovered mods.
+    ResolutionResult resolve(std::span<const ResolverInput> inputs, const SemVer& loaderVersion)
+    {
+        ResolutionResult result;
+
+        std::vector<Entry> entries = collectValidatedEntries(inputs, result);
+        filterByLoaderVersion(entries, loaderVersion, result);
+        supersedeDuplicateIds(entries, result);
+
+        for (bool changed = true; changed;) {
+            changed = runConflictPass(entries, result);
+            changed = runDependencyPass(entries, result) || changed;
+        }
+
+        const DependencyGraph graph = buildDependencyGraph(entries);
+        const std::vector<bool> ordered = topologicalSort(entries, graph, result);
+        if (result.loadOrder.size() != graph.survivors.size())
+            rejectCyclicEntries(entries, graph, ordered, result);
 
         std::sort(result.rejected.begin(), result.rejected.end(),
                   [](const RejectedMod& lhs, const RejectedMod& rhs) {
