@@ -82,11 +82,28 @@ function Game.SpawnParticle(effectName, x, y, z, ownerHandle)
         local okH, h = pcall(Game.GetAvatarHandle)
         if okH and type(h) == "number" then owner = h end
     end
+    -- ParticleEffect_Create (0x2F6590) is fire-and-forget and pushes no handle;
+    -- use Game.SpawnParticleEmitter when you need a handle for Game.DestroyParticle.
     local ok, handle = callActorNative(owner, "ParticleEffect_Create", effectName, px, py, pz)
     if not ok then
         ok, handle = callActorNative(owner, "ParticleEmitter_Create", effectName, px, py, pz)
     end
     return ok, handle
+end
+
+-- Disassembly-verified ABI: ParticleEmitter_Create (0x2F68F0) pushes (effectName, x, y, z),
+-- reads ownerHandle from [frame+0x34], and returns the destroyable emitter handle.
+function Game.SpawnParticleEmitter(effectName, x, y, z, ownerHandle)
+    if type(effectName) ~= "string" or effectName == "" then
+        error("Game.SpawnParticleEmitter: effectName must be a non-empty string", 2)
+    end
+    local px, py, pz = normalizePoint(x, y, z)
+    local owner = ownerHandle
+    if owner == nil and type(Game.GetAvatarHandle) == "function" then
+        local okH, h = pcall(Game.GetAvatarHandle)
+        if okH and type(h) == "number" then owner = h end
+    end
+    return callActorNative(owner, "ParticleEmitter_Create", effectName, px, py, pz)
 end
 
 function Game.SpawnParticleOnActor(effectName, handle)
@@ -120,43 +137,53 @@ end
 -- Combat / EnvInfo / Spline helpers
 --------------------------------------------------------------------------------
 
-function Game.AddGlobalEnemy(handle)
-    if type(handle) ~= "number" then return false end
-    return (callScriptNative("Combat_AddGlobalEnemy", handle))
+-- Disassembly-verified ABI: Combat_AddGlobalEnemy (0xABA040) pops (flagsUint32, weightFloat, handle).
+function Game.AddGlobalEnemy(handle, weight, flags)
+    if type(handle) ~= "number" or handle == 0 then return false end
+    return (callScriptNative("Combat_AddGlobalEnemy", handle, tonumber(weight) or 1.0, tonumber(flags) or 0))
 end
 
+-- Disassembly-verified ABI: Combat_RemoveGlobalEnemy (0xABA0E0) pops (handle).
 function Game.RemoveGlobalEnemy(handle)
-    if type(handle) ~= "number" then return false end
+    if type(handle) ~= "number" or handle == 0 then return false end
     return (callScriptNative("Combat_RemoveGlobalEnemy", handle))
 end
 
-function Game.SendMessageToTeam(teamId, message, ...)
-    if message == nil then return false end
-    return (callScriptNative("Combat_SendMessageToTeam", teamId, tostring(message), ...))
+-- Disassembly-verified ABI: Combat_SendMessageToTeam (0xAB4580) pops (extra, messageString, actorHandle).
+-- Dereferences the resolved actor without a null check, so actorHandle must be a valid non-zero handle.
+function Game.SendMessageToTeam(actorHandle, message, extra)
+    if type(actorHandle) ~= "number" or actorHandle == 0 or message == nil then return false end
+    return (callScriptNative("Combat_SendMessageToTeam", actorHandle, tostring(message), extra or 0))
 end
 
-function Game.AddActorToGroup(handle, groupName)
-    if type(handle) ~= "number" or type(groupName) ~= "string" or groupName == "" then
+-- Disassembly-verified ABI: EnvInfo_AddActorToGroup (0xF7C2F0) pops (durationFloat, tokenPtr, handle).
+-- Note: tokenPtr is an engine pointer whose first dword holds a 26-bit ID (& 0x3FFFFFF); bare small ints fault.
+function Game.AddActorToGroup(handle, groupTokenPtr, duration)
+    if type(handle) ~= "number" or handle == 0
+       or type(groupTokenPtr) ~= "number" or groupTokenPtr < 0x10000 then
         return false
     end
-    return (callScriptNative("EnvInfo_AddActorToGroup", handle, groupName))
+    return (callScriptNative("EnvInfo_AddActorToGroup", handle, groupTokenPtr, tonumber(duration) or 0.0))
 end
 
-function Game.FindClosestMatchingActor(originHandle, groupName, maxDist)
-    if type(originHandle) ~= "number" or type(groupName) ~= "string" or groupName == "" then
+-- Disassembly-verified ABI: EnvInfo_FindClosestMatchingActor (0xF7C340) pops (excludeHandle, Vector3, tokenPtr).
+function Game.FindClosestMatchingActor(groupTokenPtr, x, y, z, excludeHandle)
+    if type(groupTokenPtr) ~= "number" or groupTokenPtr < 0x10000 then
         return nil
     end
-    local ok, found = callScriptNative("EnvInfo_FindClosestMatchingActor", originHandle, groupName, tonumber(maxDist) or 100.0)
-    if not ok then return nil end
+    local px, py, pz = normalizePoint(x, y, z)
+    local ok, found = callScriptNative("EnvInfo_FindClosestMatchingActor", groupTokenPtr, px, py, pz, tonumber(excludeHandle) or 0)
+    if not ok or found == 0 then return nil end
     return found
 end
 
-function Game.FindRandomActorInGroup(groupName)
-    if type(groupName) ~= "string" or groupName == "" then
+-- Disassembly-verified ABI: EnvInfo_FindRandomActorInGroup (0xF7C3C0) pops (tokenPtr).
+function Game.FindRandomActorInGroup(groupTokenPtr)
+    if type(groupTokenPtr) ~= "number" or groupTokenPtr < 0x10000 then
         return nil
     end
-    local ok, found = callScriptNative("EnvInfo_FindRandomActorInGroup", groupName)
-    if not ok then return nil end
+    local ok, found = callScriptNative("EnvInfo_FindRandomActorInGroup", groupTokenPtr)
+    if not ok or found == 0 then return nil end
     return found
 end
 
@@ -199,7 +226,7 @@ local function makeContext(ev)
             local sx = tonumber(x) or ev.pos.x
             local sy = tonumber(y) or ev.pos.y
             local sz = tonumber(z) or ev.pos.z
-            local ok, handle = Game.SpawnParticle(effectName, sx, sy, sz)
+            local ok, handle = Game.SpawnParticleEmitter(effectName, sx, sy, sz)
             if ok and type(handle) == "number" and handle ~= 0 then
                 ev.emitters[#ev.emitters + 1] = handle
             end

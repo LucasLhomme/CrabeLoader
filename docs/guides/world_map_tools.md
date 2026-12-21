@@ -150,8 +150,11 @@ Game.StartPatrol(enemyHandle, {
 
 ### Particle / VFX & Utility Wrappers
 
-- Particles: `Game.SpawnParticle(effectName, x, y, z)`, `Game.SpawnParticleOnActor(effectName, handle)`, `Game.DestroyParticle(emitterHandle)`, `Game.TriggerUIParticle(effectName, ...)`.
-- Combat / EnvInfo / Splines: `Game.AddGlobalEnemy`, `Game.RemoveGlobalEnemy`, `Game.SendMessageToTeam`, `Game.AddActorToGroup`, `Game.FindClosestMatchingActor`, `Game.FindRandomActorInGroup`, `Game.GetSplinePoint`, `Game.GetSplineName`.
+- Particles: `Game.SpawnParticle(effectName, x, y, z)` (fire-and-forget `ParticleEffect_Create`), `Game.SpawnParticleEmitter(effectName, x, y, z)` (returns a destroyable emitter handle from `ParticleEmitter_Create`), `Game.SpawnParticleOnActor(effectName, handle)`, `Game.DestroyParticle(emitterHandle)`, `Game.TriggerUIParticle(effectName, ...)`.
+- Combat / EnvInfo / Splines:
+  - `Game.AddGlobalEnemy(handle, weight, flags)`, `Game.RemoveGlobalEnemy(handle)`, `Game.SendMessageToTeam(actorHandle, message, extra)`
+  - `Game.AddActorToGroup(handle, groupTokenPtr, duration)`, `Game.FindClosestMatchingActor(groupTokenPtr, x, y, z, excludeHandle)`, `Game.FindRandomActorInGroup(groupTokenPtr)` (`groupTokenPtr` is an engine pointer >= `0x10000` pointing to a 26-bit group ID)
+  - `Game.GetSplinePoint(splineHandle, distance)`, `Game.GetSplineName(splineHandle)`
 
 ### Declarative World Event Director (Spider-Man PS4 Style)
 

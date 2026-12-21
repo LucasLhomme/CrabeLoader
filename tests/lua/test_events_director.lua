@@ -21,6 +21,8 @@ suite.cases[#suite.cases + 1] = {
         state.Crabe._callNative = function(name, ...)
             calls[#calls + 1] = { name = name, args = { ... } }
             if name == "ParticleEffect_Create" then
+                return true
+            elseif name == "ParticleEmitter_Create" then
                 return true, 501
             elseif name == "ParticleEffect_CreateFromActor" then
                 return true, 502
@@ -36,22 +38,33 @@ suite.cases[#suite.cases + 1] = {
             return true
         end
 
-        local okP, hP = state.Game.SpawnParticle("fx_boom", 1, 2, 3)
+        local okEff, hEff = state.Game.SpawnParticle("fx_boom", 1, 2, 3)
+        assertTrue(okEff)
+        assertEquals(hEff, nil)
+        local okP, hP = state.Game.SpawnParticleEmitter("fx_boom", 1, 2, 3)
         assertTrue(okP)
         assertEquals(hP, 501)
         assertTrue(state.Game.DestroyParticle(501))
-        assertTrue(state.Game.AddGlobalEnemy(12))
+        assertTrue(state.Game.AddGlobalEnemy(12, 2.0, 1))
+        assertFalse(state.Game.AddGlobalEnemy(0))
         assertTrue(state.Game.RemoveGlobalEnemy(12))
-        assertTrue(state.Game.SendMessageToTeam(2, "Alert"))
-        assertTrue(state.Game.AddActorToGroup(12, "Baddies"))
-        assertEquals(state.Game.FindClosestMatchingActor(1, "Baddies", 50), 77)
-        assertEquals(state.Game.FindRandomActorInGroup("Baddies"), 88)
+        assertTrue(state.Game.SendMessageToTeam(12, "Alert", 0))
+        assertFalse(state.Game.SendMessageToTeam(0, "Alert"))
+        assertTrue(state.Game.AddActorToGroup(12, 0x100000, 5.0))
+        assertFalse(state.Game.AddActorToGroup(12, 1))
+        assertFalse(state.Game.AddActorToGroup(12, "bad_string_id"))
+        assertEquals(state.Game.FindClosestMatchingActor(0x100000, 1, 2, 3, 12), 77)
+        assertEquals(state.Game.FindClosestMatchingActor(1, 1, 2, 3), nil)
+        assertEquals(state.Game.FindClosestMatchingActor("bad_string_id", 1, 2, 3), nil)
+        assertEquals(state.Game.FindRandomActorInGroup(0x100000), 88)
+        assertEquals(state.Game.FindRandomActorInGroup(1), nil)
+        assertEquals(state.Game.FindRandomActorInGroup("bad_string_id"), nil)
         local sx, sy, sz = state.Game.GetSplinePoint(5, 12.5)
         assertEquals(sx, 3)
         assertEquals(sy, 4)
         assertEquals(sz, 5)
         assertEquals(state.Game.GetSplineName(5), "HighwaySpline")
-        assertTrue(#calls >= 9)
+        assertTrue(#calls >= 10)
     end,
 }
 
@@ -62,7 +75,7 @@ suite.cases[#suite.cases + 1] = {
         local calls = {}
         state.Crabe._callNative = function(name, ...)
             calls[#calls + 1] = { name = name, args = { ... } }
-            if name == "ParticleEffect_Create" then return true, 501 end
+            if name == "ParticleEmitter_Create" then return true, 501 end
             return true
         end
 
