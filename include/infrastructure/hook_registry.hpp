@@ -182,10 +182,10 @@ namespace crabe::infrastructure {
     // Returns the singleton core HookRegistry backed by MinHook.
     [[nodiscard]] HookRegistry& coreRegistry();
 
-    inline constexpr std::size_t kMaxAttributedHooks = 64;
+    inline constexpr std::size_t kMaxAttributedHooks = 256;
 
     struct HookAttribution {
-        static constexpr std::size_t kTextCapacity = 64;
+        static constexpr std::size_t kTextCapacity = 128;
 
         std::uintptr_t target{0};
         std::size_t stolenBytes{0};
