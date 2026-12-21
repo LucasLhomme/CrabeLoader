@@ -122,8 +122,16 @@ namespace crabe::application {
                 if (!entry || !target || !detour)
                     return 0;
                 const std::string hookName = std::format("{}:{}", entry->name, name ? name : "hook");
-                return PluginApiAccess::host(*entry).installHook(entry->owner, hookName, target, detour, original) ? 1
-                                                                                                                  : 0;
+                if (!PluginApiAccess::host(*entry).installHook(entry->owner, hookName, target, detour, original)) {
+                    PluginApiAccess::host(*entry).log(
+                        CRABE_LOG_ERROR,
+                        std::format("[{}] installHook('{}', 0x{:08X}) refused; see loader.log for owner or "
+                                    "reservation details.",
+                                    entry->name, name ? name : "hook",
+                                    reinterpret_cast<std::uintptr_t>(target)));
+                    return 0;
+                }
+                return 1;
             } catch (...) {
                 return 0;
             }

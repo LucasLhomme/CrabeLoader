@@ -529,6 +529,23 @@ else()
     target_compile_options(test_input_remap PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
+add_executable(test_hook_registry
+    tests/cpp/test_hook_registry.cpp
+    src/infrastructure/hook_registry.cpp
+    src/shared/logger.cpp
+)
+target_include_directories(test_hook_registry PRIVATE
+    include
+    include/infrastructure
+    include/shared
+    src
+)
+if(MSVC)
+    target_compile_options(test_hook_registry PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(test_hook_registry PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 add_executable(test_http_redirect
     tests/cpp/test_http_redirect.cpp
     src/infrastructure/http_redirect_rules.cpp
@@ -952,6 +969,7 @@ enable_testing()
 add_test(NAME test_vfs_override COMMAND test_vfs_override)
 add_test(NAME test_chunk_patches COMMAND test_chunk_patches)
 add_test(NAME test_input_remap COMMAND test_input_remap)
+add_test(NAME test_hook_registry COMMAND test_hook_registry)
 add_test(NAME test_draw_primitives COMMAND test_draw_primitives)
 add_test(NAME test_telemetry COMMAND test_telemetry)
 add_test(NAME test_update_checker COMMAND test_update_checker)

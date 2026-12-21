@@ -33,20 +33,27 @@ Hook::~Hook()
 // Installs detour redirection and registers the hook in the core registry.
 bool Hook::install(void* src, void* dst, const char* name)
 {
+    return installChecked(kCoreOwner, src, dst, name).has_value();
+}
+
+// Installs detour redirection under an explicit owner and returns the typed error on refusal.
+std::expected<void, HookError> Hook::installChecked(const char* owner, void* src, void* dst, const char* name)
+{
     if (isInstalled())
-        return false;
+        return std::unexpected(HookError::AlreadyHookedBy);
 
     const uintptr_t target = reinterpret_cast<uintptr_t>(src);
+    const std::string hookOwner = owner != nullptr ? std::string(owner) : std::string(kCoreOwner);
     const std::string hookName = name != nullptr ? std::string(name) : fallbackName(target);
 
-    auto installed = coreRegistry().install(kCoreOwner, hookName, target, dst, &_trampoline);
+    auto installed = coreRegistry().install(hookOwner, hookName, target, dst, &_trampoline);
     if (!installed) {
         _trampoline = nullptr;
-        return false;
+        return std::unexpected(installed.error());
     }
 
     _handle = *installed;
-    return true;
+    return {};
 }
 
 // Removes the hook from the registry and resets internal state.

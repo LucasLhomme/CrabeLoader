@@ -64,6 +64,7 @@ namespace crabe::infrastructure {
             case HookError::AlreadyHookedBy:                 return "those bytes are already hooked";
             case HookError::TrampolineAllocationFailed:      return "the trampoline could not be allocated";
             case HookError::DetourUnusable:                  return "the detour pointer is null";
+            case HookError::AddressReserved:                 return "that address is reserved for another owner";
         }
         return "unknown hook error";
     }
@@ -80,6 +81,84 @@ namespace crabe::infrastructure {
         const std::lock_guard<std::mutex> lock(_mutex);
         while (!_hooks.empty())
             unpatchAndForgetLocked(_hooks.size() - 1);
+    }
+
+    // Reserves an address range exclusively for owner so other owners cannot hook it first.
+    bool HookRegistry::reserveAddress(OwnerId owner, std::string_view name, std::uintptr_t target,
+                                      std::size_t size)
+    {
+        crabe::shared::Logger& logger = crabe::shared::Logger::getInstance();
+
+        if (target == 0 || owner.empty()) {
+            logger.error("HookRegistry: reservation '{}' refused: invalid target (0x{:X}) or empty owner.",
+                         name, target);
+            return false;
+        }
+
+        const std::lock_guard<std::mutex> lock(_mutex);
+
+        std::size_t reservedSize = size;
+        if (reservedSize == 0) {
+            reservedSize = _backend.measureStolenBytes(target);
+            if (reservedSize == 0)
+                reservedSize = kMinimumStolenBytes;
+        }
+
+        for (HookReservation& existing : _reservations) {
+            if (!rangesOverlap(target, reservedSize, existing.target, existing.size))
+                continue;
+            if (existing.owner == owner) {
+                if (existing.target == target && reservedSize > existing.size)
+                    existing.size = reservedSize;
+                return true;
+            }
+            logger.error("HookRegistry: reservation '{}' (owner '{}') refused at 0x{:X}: bytes "
+                         "0x{:X}..0x{:X} are already reserved by '{}' (owner '{}').",
+                         name, owner, target,
+                         existing.target, existing.target + existing.size,
+                         existing.name, existing.owner);
+            return false;
+        }
+
+        bool conflict = false;
+        for (const Entry& entry : _hooks) {
+            if (!rangesOverlap(target, reservedSize, entry.target, entry.stolenBytes))
+                continue;
+            if (entry.owner == owner)
+                continue;
+            conflict = true;
+            _collisions.push_back(HookCollision{target, entry.owner, owner});
+            logger.error("HookRegistry: reservation '{}' (owner '{}') at 0x{:X} conflicts with "
+                         "existing hook '{}' (owner '{}') covering 0x{:X}..0x{:X}.",
+                         name, owner, target, entry.name, entry.owner,
+                         entry.target, entry.target + entry.stolenBytes);
+        }
+
+        _reservations.push_back(HookReservation{std::string(name), std::move(owner), target, reservedSize});
+        const HookReservation& stored = _reservations.back();
+        logger.debug("HookRegistry: reserved 0x{:X}..0x{:X} for '{}' (owner '{}').",
+                     stored.target, stored.target + stored.size, stored.name, stored.owner);
+        return !conflict;
+    }
+
+    // Finds the reservation covering the given address, if any.
+    std::optional<HookReservation> HookRegistry::findReservation(std::uintptr_t address) const
+    {
+        const std::lock_guard<std::mutex> lock(_mutex);
+
+        for (const HookReservation& reservation : _reservations) {
+            if (address < reservation.target || address >= reservation.target + reservation.size)
+                continue;
+            return reservation;
+        }
+        return std::nullopt;
+    }
+
+    // Returns a snapshot copy of all recorded reservations.
+    std::vector<HookReservation> HookRegistry::reservations() const
+    {
+        const std::lock_guard<std::mutex> lock(_mutex);
+        return _reservations;
     }
 
     // Installs and registers a hook, rejecting collisions with existing hooks.
@@ -120,6 +199,22 @@ namespace crabe::infrastructure {
                            "assuming {} bytes, so an overlapping hook within that range may go "
                            "undetected.",
                            target, name, kMinimumStolenBytes);
+        }
+
+        for (const HookReservation& reservation : _reservations) {
+            if (!rangesOverlap(target, stolenBytes, reservation.target, reservation.size))
+                continue;
+            if (reservation.owner == owner)
+                continue;
+
+            _collisions.push_back(HookCollision{target, reservation.owner, owner});
+
+            logger.error("HookRegistry: '{}' (owner '{}') refused at 0x{:X}: bytes 0x{:X}..0x{:X} "
+                         "are reserved for '{}' (owner '{}').",
+                         name, owner, target,
+                         reservation.target, reservation.target + reservation.size,
+                         reservation.name, reservation.owner);
+            return std::unexpected(HookError::AddressReserved);
         }
 
         for (const Entry& entry : _hooks) {

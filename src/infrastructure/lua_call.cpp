@@ -36,6 +36,50 @@ private:
     bool& _flag;
 };
 
+// Installs a core Lua detour under kLuaCoreOwner and logs the blocker owner on failure.
+bool installCoreLuaHook(Hook& hook, uintptr_t addr, void* detour, const char* name, bool required)
+{
+    crabe::shared::Logger& logger = crabe::shared::Logger::getInstance();
+
+    if (addr == 0) {
+        if (required)
+            logger.error("LuaCall: required hook {} skipped (address not resolved).", name);
+        else
+            logger.warning("LuaCall: {} skipped (address not resolved).", name);
+        return false;
+    }
+
+    const std::string registryName = std::format("LuaCall::{}", name);
+    const std::expected<void, HookError> installed =
+        hook.installChecked(kLuaCoreOwner, reinterpret_cast<void*>(addr), detour, registryName.c_str());
+    if (!installed) {
+        if (installed.error() == HookError::AlreadyHookedBy) {
+            if (const std::optional<HookInfo> blocker = coreRegistry().findCovering(addr)) {
+                logger.error("LuaCall: failed to hook {} at 0x{:X}: {} by '{}' (owner '{}').",
+                             name, addr, describe(installed.error()), blocker->name, blocker->owner);
+            } else {
+                logger.error("LuaCall: failed to hook {} at 0x{:X}: {} (overlapping or external detour).",
+                             name, addr, describe(installed.error()));
+            }
+        } else if (installed.error() == HookError::AddressReserved) {
+            if (const std::optional<HookReservation> reservation = coreRegistry().findReservation(addr)) {
+                logger.error("LuaCall: failed to hook {} at 0x{:X}: {} (reserved by '{}' / owner '{}').",
+                             name, addr, describe(installed.error()), reservation->name, reservation->owner);
+            } else {
+                logger.error("LuaCall: failed to hook {} at 0x{:X}: {}.",
+                             name, addr, describe(installed.error()));
+            }
+        } else {
+            logger.error("LuaCall: failed to hook {} at 0x{:X}: {}.",
+                         name, addr, describe(installed.error()));
+        }
+        return false;
+    }
+
+    logger.debug("LuaCall: {} hooked at 0x{:X} (owner '{}').", name, addr, kLuaCoreOwner);
+    return true;
+}
+
 } // namespace
 
 // Returns the singleton instance of LuaCall.
@@ -48,14 +92,28 @@ LuaCall& LuaCall::get()
 // Initializes hooks and stores resolved Lua C API function pointers.
 bool LuaCall::initialize(const LuaApiAddresses& addresses)
 {
-    bool anyInstalled = false;
+    const bool loadfileOk = installCoreLuaHook(
+        _hookLoadfile, addresses.loadfile, reinterpret_cast<void*>(&LuaCall::hkLoadfile),
+        "luaL_loadfile", false);
+    const bool loadbufferOk = installCoreLuaHook(
+        _hookLoadbuffer, addresses.loadbuffer, reinterpret_cast<void*>(&LuaCall::hkLoadbuffer),
+        "luaL_loadbuffer", true);
+    const bool pcallOk = installCoreLuaHook(
+        _hookPcall, addresses.pcall, reinterpret_cast<void*>(&LuaCall::hkPcall),
+        "lua_pcall", true);
 
-    anyInstalled |= _hookLoadfile.installLogged(addresses.loadfile,
-                            reinterpret_cast<void*>(&LuaCall::hkLoadfile), "LuaCall", "luaL_loadfile");
-    anyInstalled |= _hookLoadbuffer.installLogged(addresses.loadbuffer,
-                            reinterpret_cast<void*>(&LuaCall::hkLoadbuffer), "LuaCall", "luaL_loadbuffer");
-    anyInstalled |= _hookPcall.installLogged(addresses.pcall,
-                            reinterpret_cast<void*>(&LuaCall::hkPcall), "LuaCall", "lua_pcall");
+    if (!loadfileOk) {
+        crabe::shared::Logger::getInstance().error(
+            "LuaCall: luaL_loadfile hook failed; file-load interception will be unavailable.");
+    }
+    if (!loadbufferOk || !pcallOk) {
+        crabe::shared::Logger::getInstance().error(
+            "LuaCall: required core Lua hooks failed (luaL_loadbuffer={}, lua_pcall={}); "
+            "Lua modding cannot initialize.",
+            loadbufferOk ? "ok" : "FAILED", pcallOk ? "ok" : "FAILED");
+        uninitialize();
+        return false;
+    }
 
     _getfield = reinterpret_cast<t_lua_getfield>(addresses.getfield);
     _tolstring = reinterpret_cast<t_lua_tolstring>(addresses.tolstring);
@@ -76,7 +134,7 @@ bool LuaCall::initialize(const LuaApiAddresses& addresses)
             "LuaCall: lua_tolstring/lua_settop unresolved; snippet results and errors will be unavailable.");
     }
 
-    return anyInstalled;
+    return true;
 }
 
 // Removes all installed Lua detours.

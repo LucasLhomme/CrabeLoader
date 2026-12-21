@@ -138,7 +138,7 @@ thread, before the game's own code runs. It passes a table of functions that sta
 | Function | What it does |
 | :--- | :--- |
 | `log(api, level, message)` | Writes a line to `loader.log`, prefixed with your plugin's file name. |
-| `installHook(api, target, detour, &original, name)` | Hooks a function through CrabeLoader's hook registry. A target another owner already hooks is refused instead of silently corrupted, and crash reports name your plugin. Returns 1 or 0. |
+| `installHook(api, target, detour, &original, name)` | Hooks a function through CrabeLoader's hook registry. A target another owner already hooks or that CrabeLoader reserved is refused instead of silently corrupted, and crash reports name your plugin. Returns 1 or 0. |
 | `removeHooks(api)` | Removes every hook your plugin installed. |
 | `runLua(api, code)` | Queues a Lua chunk for the game's Lua state, with `Crabe` and `Game` available. It runs on the next loader tick, and errors are logged under your plugin's name. |
 | `setValue(api, key, value)` / `getValue(api, key, buffer, size)` | Share text values with Lua mods (`Crabe.Plugins.get` / `Crabe.Plugins.set`) and with other plugins. |
@@ -220,6 +220,28 @@ extern "C" __declspec(dllexport) void __cdecl CrabePluginInit(const CrabePluginA
     api->onBeforeResize(api, &onBeforeResize, nullptr);
 }
 ```
+
+## Reserved core hook targets
+
+Before `.asi` plugins start, CrabeLoader reserves the game's core Lua entry points in the hook registry
+under the owner `CrabeLoader:LuaCore`:
+
+* `lua_pcall`
+* `luaL_loadbuffer`
+* `luaL_loadfile`
+
+CrabeLoader's Lua modding runtime relies on these three detours to observe script loads, apply chunk
+overrides and patches, and run mod ticks. Letting a plugin hook them first would silently break Lua
+modding.
+
+If a plugin calls `api->installHook` on any reserved address (or an overlapping byte range), the registry
+refuses the hook, `installHook` returns `0`, and `loader.log` records an error naming the plugin and the
+reservation owner. Plugins that want to interact with Lua should use `api->runLua` instead of hooking
+these core Lua functions directly.
+
+During initialization, `LuaCall` requires both the `luaL_loadbuffer` and `lua_pcall` hooks to succeed;
+if an external loader hooked either function before CrabeLoader started, initialization fails loudly and
+logs the blocking owner in `loader.log`.
 
 ## Other ASI loaders
 

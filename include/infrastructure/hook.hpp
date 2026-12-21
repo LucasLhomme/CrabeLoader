@@ -12,6 +12,7 @@
 #define HOOK_HPP_
 
 #include <cstdint>
+#include <expected>
 #include <windows.h>
 
 #include "infrastructure/hook_registry.hpp"
@@ -31,6 +32,10 @@ class Hook {
         // Redirects source to destination and stores the original trampoline.
         // Registers the hook under an optional descriptive name.
         bool install(void* src, void* dst, const char* name = nullptr);
+
+        // Installs a detour under an explicit registry owner and returns the failure reason if refused.
+        [[nodiscard]] std::expected<void, HookError>
+        installChecked(const char* owner, void* src, void* dst, const char* name = nullptr);
 
         // Installs a detour at a resolved address and logs the operation result.
         // Returns false and skips patching if the resolved address is zero.
