@@ -12,7 +12,7 @@
 #include <windows.h>
 
 #include "application/loader.hpp"
-#include "infrastructure/lua_call.hpp"
+#include "infrastructure/scripting/lua_call.hpp"
 #include "presentation/dinput_hook.hpp"
 #include "presentation/input_remap.hpp"
 

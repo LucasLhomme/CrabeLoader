@@ -19,8 +19,8 @@
 #include <windows.h>
 
 #include "domain/game_profile.hpp"
-#include "infrastructure/hook.hpp"
-#include "infrastructure/memory.hpp"
+#include "infrastructure/hooking/hook.hpp"
+#include "infrastructure/hooking/memory.hpp"
 #include "shared/logger.hpp"
 
 #pragma intrinsic(_ReturnAddress)

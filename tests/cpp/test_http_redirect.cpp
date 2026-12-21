@@ -11,7 +11,7 @@
 #include <iostream>
 #include <string>
 
-#include "infrastructure/http_redirect_rules.hpp"
+#include "infrastructure/runtime/http_redirect_rules.hpp"
 
 namespace {
 

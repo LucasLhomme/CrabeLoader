@@ -15,9 +15,9 @@
 #include <thread>
 
 #include "application/update_checker.hpp"
-#include "infrastructure/crash_handler.hpp"
-#include "infrastructure/crash_reporter.hpp"
-#include "infrastructure/update_services.hpp"
+#include "infrastructure/diagnostics/crash_handler.hpp"
+#include "infrastructure/diagnostics/crash_reporter.hpp"
+#include "infrastructure/runtime/update_services.hpp"
 #include "shared/logger.hpp"
 #include "shared/version.hpp"
 

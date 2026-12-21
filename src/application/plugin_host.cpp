@@ -20,10 +20,10 @@
 #include "application/loader.hpp"
 #include "domain/config.hpp"
 #include "domain/game_profile.hpp"
-#include "infrastructure/asi_loader.hpp"
-#include "infrastructure/crash_handler.hpp"
-#include "infrastructure/crash_reporter.hpp"
-#include "infrastructure/hook_registry.hpp"
+#include "infrastructure/runtime/asi_loader.hpp"
+#include "infrastructure/diagnostics/crash_handler.hpp"
+#include "infrastructure/diagnostics/crash_reporter.hpp"
+#include "infrastructure/hooking/hook_registry.hpp"
 #include "shared/logger.hpp"
 
 namespace crabe::application {

@@ -23,7 +23,7 @@
 #include "domain/dependency_resolver.hpp"
 #include "domain/mod_manifest.hpp"
 #include "domain/semver.hpp"
-#include "infrastructure/vfs_override_manager.hpp"
+#include "infrastructure/vfs/vfs_override_manager.hpp"
 
 namespace {
 

@@ -15,8 +15,8 @@
 #include <string>
 #include <vector>
 
-#include "infrastructure/fake_hook_backend.hpp"
-#include "infrastructure/hook_registry.hpp"
+#include "infrastructure/hooking/fake_hook_backend.hpp"
+#include "infrastructure/hooking/hook_registry.hpp"
 #include "shared/logger.hpp"
 
 namespace {

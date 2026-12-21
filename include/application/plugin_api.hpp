@@ -24,7 +24,7 @@
 #include <utility>
 #include <vector>
 
-#include "infrastructure/asi_loader.hpp"
+#include "infrastructure/runtime/asi_loader.hpp"
 #include "sdk/crabe_plugin.h"
 
 namespace crabe::application {

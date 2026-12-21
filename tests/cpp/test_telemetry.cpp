@@ -5,7 +5,7 @@
 #include <thread>
 #include <vector>
 
-#include "infrastructure/telemetry_monitor.hpp"
+#include "infrastructure/diagnostics/telemetry_monitor.hpp"
 #include "third_party/json.hpp"
 
 namespace {

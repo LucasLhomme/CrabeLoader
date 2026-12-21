@@ -205,45 +205,45 @@ set(CRABELOADER_CORE_SOURCES
     src/domain/update_check.cpp
 
     # Infrastructure Layer
-    src/infrastructure/crash_handler.cpp
-    src/infrastructure/crash_reporter.cpp
-    src/infrastructure/memory.cpp
-    src/infrastructure/game_profile_detect.cpp
-    src/infrastructure/hook.cpp
-    src/infrastructure/hook_registry.cpp
-    src/infrastructure/minhook_backend.cpp
-    src/infrastructure/code_cave.cpp
-    src/infrastructure/engine_actors.cpp
-    src/infrastructure/engine_avatar.cpp
-    src/infrastructure/engine_free_camera.cpp
-    src/infrastructure/engine_gateway.cpp
-    src/infrastructure/engine_kinematics.cpp
-    src/infrastructure/engine_meridian.cpp
-    src/infrastructure/engine_resolution.cpp
-    src/infrastructure/engine_startup.cpp
+    src/infrastructure/diagnostics/crash_handler.cpp
+    src/infrastructure/diagnostics/crash_reporter.cpp
+    src/infrastructure/hooking/memory.cpp
+    src/infrastructure/engine/game_profile_detect.cpp
+    src/infrastructure/hooking/hook.cpp
+    src/infrastructure/hooking/hook_registry.cpp
+    src/infrastructure/hooking/minhook_backend.cpp
+    src/infrastructure/hooking/code_cave.cpp
+    src/infrastructure/engine/engine_actors.cpp
+    src/infrastructure/engine/engine_avatar.cpp
+    src/infrastructure/engine/engine_free_camera.cpp
+    src/infrastructure/engine/engine_gateway.cpp
+    src/infrastructure/engine/engine_kinematics.cpp
+    src/infrastructure/engine/engine_meridian.cpp
+    src/infrastructure/engine/engine_resolution.cpp
+    src/infrastructure/engine/engine_startup.cpp
     src/infrastructure/patch/patch_resolution.cpp
     src/infrastructure/patch/patch_borderless.cpp
     src/infrastructure/patch/patch_keybind.cpp
     src/infrastructure/patch/patch_wwise_music.cpp
     src/infrastructure/patch/patch_bone_palette.cpp
     src/infrastructure/patch/patch_purecall_watch.cpp
-    src/infrastructure/engine_shaders.cpp
-    src/infrastructure/engine_asset_loader.cpp
-    src/infrastructure/engine_sky.cpp
-    src/infrastructure/engine_script_call.cpp
-    src/infrastructure/script_call.cpp
-    src/infrastructure/script_natives.cpp
-    src/infrastructure/message_hook.cpp
-    src/infrastructure/lua_call.cpp
-    src/infrastructure/lua_symbols.cpp
-    src/infrastructure/vfs_override_manager.cpp
-    src/infrastructure/vfs_hook.cpp
-    src/infrastructure/http_redirect_rules.cpp
-    src/infrastructure/http_redirect.cpp
-    src/infrastructure/update_services.cpp
-    src/infrastructure/loader_instance.cpp
-    src/infrastructure/asi_loader.cpp
-    src/infrastructure/entry_point_hook.cpp
+    src/infrastructure/engine/engine_shaders.cpp
+    src/infrastructure/engine/engine_asset_loader.cpp
+    src/infrastructure/engine/engine_sky.cpp
+    src/infrastructure/engine/engine_script_call.cpp
+    src/infrastructure/scripting/script_call.cpp
+    src/infrastructure/scripting/script_natives.cpp
+    src/infrastructure/hooking/message_hook.cpp
+    src/infrastructure/scripting/lua_call.cpp
+    src/infrastructure/scripting/lua_symbols.cpp
+    src/infrastructure/vfs/vfs_override_manager.cpp
+    src/infrastructure/vfs/vfs_hook.cpp
+    src/infrastructure/runtime/http_redirect_rules.cpp
+    src/infrastructure/runtime/http_redirect.cpp
+    src/infrastructure/runtime/update_services.cpp
+    src/infrastructure/runtime/loader_instance.cpp
+    src/infrastructure/runtime/asi_loader.cpp
+    src/infrastructure/hooking/entry_point_hook.cpp
 
     # Shared Layer
     src/shared/logger.cpp
@@ -339,7 +339,7 @@ endif()
 
 # The crash reporter's stack walk, symbol lookup and MiniDumpWriteDump. Needed
 # whether or not Dear ImGui is built, so it is stated outside the block below.
-# src/infrastructure/crash_reporter.cpp also carries a #pragma comment(lib) for
+# src/infrastructure/diagnostics/crash_reporter.cpp also carries a #pragma comment(lib) for
 # it, so that the test suite and the crash probe -- which compile that
 # translation unit without going through this target -- link it too.
 target_link_libraries(${PROJECT_NAME}
@@ -457,7 +457,7 @@ add_executable(test_vfs_override
     tests/cpp/test_vfs_override.cpp
     src/domain/config.cpp
     src/domain/game_profile.cpp
-    src/infrastructure/vfs_override_manager.cpp
+    src/infrastructure/vfs/vfs_override_manager.cpp
     src/shared/logger.cpp
     src/shared/version.cpp
 )
@@ -594,13 +594,13 @@ endif()
 add_executable(test_bone_palette
     tests/cpp/test_bone_palette.cpp
     src/infrastructure/patch/patch_bone_palette.cpp
-    src/infrastructure/hook.cpp
-    src/infrastructure/hook_registry.cpp
-    src/infrastructure/minhook_backend.cpp
-    src/infrastructure/code_cave.cpp
-    src/infrastructure/memory.cpp
-    src/infrastructure/crash_handler.cpp
-    src/infrastructure/crash_reporter.cpp
+    src/infrastructure/hooking/hook.cpp
+    src/infrastructure/hooking/hook_registry.cpp
+    src/infrastructure/hooking/minhook_backend.cpp
+    src/infrastructure/hooking/code_cave.cpp
+    src/infrastructure/hooking/memory.cpp
+    src/infrastructure/diagnostics/crash_handler.cpp
+    src/infrastructure/diagnostics/crash_reporter.cpp
     src/domain/config.cpp
     src/shared/logger.cpp
     src/shared/version.cpp
@@ -648,7 +648,7 @@ endif()
 
 add_executable(test_hook_registry
     tests/cpp/test_hook_registry.cpp
-    src/infrastructure/hook_registry.cpp
+    src/infrastructure/hooking/hook_registry.cpp
     src/shared/logger.cpp
 )
 target_include_directories(test_hook_registry PRIVATE
@@ -665,7 +665,7 @@ endif()
 
 add_executable(test_http_redirect
     tests/cpp/test_http_redirect.cpp
-    src/infrastructure/http_redirect_rules.cpp
+    src/infrastructure/runtime/http_redirect_rules.cpp
 )
 target_include_directories(test_http_redirect PRIVATE
     include
@@ -678,7 +678,7 @@ endif()
 
 add_executable(test_memory
     tests/cpp/test_memory.cpp
-    src/infrastructure/memory.cpp
+    src/infrastructure/hooking/memory.cpp
 )
 target_include_directories(test_memory PRIVATE
     include
@@ -716,7 +716,7 @@ endif()
 
 add_executable(crabe_fate
     tests/cpp/crabe_fate_main.cpp
-    src/infrastructure/vfs_override_manager.cpp
+    src/infrastructure/vfs/vfs_override_manager.cpp
     src/domain/dependency_resolver.cpp
     src/domain/mod_manifest.cpp
     src/domain/mod_id.cpp
@@ -747,7 +747,7 @@ endif()
 
 add_executable(test_telemetry
     tests/cpp/test_telemetry.cpp
-    src/infrastructure/telemetry_monitor.cpp
+    src/infrastructure/diagnostics/telemetry_monitor.cpp
 )
 target_include_directories(test_telemetry PRIVATE
     include
@@ -788,7 +788,7 @@ set(CRABE_INSTALLER_CORE_SOURCES
 add_executable(test_installer
     tests/cpp/test_installer.cpp
     ${CRABE_INSTALLER_CORE_SOURCES}
-    src/infrastructure/loader_instance.cpp
+    src/infrastructure/runtime/loader_instance.cpp
 )
 target_include_directories(test_installer PRIVATE
     include
@@ -808,10 +808,10 @@ endif()
 
 add_executable(test_hash_key_and_script_call
     tests/cpp/test_hash_key_and_script_call.cpp
-    src/infrastructure/script_call.cpp
-    src/infrastructure/crash_handler.cpp
-    src/infrastructure/crash_reporter.cpp
-    src/infrastructure/hook_registry.cpp
+    src/infrastructure/scripting/script_call.cpp
+    src/infrastructure/diagnostics/crash_handler.cpp
+    src/infrastructure/diagnostics/crash_reporter.cpp
+    src/infrastructure/hooking/hook_registry.cpp
     src/shared/logger.cpp
     src/shared/version.cpp
     "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
@@ -838,9 +838,9 @@ endif()
 
 add_executable(test_crash_reporter
     tests/cpp/test_crash_reporter.cpp
-    src/infrastructure/crash_reporter.cpp
-    src/infrastructure/crash_handler.cpp
-    src/infrastructure/hook_registry.cpp
+    src/infrastructure/diagnostics/crash_reporter.cpp
+    src/infrastructure/diagnostics/crash_handler.cpp
+    src/infrastructure/hooking/hook_registry.cpp
     src/shared/logger.cpp
     src/shared/version.cpp
     "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
@@ -915,7 +915,7 @@ add_executable(test_asi_plugins
     src/domain/mod_manifest.cpp
     src/domain/mod_id.cpp
     src/domain/semver.cpp
-    src/infrastructure/asi_loader.cpp
+    src/infrastructure/runtime/asi_loader.cpp
     src/application/plugin_api.cpp
     src/shared/loader_marker.cpp
     src/shared/logger.cpp
@@ -1035,7 +1035,7 @@ endif()
 add_executable(update_probe
     tests/cpp/update_probe.cpp
     src/application/update_checker.cpp
-    src/infrastructure/update_services.cpp
+    src/infrastructure/runtime/update_services.cpp
     src/domain/update_check.cpp
     src/domain/semver.cpp
     src/shared/logger.cpp

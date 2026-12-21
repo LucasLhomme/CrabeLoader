@@ -19,7 +19,7 @@
 #include <string_view>
 #include <type_traits>
 
-#include "infrastructure/script_call.hpp"
+#include "infrastructure/scripting/script_call.hpp"
 #include "shared/hash_key.hpp"
 
 namespace {
