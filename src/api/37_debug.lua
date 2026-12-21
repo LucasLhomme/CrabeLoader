@@ -1,0 +1,489 @@
+-- CrabeLoader
+-- File description:
+-- In-game map debugging utilities: waypoints, light watches, 3D wireframe overlays
+-- projected through Crabe.Camera.WorldToScreen, inspector hooks for zones/events,
+-- and an ImGui panel auto-registered under Crabe.Menu ("Dev / Map Debug").
+--
+-- Authors: @LucasLhomme
+
+Crabe = Crabe or {}
+Crabe.Debug = Crabe.Debug or {}
+
+local Debug = Crabe.Debug
+
+Debug._state = Debug._state or {
+    overlayEnabled = false,
+    panelOpen = false,
+    waypoints = {},
+    waypointOrder = {},
+    lightWatches = {},
+    lightOrder = {},
+    inspectors = {},
+    inspectorOrder = {},
+    skyInput = "Marvel_City",
+    skyDuration = 1.5,
+    spawnInput = "",
+    waypointName = "Point_1",
+    lightNameInput = "",
+    lightIntensityInput = 1.0,
+    lightFalloffInput = 15.0,
+    menuInstalled = false,
+}
+
+local function safePlayerPos(playerId)
+    if type(Game.GetAvatarHandle) ~= "function" or type(Game.ActorPosition) ~= "function" then
+        return nil
+    end
+    local okH, handle = pcall(Game.GetAvatarHandle, playerId)
+    if not okH or type(handle) ~= "number" or handle == 0 then return nil end
+    local okP, x, y, z = pcall(Game.ActorPosition, handle)
+    if not okP or not x then return nil end
+    return x, y, z, handle
+end
+
+local function safeCall(fn, ...)
+    if type(fn) ~= "function" then return nil end
+    local ok, a, b, c = pcall(fn, ...)
+    if not ok then return nil end
+    return a, b, c
+end
+
+-- Enables or disables the 3D wireframe debug overlay.
+function Debug.SetOverlayEnabled(enabled)
+    Debug.InstallMenu()
+    Debug._state.overlayEnabled = enabled == true
+    return Debug._state.overlayEnabled
+end
+
+-- Returns whether the 3D wireframe debug overlay is enabled.
+function Debug.IsOverlayEnabled()
+    return Debug._state.overlayEnabled == true
+end
+
+-- Opens or closes the ImGui Map Debug panel.
+function Debug.SetPanelOpen(open)
+    Debug.InstallMenu()
+    Debug._state.panelOpen = open == true
+    return Debug._state.panelOpen
+end
+
+-- Returns whether the ImGui Map Debug panel is open.
+function Debug.IsPanelOpen()
+    return Debug._state.panelOpen == true
+end
+
+-- Saves a named waypoint; defaults to current player position when coordinates are omitted.
+function Debug.SaveWaypoint(name, x, y, z)
+    if type(name) ~= "string" or name == "" then
+        error("Crabe.Debug.SaveWaypoint: name must be a non-empty string", 2)
+    end
+    if x == nil or y == nil or z == nil then
+        local px, py, pz = safePlayerPos()
+        if not px then return false, "player position unavailable" end
+        x, y, z = px, py, pz
+    end
+    local st = Debug._state
+    if not st.waypoints[name] then
+        st.waypointOrder[#st.waypointOrder + 1] = name
+    end
+    Debug.InstallMenu()
+    st.waypoints[name] = {
+        name = name,
+        x = x,
+        y = y,
+        z = z,
+        world = safeCall(Game.CurrentWorld) or "",
+        zone = safeCall(Game.CurrentZone) or "",
+    }
+    return true, st.waypoints[name]
+end
+
+-- Removes a saved waypoint by name.
+function Debug.RemoveWaypoint(name)
+    local st = Debug._state
+    if not st.waypoints[name] then return false end
+    st.waypoints[name] = nil
+    for i = #st.waypointOrder, 1, -1 do
+        if st.waypointOrder[i] == name then
+            table.remove(st.waypointOrder, i)
+        end
+    end
+    return true
+end
+
+-- Returns an ordered list of saved waypoint tables.
+function Debug.ListWaypoints()
+    local st = Debug._state
+    local out = {}
+    for _, name in ipairs(st.waypointOrder) do
+        if st.waypoints[name] then
+            out[#out + 1] = st.waypoints[name]
+        end
+    end
+    return out
+end
+
+-- Teleports the player avatar to a saved waypoint.
+function Debug.TeleportToWaypoint(name, playerId)
+    local wp = Debug._state.waypoints[name]
+    if not wp then return false, "unknown waypoint" end
+    local _, _, _, handle = safePlayerPos(playerId)
+    if not handle then return false, "no avatar" end
+    return Game.PlaceActor(handle, wp.x, wp.y, wp.z)
+end
+
+-- Adds a world light node name to the debug panel watch list.
+function Debug.AddLightWatch(name, intensity, falloff)
+    if type(name) ~= "string" or name == "" then
+        error("Crabe.Debug.AddLightWatch: name must be a non-empty string", 2)
+    end
+    local st = Debug._state
+    if not st.lightWatches[name] then
+        st.lightOrder[#st.lightOrder + 1] = name
+    end
+    Debug.InstallMenu()
+    st.lightWatches[name] = {
+        name = name,
+        intensity = tonumber(intensity) or 1.0,
+        falloff = tonumber(falloff) or 15.0,
+    }
+    return st.lightWatches[name]
+end
+
+-- Removes a watched light by name.
+function Debug.RemoveLightWatch(name)
+    local st = Debug._state
+    if not st.lightWatches[name] then return false end
+    st.lightWatches[name] = nil
+    for i = #st.lightOrder, 1, -1 do
+        if st.lightOrder[i] == name then
+            table.remove(st.lightOrder, i)
+        end
+    end
+    return true
+end
+
+-- Returns the ordered list of watched light entries.
+function Debug.ListLightWatches()
+    local st = Debug._state
+    local out = {}
+    for _, name in ipairs(st.lightOrder) do
+        if st.lightWatches[name] then
+            out[#out + 1] = st.lightWatches[name]
+        end
+    end
+    return out
+end
+
+-- Registers an inspector extension ({ drawPanel = fn(), drawOverlay = fn() }).
+-- Used by 34_zones.lua and 36_events_director.lua to stay decoupled from the UI.
+function Debug.RegisterInspector(id, provider)
+    if type(id) ~= "string" or id == "" then
+        error("Crabe.Debug.RegisterInspector: id must be a non-empty string", 2)
+    end
+    if type(provider) ~= "table" then
+        error("Crabe.Debug.RegisterInspector: provider must be a table", 2)
+    end
+    local st = Debug._state
+    if not st.inspectors[id] then
+        st.inspectorOrder[#st.inspectorOrder + 1] = id
+    end
+    Debug.InstallMenu()
+    st.inspectors[id] = provider
+    return provider
+end
+
+local function projectPoint(x, y, z)
+    if not Crabe.Camera or type(Crabe.Camera.WorldToScreen) ~= "function" then
+        return nil
+    end
+    local sx, sy, visible, depth = Crabe.Camera.WorldToScreen(x, y, z)
+    if sx == nil or depth == nil or depth <= 0.001 then
+        return nil
+    end
+    return sx, sy, visible, depth
+end
+
+local function drawLine3D(x1, y1, z1, x2, y2, z2, color, thickness)
+    local imgui = Crabe.ImGui
+    if not imgui or type(imgui.DrawLine) ~= "function" then return false end
+    local sx1, sy1, v1 = projectPoint(x1, y1, z1)
+    local sx2, sy2, v2 = projectPoint(x2, y2, z2)
+    if not sx1 or not sx2 or (not v1 and not v2) then return false end
+    imgui.DrawLine(sx1, sy1, sx2, sy2, color or 0xFF00FFFF, thickness or 1.5)
+    return true
+end
+
+-- Draws a 3D world-space label and small crosshair marker.
+function Debug.DrawMarker(x, y, z, label, color)
+    local imgui = Crabe.ImGui
+    if not imgui then return false end
+    local sx, sy, visible = projectPoint(x, y, z)
+    if not sx or not visible then return false end
+    local col = color or 0xFF00FFAA
+    if type(imgui.DrawCircle) == "function" then
+        imgui.DrawCircle(sx, sy, 4.0, col, 1.5)
+    end
+    if label and label ~= "" and type(imgui.DrawText) == "function" then
+        imgui.DrawText(sx + 8.0, sy - 6.0, tostring(label), col, 0, 0, 0, 0, 0xCC000000)
+    end
+    return true
+end
+
+-- Draws a 3D wireframe sphere (XZ, XY, YZ rings) using WorldToScreen + ImGui.DrawLine.
+function Debug.DrawSphereWireframe(cx, cy, cz, radius, color, segments, label)
+    local segs = segments or 16
+    local r = radius or 1.0
+    local col = color or 0xFF00FFAA
+    local drawn = 0
+    local step = (2.0 * math.pi) / segs
+    for i = 0, segs - 1 do
+        local a0 = i * step
+        local a1 = (i + 1) * step
+        local c0, s0 = math.cos(a0) * r, math.sin(a0) * r
+        local c1, s1 = math.cos(a1) * r, math.sin(a1) * r
+        if drawLine3D(cx + c0, cy, cz + s0, cx + c1, cy, cz + s1, col, 1.2) then drawn = drawn + 1 end
+        if drawLine3D(cx + c0, cy + s0, cz, cx + c1, cy + s1, cz, col, 1.0) then drawn = drawn + 1 end
+        if drawLine3D(cx, cy + c0, cz + s0, cx, cy + c1, cz + s1, col, 1.0) then drawn = drawn + 1 end
+    end
+    if label then
+        Debug.DrawMarker(cx, cy + r * 0.5, cz, label, col)
+    end
+    return drawn
+end
+
+-- Draws a 3D wireframe axis-aligned box centered at (cx, cy, cz) with half-extents (hx, hy, hz).
+function Debug.DrawBoxWireframe(cx, cy, cz, hx, hy, hz, color, label)
+    local col = color or 0xFFFFAA00
+    local corners = {
+        { cx - hx, cy - hy, cz - hz },
+        { cx + hx, cy - hy, cz - hz },
+        { cx + hx, cy - hy, cz + hz },
+        { cx - hx, cy - hy, cz + hz },
+        { cx - hx, cy + hy, cz - hz },
+        { cx + hx, cy + hy, cz - hz },
+        { cx + hx, cy + hy, cz + hz },
+        { cx - hx, cy + hy, cz + hz },
+    }
+    local edges = {
+        { 1, 2 }, { 2, 3 }, { 3, 4 }, { 4, 1 },
+        { 5, 6 }, { 6, 7 }, { 7, 8 }, { 8, 5 },
+        { 1, 5 }, { 2, 6 }, { 3, 7 }, { 4, 8 },
+    }
+    local drawn = 0
+    for _, e in ipairs(edges) do
+        local a, b = corners[e[1]], corners[e[2]]
+        if drawLine3D(a[1], a[2], a[3], b[1], b[2], b[3], col, 1.2) then
+            drawn = drawn + 1
+        end
+    end
+    if label then
+        Debug.DrawMarker(cx, cy + hy, cz, label, col)
+    end
+    return drawn
+end
+
+local function drawOverlay()
+    local st = Debug._state
+    if not st.overlayEnabled then return end
+    for _, name in ipairs(st.waypointOrder) do
+        local wp = st.waypoints[name]
+        if wp then
+            Debug.DrawMarker(wp.x, wp.y + 1.0, wp.z, "WP: " .. wp.name, 0xFF66CCFF)
+        end
+    end
+    for _, id in ipairs(st.inspectorOrder) do
+        local provider = st.inspectors[id]
+        if provider and type(provider.drawOverlay) == "function" then
+            pcall(provider.drawOverlay)
+        end
+    end
+end
+
+local function drawPanel()
+    local st = Debug._state
+    local imgui = Crabe.ImGui
+    if not st.panelOpen or not imgui or type(imgui.Begin) ~= "function" then return end
+
+    if type(imgui.SetNextWindowSize) == "function" then
+        imgui.SetNextWindowSize(420, 520, 2) -- FirstUseEver = 2
+    end
+    local visible, open = imgui.Begin("Crabe Map Debug", st.panelOpen)
+    st.panelOpen = open ~= false
+    if not visible then
+        imgui.End()
+        return
+    end
+
+    local px, py, pz = safePlayerPos()
+    local world = safeCall(Game.CurrentWorld) or "?"
+    local zone = safeCall(Game.CurrentZone) or "?"
+    imgui.Text(string.format("World: %s  |  Zone: %s", tostring(world), tostring(zone)))
+    if px then
+        imgui.Text(string.format("Player: %.2f, %.2f, %.2f", px, py, pz))
+    else
+        imgui.TextDisabled("Player: unavailable")
+    end
+
+    st.overlayEnabled = imgui.Checkbox("3D Wireframe Overlay", st.overlayEnabled)
+    if imgui.Button("TP to FreeCam") and Crabe.Camera and type(Crabe.Camera.MovePlayerToCamera) == "function" then
+        pcall(Crabe.Camera.MovePlayerToCamera)
+    end
+    imgui.Separator()
+
+    if imgui.BeginTabBar("CrabeMapDebugTabs") then
+        if imgui.BeginTabItem("Waypoints") then
+            local nameVal = imgui.InputText("Name", st.waypointName, 64)
+            st.waypointName = nameVal
+            if imgui.Button("Save Current Pos") and st.waypointName ~= "" then
+                Debug.SaveWaypoint(st.waypointName)
+            end
+            for _, name in ipairs(st.waypointOrder) do
+                local wp = st.waypoints[name]
+                if wp then
+                    imgui.Text(string.format("%s (%.1f, %.1f, %.1f)", wp.name, wp.x, wp.y, wp.z))
+                    imgui.SameLine()
+                    if imgui.Button("TP##wp_" .. wp.name) then
+                        Debug.TeleportToWaypoint(wp.name)
+                    end
+                    imgui.SameLine()
+                    if imgui.Button("Del##wp_" .. wp.name) then
+                        Debug.RemoveWaypoint(wp.name)
+                    end
+                end
+            end
+            imgui.EndTabItem()
+        end
+
+        if imgui.BeginTabItem("Sky & Lights") then
+            st.skyInput = imgui.InputText("Realm", st.skyInput, 64)
+            st.skyDuration = imgui.SliderFloat("Blend (s)", st.skyDuration, 0.0, 10.0)
+            if imgui.Button("Load Sky") and type(Game.LoadSkyDome) == "function" and st.skyInput ~= "" then
+                pcall(Game.LoadSkyDome, st.skyInput)
+            end
+            imgui.SameLine()
+            if imgui.Button("Blend Sky") and type(Game.BlendToSky) == "function" and st.skyInput ~= "" then
+                pcall(Game.BlendToSky, st.skyInput, st.skyDuration, { swapAtEnd = true })
+            end
+            imgui.Separator()
+            st.lightNameInput = imgui.InputText("Light Node", st.lightNameInput, 96)
+            if imgui.Button("Watch Light") and st.lightNameInput ~= "" then
+                Debug.AddLightWatch(st.lightNameInput, st.lightIntensityInput, st.lightFalloffInput)
+            end
+            for _, name in ipairs(st.lightOrder) do
+                local watch = st.lightWatches[name]
+                if watch then
+                    imgui.Text(watch.name)
+                    local newInt = imgui.SliderFloat("Int##" .. watch.name, watch.intensity, 0.0, 20.0)
+                    if newInt ~= watch.intensity then
+                        watch.intensity = newInt
+                        if type(Game.SetWorldPointLightIntensity) == "function" then
+                            pcall(Game.SetWorldPointLightIntensity, watch.name, newInt)
+                        end
+                    end
+                    local newFall = imgui.SliderFloat("Fall##" .. watch.name, watch.falloff, 0.0, 100.0)
+                    if newFall ~= watch.falloff then
+                        watch.falloff = newFall
+                        if type(Game.SetWorldLightFalloff) == "function" then
+                            pcall(Game.SetWorldLightFalloff, watch.name, newFall)
+                        end
+                    end
+                end
+            end
+            imgui.EndTabItem()
+        end
+
+        if imgui.BeginTabItem("Spawn") then
+            st.spawnInput = imgui.InputText("Actor Params", st.spawnInput, 128)
+            if imgui.Button("Spawn Near Player") and st.spawnInput ~= ""
+               and type(Game.SpawnActorNearPlayer) == "function" then
+                pcall(Game.SpawnActorNearPlayer, st.spawnInput, 1, 4)
+            end
+            imgui.EndTabItem()
+        end
+
+        for _, id in ipairs(st.inspectorOrder) do
+            local provider = st.inspectors[id]
+            if provider and type(provider.drawPanel) == "function" then
+                if imgui.BeginTabItem(provider.title or id) then
+                    pcall(provider.drawPanel)
+                    imgui.EndTabItem()
+                end
+            end
+        end
+        imgui.EndTabBar()
+    end
+
+    imgui.End()
+end
+
+-- Renders the active 3D debug overlay and/or ImGui debug panel for the current frame.
+function Debug.Draw()
+    drawOverlay()
+    drawPanel()
+end
+
+-- Registers the "Dev / Map Debug" submenu entries in Crabe.Menu (idempotent).
+function Debug.InstallMenu()
+    if Debug._state.menuInstalled then return true end
+    if not Crabe.Menu or type(Crabe.Menu.registerInCategory) ~= "function" then
+        return false
+    end
+    Debug._state.menuInstalled = true
+
+    local cat = "Dev / Map Debug"
+    Crabe.Menu.registerInCategory(cat, {
+        label = "Map Debug Panel",
+        toggle = true,
+        state = Debug._state.panelOpen,
+        onToggle = function(on)
+            Debug.SetPanelOpen(on)
+            return on and "Map Debug panel open" or "Map Debug panel closed"
+        end,
+    })
+    Crabe.Menu.registerInCategory(cat, {
+        label = "3D Wireframe Overlay",
+        toggle = true,
+        state = Debug._state.overlayEnabled,
+        onToggle = function(on)
+            Debug.SetOverlayEnabled(on)
+            return on and "3D overlay enabled" or "3D overlay disabled"
+        end,
+    })
+    Crabe.Menu.registerInCategory(cat, {
+        label = "Save Current Waypoint",
+        action = function()
+            local idx = #Debug._state.waypointOrder + 1
+            local ok, res = Debug.SaveWaypoint("WP_" .. idx)
+            if ok then
+                return string.format("Saved %s (%.1f, %.1f, %.1f)", res.name, res.x, res.y, res.z)
+            end
+            return "Failed: " .. tostring(res)
+        end,
+    })
+    Crabe.Menu.registerInCategory(cat, {
+        label = "Print Coords / World / Zone",
+        action = function()
+            local px, py, pz = safePlayerPos()
+            local world = safeCall(Game.CurrentWorld) or "?"
+            local zone = safeCall(Game.CurrentZone) or "?"
+            local msg = px
+                and string.format("World=%s Zone=%s Pos=(%.2f, %.2f, %.2f)", world, zone, px, py, pz)
+                or string.format("World=%s Zone=%s Pos=unavailable", world, zone)
+            if Crabe.write then Crabe.write(msg) end
+            return msg
+        end,
+    })
+    Crabe.Menu.registerInCategory(cat, {
+        label = "Teleport to FreeCam",
+        action = function()
+            if not Crabe.Camera or type(Crabe.Camera.MovePlayerToCamera) ~= "function" then
+                return "FreeCam unavailable"
+            end
+            local ok, err = Crabe.Camera.MovePlayerToCamera()
+            return ok and "Teleported to FreeCam" or ("Failed: " .. tostring(err))
+        end,
+    })
+    return true
+end
+

@@ -113,6 +113,9 @@ function Crabe.Mod.dispatchDraw()
             runLifecycleCallback(ownerOf(mod, i), "onDraw", mod.onDraw)
         end
     end
+    if Crabe.Debug and type(Crabe.Debug.Draw) == "function" then
+        pcall(Crabe.Debug.Draw)
+    end
 end
 
 -- Dispatches onShutdown callback to all mods and resets state.

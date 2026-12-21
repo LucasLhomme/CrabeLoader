@@ -871,3 +871,132 @@ function Game.CancelSkyBlend() end
 ---@param options? SkyBlendOptions|fun(ok: boolean, realmName: string)
 ---@return boolean ok
 function Game.BlendToSky(realmName, duration, options) end
+
+--------------------------------------------------------------------------------
+-- WorldToScreen & Map Debug Overlay (src/api/26_camera.lua, src/api/37_debug.lua)
+--------------------------------------------------------------------------------
+
+--- Projects a 3D world point to normalized screen coordinates (u, v in [0..1]).
+---@param x number
+---@param y number
+---@param z number
+---@param playerId? number
+---@return number? u
+---@return number? v
+---@return boolean? visible
+---@return number? depth
+function Crabe.Camera.WorldToScreenNormalized(x, y, z, playerId) end
+
+--- Projects a 3D world point to screen pixel coordinates using Crabe.ImGui.GetDisplaySize().
+---@param x number
+---@param y number
+---@param z number
+---@param playerId? number
+---@return number? sx
+---@return number? sy
+---@return boolean? visible
+---@return number? depth
+function Crabe.Camera.WorldToScreen(x, y, z, playerId) end
+
+---@class DebugWaypoint
+---@field public name string
+---@field public x number
+---@field public y number
+---@field public z number
+---@field public world string
+---@field public zone string
+
+---@class DebugInspectorProvider
+---@field public title? string
+---@field public drawPanel? fun()
+---@field public drawOverlay? fun()
+
+---@class CrabeDebug
+Crabe.Debug = {}
+
+---@param enabled boolean
+---@return boolean
+function Crabe.Debug.SetOverlayEnabled(enabled) end
+
+---@return boolean
+function Crabe.Debug.IsOverlayEnabled() end
+
+---@param open boolean
+---@return boolean
+function Crabe.Debug.SetPanelOpen(open) end
+
+---@return boolean
+function Crabe.Debug.IsPanelOpen() end
+
+---@param name string
+---@param x? number
+---@param y? number
+---@param z? number
+---@return boolean ok
+---@return DebugWaypoint|string result
+function Crabe.Debug.SaveWaypoint(name, x, y, z) end
+
+---@param name string
+---@return boolean removed
+function Crabe.Debug.RemoveWaypoint(name) end
+
+---@return DebugWaypoint[]
+function Crabe.Debug.ListWaypoints() end
+
+---@param name string
+---@param playerId? number
+---@return boolean ok
+---@return string? err
+function Crabe.Debug.TeleportToWaypoint(name, playerId) end
+
+---@param name string
+---@param intensity? number
+---@param falloff? number
+---@return table
+function Crabe.Debug.AddLightWatch(name, intensity, falloff) end
+
+---@param name string
+---@return boolean
+function Crabe.Debug.RemoveLightWatch(name) end
+
+---@return table[]
+function Crabe.Debug.ListLightWatches() end
+
+---@param id string
+---@param provider DebugInspectorProvider
+---@return DebugInspectorProvider
+function Crabe.Debug.RegisterInspector(id, provider) end
+
+---@param x number
+---@param y number
+---@param z number
+---@param label? string
+---@param color? number
+---@return boolean
+function Crabe.Debug.DrawMarker(x, y, z, label, color) end
+
+---@param cx number
+---@param cy number
+---@param cz number
+---@param radius number
+---@param color? number
+---@param segments? number
+---@param label? string
+---@return number linesDrawn
+function Crabe.Debug.DrawSphereWireframe(cx, cy, cz, radius, color, segments, label) end
+
+---@param cx number
+---@param cy number
+---@param cz number
+---@param hx number
+---@param hy number
+---@param hz number
+---@param color? number
+---@param label? string
+---@return number linesDrawn
+function Crabe.Debug.DrawBoxWireframe(cx, cy, cz, hx, hy, hz, color, label) end
+
+function Crabe.Debug.Draw() end
+
+---@return boolean
+function Crabe.Debug.InstallMenu() end

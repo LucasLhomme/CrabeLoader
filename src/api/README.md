@@ -37,6 +37,7 @@ Numbered Lua 5.1 modules embedded into `include/application/embedded_api.hpp` in
 | `30_choreographies.lua` | Generated catalog of shipping animation names and playback helper. |
 | `31_combat.lua` | Radial area damage using the engine's own damage path. |
 | `33_lights.lua` | World light intensity/color/falloff controls and smooth sky realm blending. |
+| `37_debug.lua` | Map debug panel, waypoints, light watches, inspector hooks, and 3D wireframe overlay. |
 
 ## System, Hooks, VFS & Plugins (`20..22`, `24`, `28`, `32`)
 

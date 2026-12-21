@@ -320,6 +320,32 @@ namespace {
         return 3;
     }
 
+    // Crabe._worldToScreen(x, y, z, width, height, playerId) -> sx, sy, visible, depth, or nil.
+    int __cdecl nativeWorldToScreen(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        if (!lua.hasReturnSupport()) return 0;
+
+        const crabe::infrastructure::EngineKinematics::Position world{
+            static_cast<float>(lua.argToNumber(L, 1, 0.0)),
+            static_cast<float>(lua.argToNumber(L, 2, 0.0)),
+            static_cast<float>(lua.argToNumber(L, 3, 0.0)),
+        };
+        const auto width = static_cast<float>(lua.argToNumber(L, 4, 1.0));
+        const auto height = static_cast<float>(lua.argToNumber(L, 5, 1.0));
+        const int playerId = static_cast<int>(lua.argToNumber(L, 6, 0.0));
+
+        const auto projected =
+            crabe::infrastructure::EngineKinematics::get().worldToScreen(world, width, height, playerId);
+        if (!projected) return 0;
+
+        lua.pushNumber(L, static_cast<double>(projected->x));
+        lua.pushNumber(L, static_cast<double>(projected->y));
+        lua.pushBoolean(L, projected->visible);
+        lua.pushNumber(L, static_cast<double>(projected->depth));
+        return 4;
+    }
+
     // Crabe._actorPosition(actorHandle) -> x, y, z of that actor, or nothing when the
     // handle names no kinematic actor.
     int __cdecl nativeActorPosition(void* L)
@@ -1200,6 +1226,7 @@ bool crabe::lua_runtime::registerNatives(void* L)
         { "_engineFreeCameraActive", &nativeEngineFreeCameraActive },
         { "_engineSceneGeneration", &nativeEngineSceneGeneration },
         { "_cameraEye",             &nativeCameraEye },
+        { "_worldToScreen",         &nativeWorldToScreen },
         { "_actorPlace",            &nativeActorPlace },
         { "_actorPosition",         &nativeActorPosition },
         { "_actorCreate",           &nativeActorCreate },
