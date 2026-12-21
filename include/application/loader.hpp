@@ -3,7 +3,7 @@
 ** File description:
 ** Owns the loader lifecycle: Lua state adoption, keybind registration, and the mod work queue.
 ** Everything here runs on the game script thread; the render thread never enters this header.
-** Discovers no mod and orders none -- that is domain/mod_manager.hpp.
+** Discovers no mod and orders none -- that is application/mod_manager.hpp.
 **
 ** Authors: @LucasLhomme
 */
