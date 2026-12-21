@@ -28,6 +28,8 @@
 #include "infrastructure/entry_point_hook.hpp"
 #include "infrastructure/hook_registry.hpp"
 #include "infrastructure/loader_instance.hpp"
+#include "infrastructure/vfs_hook.hpp"
+#include "infrastructure/vfs_override_manager.hpp"
 #include "presentation/render_hook.hpp"
 
 namespace {
@@ -85,6 +87,7 @@ namespace {
     bool g_asiOnScriptThread = false;
     std::filesystem::path g_gameRoot;
     std::once_flag g_asiOnce;
+    std::once_flag g_vfsOnce;
 }
 
 // Reserves the core Lua hook targets in HookRegistry before any .asi plugin can run.
@@ -132,11 +135,27 @@ void loadAsiPlugins() {
     });
 }
 
+// Indexes VFS mod overrides and installs Win32 file hooks once, outside the loader lock.
+void initEarlyVfs() {
+    std::call_once(g_vfsOnce, [] {
+        crabe::infrastructure::CrashReporter::pushBreadcrumb("main: early VFS init");
+        const std::filesystem::path root =
+            g_gameRoot.empty() ? executableDirectory() : g_gameRoot;
+        crabe::infrastructure::VfsOverrideManager::get().initialize(root);
+        if (!crabe::infrastructure::VfsHook::get().initialize()) {
+            crabe::shared::Logger::getInstance().warning(
+                "main: early VFS hook installation failed; Loader::initialize() will retry.");
+        }
+    });
+}
+
 // Called by the bootstrap dinput8.dll right after it loaded this file at the game's entry point, outside
-// the loader lock and before any game code: the .asi plugins load there and then, as they expect to.
+// the loader lock and before any game code: VFS hooks and .asi plugins start synchronously before game I/O.
 extern "C" __declspec(dllexport) void __cdecl CrabeLoaderBootstrap() {
-    if (!g_forwardOnly)
+    if (!g_forwardOnly) {
+        initEarlyVfs();
         loadAsiPlugins();
+    }
 }
 
 void initMain() {
@@ -144,6 +163,7 @@ void initMain() {
         crabe::infrastructure::ThreadRole::Script);
     crabe::infrastructure::CrashReporter::pushBreadcrumb("main: script thread started");
 
+    initEarlyVfs();
     initCrashReporting();
 
     if (g_asiOnScriptThread)

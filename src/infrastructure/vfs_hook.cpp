@@ -156,7 +156,8 @@ VfsHook& VfsHook::get() noexcept
 // Installs the Win32 filesystem API hooks.
 bool VfsHook::initialize()
 {
-    if (_initialized)
+    std::lock_guard<std::mutex> lock(_initMutex);
+    if (_initialized.load(std::memory_order_relaxed))
         return true;
 
     crabe::shared::Logger& logger = crabe::shared::Logger::getInstance();
@@ -198,7 +199,7 @@ bool VfsHook::initialize()
         }
     }
 
-    _initialized = true;
+    _initialized.store(true, std::memory_order_release);
     logger.info("VfsHook: CreateFile, GetFileAttributes and FindFirstFile detours successfully installed.");
     return true;
 }
@@ -206,7 +207,8 @@ bool VfsHook::initialize()
 // Uninstalls all active Win32 filesystem hooks.
 void VfsHook::uninitialize()
 {
-    if (!_initialized)
+    std::lock_guard<std::mutex> lock(_initMutex);
+    if (!_initialized.load(std::memory_order_relaxed))
         return;
 
     _hookCreateFileA.remove();
@@ -216,14 +218,14 @@ void VfsHook::uninitialize()
     _hookFindFirstFileA.remove();
     _hookFindFirstFileExA.remove();
     _hookFindFirstFileExW.remove();
-    _initialized = false;
+    _initialized.store(false, std::memory_order_release);
     crabe::shared::Logger::getInstance().info("VfsHook: Win32 file detours uninstalled.");
 }
 
 // Checks whether the filesystem hooks are currently installed.
 bool VfsHook::isHooked() const noexcept
 {
-    return _initialized;
+    return _initialized.load(std::memory_order_acquire);
 }
 
 // Enables or disables diagnostic texture file tracing.

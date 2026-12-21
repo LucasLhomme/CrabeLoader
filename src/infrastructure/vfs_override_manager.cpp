@@ -11,6 +11,7 @@
 #include "infrastructure/vfs_override_manager.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <fstream>
 #include <system_error>
@@ -21,19 +22,11 @@
 
 namespace crabe::infrastructure {
 
-// Returns the singleton instance of VfsOverrideManager.
-VfsOverrideManager& VfsOverrideManager::get() noexcept
-{
-    static VfsOverrideManager instance;
-    return instance;
-}
+namespace {
 
-// Normalizes a path into a canonical virtual asset key.
-std::string VfsOverrideManager::normalizeVirtualPath(std::string_view path) noexcept
+// Lowercases, converts backslashes to forward slashes, trims whitespace, and deduplicates slashes.
+std::string canonicalizeSeparatorsAndCase(std::string_view path) noexcept
 {
-    if (path.empty())
-        return {};
-
     std::string normalized;
     normalized.reserve(path.size());
 
@@ -44,35 +37,12 @@ std::string VfsOverrideManager::normalizeVirtualPath(std::string_view path) noex
             normalized.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
     }
 
-    size_t start = normalized.find_first_not_of(" \t\r\n");
+    const size_t start = normalized.find_first_not_of(" \t\r\n");
     if (start == std::string::npos)
         return {};
 
-    size_t end = normalized.find_last_not_of(" \t\r\n");
+    const size_t end = normalized.find_last_not_of(" \t\r\n");
     normalized = normalized.substr(start, end - start + 1);
-
-    constexpr std::string_view kAssetsToken = "/assets/";
-    size_t assetsPos = normalized.find(kAssetsToken);
-    if (assetsPos != std::string::npos) {
-        normalized = normalized.substr(assetsPos + kAssetsToken.size());
-    } else if (normalized.starts_with("assets/")) {
-        normalized = normalized.substr(7);
-    } else if (normalized.size() >= 2 && normalized[1] == ':') {
-        if (normalized.find("/mods/") != std::string::npos)
-            return {};
-        size_t lastSlash = normalized.rfind('/');
-        if (lastSlash != std::string::npos && lastSlash + 1 < normalized.size())
-            normalized = normalized.substr(lastSlash + 1);
-    }
-
-    while (normalized.starts_with("./"))
-        normalized.erase(0, 2);
-
-    while (normalized.starts_with('/'))
-        normalized.erase(0, 1);
-
-    while (normalized.ends_with('/'))
-        normalized.pop_back();
 
     std::string deduplicated;
     deduplicated.reserve(normalized.size());
@@ -91,15 +61,97 @@ std::string VfsOverrideManager::normalizeVirtualPath(std::string_view path) noex
     return deduplicated;
 }
 
+// Known root-relative directories whose path prefix must be preserved on drive-letter paths.
+constexpr std::array<std::string_view, 4> kPreservedRootPrefixes = {
+    "/sound/",
+    "/dialog/",
+    "/streams/",
+    "/bundles/",
+};
+
+} // namespace
+
+// Returns the singleton instance of VfsOverrideManager.
+VfsOverrideManager& VfsOverrideManager::get() noexcept
+{
+    static VfsOverrideManager instance;
+    return instance;
+}
+
+// Normalizes a path into a canonical virtual asset key.
+std::string VfsOverrideManager::normalizeVirtualPath(std::string_view path) noexcept
+{
+    if (path.empty())
+        return {};
+
+    std::string normalized = canonicalizeSeparatorsAndCase(path);
+    if (normalized.empty())
+        return {};
+
+    while (normalized.starts_with("./"))
+        normalized.erase(0, 2);
+
+    constexpr std::string_view kAssetsToken = "/assets/";
+    const size_t assetsPos = normalized.find(kAssetsToken);
+    if (assetsPos != std::string::npos) {
+        normalized = normalized.substr(assetsPos + kAssetsToken.size());
+    } else if (normalized.starts_with("assets/")) {
+        normalized = normalized.substr(7);
+    } else if (normalized.size() >= 2 && normalized[1] == ':') {
+        if (normalized.find("/mods/") != std::string::npos)
+            return {};
+
+        // Preserve distinguishing relative subpaths (e.g. bundles/_root_.zip vs _root_.zip,
+        // sound/dialog/..., sound/streams/..., sound/init.bnk) instead of collapsing to basename.
+        bool preserved = false;
+        for (const std::string_view prefix : kPreservedRootPrefixes) {
+            const size_t pos = normalized.rfind(prefix);
+            if (pos != std::string::npos) {
+                normalized = normalized.substr(pos + 1);
+                preserved = true;
+                break;
+            }
+        }
+        if (!preserved) {
+            const size_t lastSlash = normalized.rfind('/');
+            if (lastSlash != std::string::npos && lastSlash + 1 < normalized.size())
+                normalized = normalized.substr(lastSlash + 1);
+        }
+    }
+
+    while (normalized.starts_with("./"))
+        normalized.erase(0, 2);
+
+    while (normalized.starts_with('/'))
+        normalized.erase(0, 1);
+
+    while (normalized.ends_with('/'))
+        normalized.pop_back();
+
+    return normalized;
+}
+
 // Initializes the VFS override manager with the root directory of the game.
 void VfsOverrideManager::initialize(const std::filesystem::path& gameRoot)
 {
-    std::unique_lock<std::shared_mutex> lock(_mutex);
-    _gameRoot = gameRoot;
-    std::filesystem::path modsFolder = gameRoot / "mods";
+    std::filesystem::path modsFolder;
+    {
+        std::unique_lock<std::shared_mutex> lock(_mutex);
+        _gameRoot = gameRoot;
+        _normalizedGameRoot = canonicalizeSeparatorsAndCase(gameRoot.generic_string());
+        while (_normalizedGameRoot.ends_with('/'))
+            _normalizedGameRoot.pop_back();
+        modsFolder = gameRoot / "mods";
+    }
 
-    lock.unlock();
     scanModsDirectory(modsFolder);
+    _initialized.store(true, std::memory_order_release);
+}
+
+// Returns whether initial indexing via initialize() has completed.
+bool VfsOverrideManager::isInitialized() const noexcept
+{
+    return _initialized.load(std::memory_order_acquire);
 }
 
 // Scans the mods directory recursively to index asset overrides.
@@ -268,48 +320,62 @@ bool VfsOverrideManager::resolve(std::string_view requestedPath,
         return found;
     };
 
-    std::string key = normalizeVirtualPath(requestedPath);
+    std::shared_lock<std::shared_mutex> lock(_mutex);
+
+    std::string key;
+    if (!_normalizedGameRoot.empty() && requestedPath.size() >= 2 && requestedPath[1] == ':') {
+        const std::string raw = canonicalizeSeparatorsAndCase(requestedPath);
+        if (raw.size() > _normalizedGameRoot.size() + 1 &&
+            raw.starts_with(_normalizedGameRoot) &&
+            raw[_normalizedGameRoot.size()] == '/') {
+            const std::string_view relative = std::string_view(raw).substr(_normalizedGameRoot.size() + 1);
+            if (relative.starts_with("mods/"))
+                return updateCache(false);
+            key = normalizeVirtualPath(relative);
+        } else {
+            key = normalizeVirtualPath(raw);
+        }
+    } else {
+        key = normalizeVirtualPath(requestedPath);
+    }
+
     if (key.empty())
         return updateCache(false);
 
-    std::shared_lock<std::shared_mutex> lock(_mutex);
-    auto it = _overrides.find(key);
-    if (it != _overrides.end()) {
+    auto tryLookup = [&](const std::string& candidate) -> bool {
+        auto it = _overrides.find(candidate);
+        if (it == _overrides.end())
+            return false;
         _hitCount.fetch_add(1, std::memory_order_relaxed);
         ++it->second.hitCount;
         outPhysicalPath = it->second.physicalPath;
 
         std::lock_guard<std::mutex> lastLock(_lastRedirectedMutex);
-        _lastRedirected = key;
+        _lastRedirected = candidate;
+        return true;
+    };
+
+    if (tryLookup(key))
         return updateCache(true);
+
+    // Wwise dialogue and streamed media live under sound/ in the PC asset layout;
+    // alias dialog/... and streams/... lookups to sound/dialog/... and sound/streams/...
+    if (key.starts_with("dialog/") || key.starts_with("streams/")) {
+        const std::string soundKey = "sound/" + key;
+        if (tryLookup(soundKey))
+            return updateCache(true);
     }
 
     if (key.ends_with(".tbody")) {
         const size_t lastSlash = key.rfind('/');
         const std::string filename = (lastSlash != std::string::npos) ? key.substr(lastSlash + 1) : key;
 
-        auto itFn = _overrides.find(filename);
-        if (itFn != _overrides.end()) {
-            _hitCount.fetch_add(1, std::memory_order_relaxed);
-            ++itFn->second.hitCount;
-            outPhysicalPath = itFn->second.physicalPath;
-
-            std::lock_guard<std::mutex> lastLock(_lastRedirectedMutex);
-            _lastRedirected = filename;
+        if (tryLookup(filename))
             return updateCache(true);
-        }
 
         const std::string texKey = "textures/" + filename;
-        auto itTex = _overrides.find(texKey);
-        if (itTex != _overrides.end()) {
-            _hitCount.fetch_add(1, std::memory_order_relaxed);
-            ++itTex->second.hitCount;
-            outPhysicalPath = itTex->second.physicalPath;
-
-            std::lock_guard<std::mutex> lastLock(_lastRedirectedMutex);
-            _lastRedirected = texKey;
+        if (tryLookup(texKey))
             return updateCache(true);
-        }
     }
 
     return updateCache(false);
@@ -418,6 +484,9 @@ void VfsOverrideManager::clear() noexcept
 {
     std::unique_lock<std::shared_mutex> lock(_mutex);
     _overrides.clear();
+    _gameRoot.clear();
+    _normalizedGameRoot.clear();
+    _initialized.store(false, std::memory_order_release);
     _resolutionCount.store(0, std::memory_order_relaxed);
     _hitCount.store(0, std::memory_order_relaxed);
 

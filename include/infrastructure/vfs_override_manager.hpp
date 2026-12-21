@@ -47,6 +47,9 @@ public:
     // Discovers and indexes all loose asset overrides found inside the mods directory.
     void initialize(const std::filesystem::path& gameRoot);
 
+    // Returns whether initial indexing via initialize() has completed.
+    [[nodiscard]] bool isInitialized() const noexcept;
+
     // Recursively indexes all loose asset files present within subfolders of modsFolder.
     void scanModsDirectory(const std::filesystem::path& modsFolder);
 
@@ -98,6 +101,8 @@ private:
     mutable std::unordered_map<std::string, std::optional<std::filesystem::path>, string_hash, std::equal_to<>> _fastCache;
     std::unordered_map<std::string, OverrideEntry> _overrides;
     std::filesystem::path _gameRoot;
+    std::string _normalizedGameRoot;
+    std::atomic<bool> _initialized{false};
     mutable std::atomic<std::size_t> _resolutionCount{0};
     mutable std::atomic<std::size_t> _hitCount{0};
     mutable std::string _lastRedirected;
