@@ -283,3 +283,20 @@ You do not need to restart the game to test your code changes!
 3. Switch back to *Disney Infinity 3.0* and press **`F4`**.
 4. CrabeLoader cleanly invokes `onShutdown` on all active mods, flushes the registry, and re-initializes all mods from disk in less than 50 milliseconds.
 5. Press **`Insert`** at any time to open the developer debug console and test live Lua snippets.
+
+---
+
+## 9. Testing Against an Isolated Clean Install
+
+To test a packaged mod without touching your main game folder, build an isolated copy with `tools/build_clean_install.py`. It uses NTFS hard links (falling back to copying across volumes), writes `steam_appid.txt`, and optionally overlays a mod archive while checking for unsafe paths:
+
+```text
+python tools/build_clean_install.py --src <vanilla_game_dir> --dest <clean_install_dir>
+python tools/build_clean_install.py --src <vanilla_game_dir> --dest <clean_install_dir> --mod-zip <mod.zip>
+python tools/build_clean_install.py --src <vanilla_game_dir> --dest <clean_install_dir> --dry-run
+```
+
+Useful options:
+* `--steam-appid <id>`: App ID written to `steam_appid.txt` (default `541670`).
+* `--force`: Allow writing into a non-empty destination directory (overwrites colliding files while breaking hard links so `--src` stays untouched).
+* `--dry-run`: Validate inputs and preview counts without modifying the filesystem.
