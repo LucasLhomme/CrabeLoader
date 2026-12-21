@@ -123,7 +123,7 @@ namespace crabe::infrastructure {
         [[nodiscard]] std::expected<std::string, std::string> readBody(HINTERNET request)
         {
             std::string body;
-            for (;;) {
+            while (true) {
                 DWORD available = 0;
                 if (!WinHttpQueryDataAvailable(request, &available))
                     return std::unexpected(failure("WinHttpQueryDataAvailable"));
