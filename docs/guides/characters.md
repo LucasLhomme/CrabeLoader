@@ -118,10 +118,10 @@ igp_custom_skus = true
 
 ## 6. How Character Swapping Works in Mods
 
-In mod menus such as **CrabeMenu**, characters can be spawned or swapped using two engine routes:
+In Lua mods and mod menus such as **CrabeMenu**, use **`Game.SetCharacter(sku, method, playerId)`** (`src/api/11_avatar.lua`):
 
-1. **`loadout` Route (Recommended):** Calls the game's internal `Game.SetPlayerCharacter(playerId, skuId)` or `Avatar_ChangeAvatar(skuId)`. This cleans up active buffs, reloads the weapon loadout, and rebuilds the skill tree properly.
-2. **`legacy` Route:** Directly invokes the low-level actor spawn routines `Player_SpawnAvatar(name, x, y, z)`. Used when spawning AI companions or boss entities.
+1. **`loadout` route (default / recommended):** Swaps the character cleanly through the loadout/avatar path, reloading weapons and skill tree progression.
+2. **`legacy` route:** Invokes the legacy avatar swap routine directly when needed for alternate workflows.
 
 ---
 

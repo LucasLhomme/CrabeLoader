@@ -76,6 +76,7 @@ profile   = "default"  # Active mod profile from [profiles.*]
 
 [display]
 windowMode = "borderless" # "borderless" | "windowed" (hot-toggle with Alt+Enter)
+frameLimit = 0            # max frames per second, 0 = unlimited
 
 [keybinds]
 hotReload  = "F4"      # Reloads every active mod from disk
@@ -83,6 +84,22 @@ devOverlay = "Insert"  # Toggles the ImGui developer overlay / console
 
 [updates]
 check = true           # Checks GitHub at launch for new stable releases (non-blocking)
+
+[startup]
+skipLogos = false      # true = skip the Avalanche, Disney, Lucasfilm and Marvel logo movies
+
+[fixes]
+igp_custom_skus = true # Classify registered custom character SKUs as avatar figures
+watch_purecall  = true # Log caller RVA and backtrace when CRT _purecall (R6025) fires
+
+[vfs]
+loose_over_packed = true # Serve loose mod files ahead of packed .zip archives
+
+[audio]
+fix_music_streams = true # Prevent seek-starvation silence on custom PCM/ADPCM music streams
+
+[render]
+fix_bone_palette = true # Widen compute skinning bone palette cb4[400] -> cb4[1024] (256 bones)
 
 [plugins]
 asi  = true            # Loads native .asi plugins before the game starts
@@ -109,11 +126,23 @@ enabled = ["*"]
   * `profile`: Active profile key (`"default"`). References a matching `[profiles.<name>]` section.
 * **`[display]`**
   * `windowMode`: Window presentation mode (`"borderless"` or `"windowed"`). Pressing `Alt + Enter` in-game toggles between them and persists the choice.
+  * `frameLimit`: Maximum frames per second (`0` = unlimited).
 * **`[keybinds]`**
   * `hotReload`: Virtual key name for reloading all scripts and VFS overrides in real-time (default: `"F4"`).
   * `devOverlay`: Virtual key name for toggling the native ImGui developer console (default: `"Insert"`).
 * **`[updates]`**
   * `check`: When `true`, CrabeLoader queries the GitHub Releases API in the background on startup. If a newer stable release is found, a non-blocking prompt is shown. Set to `false` to disable network access entirely.
+* **`[startup]`**
+  * `skipLogos`: When `true`, skips the Avalanche, Disney, Lucasfilm, and Marvel logo movies at launch (default: `false`).
+* **`[fixes]`**
+  * `igp_custom_skus`: Classifies registered custom character SKUs as avatar figures (default: `true`).
+  * `watch_purecall`: Logs caller RVA and backtrace when CRT `_purecall` (`R6025`) fires (default: `true`).
+* **`[vfs]`**
+  * `loose_over_packed`: Serves loose mod files ahead of packed `.zip` archives via `OpenGenieFile` (default: `true`).
+* **`[audio]`**
+  * `fix_music_streams`: Prevents seek-starvation silence on custom PCM/ADPCM music streams (default: `true`).
+* **`[render]`**
+  * `fix_bone_palette`: Widens the compute skinning bone palette from `cb4[400]` to `cb4[1024]` (256 bones, default: `true`).
 * **`[plugins]`**
   * `asi`: When `false`, no `.asi` plugin is loaded; each one found is still listed in `loader.log` as skipped.
   * `skip`: Array of `.asi` file names never to load, compared without regard to case or folder. A `crabe.toml` without a `[plugins]` section loads every plugin.

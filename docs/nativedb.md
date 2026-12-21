@@ -36,17 +36,9 @@ What differs is game-side Lua (890 vs 622 functions) and which **UI screen objec
 
 Everything below is a native the *game engine* registered in `_G` — CrabeLoader only wraps it. `Crabe.*` is different: it is CrabeLoader's own API, and most of it (`Crabe.dump.*`, `Crabe.log`, …) is pure Lua with no engine involvement at all.
 
-One exception: `Crabe.SetWindowMode`/`Crabe.GetWindowMode` (`src/api/05_window.lua`) wrap `Crabe._setWindowModeNative`, a real C++ function registered with `lua_pushcclosure` (`LuaRuntime::registerNatives`, `src/lua_runtime.cpp`) — not a wrapper around a game native, because no native anywhere in this dump exposes window/fullscreen/display state (exhaustive search: zero hits for `window`/`fullscreen`/`display`/`borderless`). It exists because Win32 window styling can only happen from C++, where `RenderHook` already holds the real `HWND`. Any future loader-side (as opposed to game-side) capability follows the same `_underscorePrefixed` native + ergonomic Lua wrapper pattern.
+One exception: `Crabe.SetWindowMode`/`Crabe.GetWindowMode` (`src/api/00_core.lua`) wrap `Crabe._setWindowModeNative`, a real C++ function registered with `lua_pushcclosure` (`LuaRuntime::registerNatives`, `src/application/scripting/lua_runtime.cpp`) — not a wrapper around a game native, because no native anywhere in this dump exposes window/fullscreen/display state (exhaustive search: zero hits for `window`/`fullscreen`/`display`/`borderless`). It exists because Win32 window styling can only happen from C++, where `RenderHook` already holds the real `HWND`. Any future loader-side (as opposed to game-side) capability follows the same `_underscorePrefixed` native + ergonomic Lua wrapper pattern.
 
-`Crabe.inspect.*` (`src/api/40_inspect.lua`) follows that same pattern over a second set of C++ natives, and answers a question this database cannot: *what does a native actually compile to*. It reads the game's own memory — find a string, find the code that pushes it, read bytes, list a function's `call` targets — so the binary can be explored from the console instead of rebuilding the loader per question:
-
-```
-=Crabe.inspect.dumpNative("System_StartButtonPushed")  -- address, RVA, bytes, callees
-=string.format("%X", Crabe.inspect.native("RemovePlayer"))
-=#Crabe.inspect.xrefs(Crabe._findString("DropInBlocked"))  -- code sites using that string
-```
-
-Note `inspect.native()` uses a different lookup from the Lua standard library's `{ name, fn }` table: the game emits `mov eax, <fn>` / `xor ecx, ecx` / `push <name>` per native, so the function pointer sits 6 bytes before the push. It is read-only — nothing in `Crabe.inspect` writes to game memory. See [modding.md](modding.md) for the general workflow this enables; the splitscreen mod (separate repo) is a full worked example built on exactly this toolkit.
+*(Note: an earlier `src/api/40_inspect.lua` / `Crabe.inspect.*` helper module is no longer part of `src/api/`; use `tools/symbol_indexer.py` offline for PE32 RTTI/VFTable lookup and `docs/rva_reference.md` for verified engine RVAs.)*
 
 ## Confirmed natives
 

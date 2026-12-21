@@ -82,16 +82,11 @@ can show that.
 
 ## T10 — game profile and binary validation
 
-- [ ] **Fill the three PE constants first — this one is a prerequisite, not a
-      check.** `src/domain/game_profile.cpp`, the `di3-gold-steam-1.0` entry
-      (around line 155), has `timeDateStamp`, `sizeOfImage` and `checkSum` set to
-      `kUnmeasured`. Read them off the shipped `DisneyInfinity3.exe` with
-      `dumpbin /headers DisneyInfinity3.exe` (or CFF Explorer / PE-bear) and fill
-      them in. No agent can obtain these.
-- [ ] **Until they are filled, the loader runs degraded on every machine** and
+- [x] **PE constants recorded for `di3-gold-steam-1.0`.** `src/domain/game_profile.cpp` carries `timeDateStamp = 0x5851C5D1`, `sizeOfImage = 0x0209B000`, and `checkSum = 0x00000000`.
+- [ ] **When a build does not match a known profile, the loader runs degraded** and
       engine-versioned fixes are skipped. Lua mods should still load. Confirm
       that is what you see, and that the log says so in as many words.
-- [ ] **After filling them, the profile matches.** Launch and confirm the log
+- [ ] **On a matching build, the profile matches.** Launch and confirm the log
       names `di3-gold-steam-1.0`, engine-versioned fixes are no longer skipped,
       and Lua hooks still install.
 
@@ -148,7 +143,7 @@ happening. Check all four.
 - [ ] **The overlay still opens and draws.** Press Insert for the console and F5
       for the mod menu. If `RenderHook::IDXGISwapChain::Present` failed to
       install, the game runs normally and nothing appears at all — no error
-      dialog, no visible fault. `Crabe/crabe.log` is where to look: a refusal now
+      dialog, no visible fault. `loader.log` is where to look: a refusal now
       logs as `HookRegistry: '<name>' ... refused` or `... failed`, with the
       reason spelled out.
 - [ ] **Alt-Tab and a resolution change do not crash.** That exercises
@@ -164,7 +159,7 @@ happening. Check all four.
       confirm the log says `ModManager: reloading all mods...` followed by the
       mods loading again.
 - [ ] **The log lists every hook exactly once, with no collision.** Search
-      `Crabe/crabe.log` for `HookRegistry:`. Expect one `installed at 0x...` line
+      `loader.log` for `HookRegistry:`. Expect one `installed at 0x...` line
       per hook and **no** `refused` line. A refusal at startup means two of the
       loader's own hooks now overlap — a real defect this registry has just made
       visible for the first time, not a false alarm to be silenced.

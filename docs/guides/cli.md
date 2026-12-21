@@ -44,7 +44,9 @@ crabe-cli validate <path> [--json]
 `<path>` may be a mod folder, a `mod.json` file directly, or a standalone `.lua` script. Most schema-level checking — the id pattern, SemVer fields, and that every `dependencies` / `optionalDependencies` / `loadAfter` / `loadBefore` / `conflicts` / `provides` entry is a well-formed id and version range — already happens inside `ModManifest::parse` itself: a manifest that comes back `Valid` has already passed all of that. `validate` adds what parsing a JSON file in isolation cannot know:
 
 - **the entry script exists on disk** — the declared `entry`, or the `main.lua` / any top-level `.lua` fallback the loader itself falls back to (`ModManager::resolveEntryScript`, `loadModDirectory`);
-- **what id the loader will actually assign** — a manifest that declares no `id` (every `manifestVersion` 0 mod.json, or a bare directory of `.lua` files) is warned about and shown the `local.<folder>` id `ModManager` would synthesise, via the same `assignModIds`/`synthesiseModId` code the loader runs (`domain/mod_id.hpp`);
+- **what id the loader will actually assign** — a manifest that declares no `id` (every `manifestVersion` 0 mod.json, or a bare directory of `.lua` files) is warned about and shown the `local.<folder>` id `ModManager` would synthesise, via the same `assignModIds`/`synthesiseModId` code the loader runs (`domain/mods/mod_id.hpp`);
+- **`.asi` plugin binaries** — checks every top-level `.asi` file for valid Win32 PE32 DLL format (error on invalid/64-bit) and warns if it does not export `CrabePluginInit` (indicating legacy ASI loading);
+- **`.ini` encoding** — scans all `.ini` files under the mod directory and warns on non-ASCII bytes (`>= 0x80`) that `GetPrivateProfileStringA` may corrupt;
 - unknown/ignored keys in `mod.json` (warning);
 - a `manifestVersion` 0 manifest's version string that is not valid SemVer — tolerated by parsing for backward compatibility, but worth flagging since the resolver cannot compare it against any dependency's version range (warning).
 
@@ -72,6 +74,10 @@ validate: ./hello
   "version": "0.1.0",
   "entryScript": "./hello/main.lua",
   "entryScriptExists": true,
+  "contentDirectories": [],
+  "asiPlugins": [],
+  "vfsOverrideCount": 0,
+  "contentOnly": false,
   "exitCode": 0,
   "ok": true,
   "findings": [
@@ -95,7 +101,7 @@ Discovers `<mods-dir>` and runs `crabe::domain::resolve` over it exactly the way
 Three things keep this in step with the loader rather than merely resembling it:
 
 1. **discovery** — the same skip rules (a leading `.` or `_` in a folder name is not a mod) and the same malformed-`mod.json`-becomes-absent fallback, copied from `ModManager::discoverAndLoadMods` steps 1–2;
-2. **id assignment** — calls `crabe::domain::assignModIds`, the exact function `ModManager` itself calls (`domain/mod_id.hpp`), not a reimplementation of it. A mod declaring no id gets the same `local.<folder>` id, numbered apart from a collision the same way, in the same order;
+2. **id assignment** — calls `crabe::domain::assignModIds`, the exact function `ModManager` itself calls (`domain/mods/mod_id.hpp`), not a reimplementation of it. A mod declaring no id gets the same `local.<folder>` id, numbered apart from a collision the same way, in the same order;
 3. **resolution** — one call to `crabe::domain::resolve` with the loader's own compiled-in version (`crabe::version::{Major,Minor,Patch}`), the same pure function `ModManager` calls.
 
 **Exit codes:** `0` nothing rejected · `1` otherwise — either the resolver rejected at least one mod (see the output for which and why), or the tool itself could not run (`<mods-dir>` does not exist or is not a directory), disambiguated by the message on stderr rather than by a third exit code.

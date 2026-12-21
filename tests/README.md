@@ -171,7 +171,7 @@ This suite executes all embedded Lua runtime modules inside a standalone emulato
 
 ## 4. In-Game Multi-Workload & Endurance Bench (`tests/scripts/test_bench.ps1`)
 
-The in-game test bench is the definitive endurance and performance benchmark. It deploys the compiled loader ([`build/Release/CrabeLoader.asi`](../build/Release/CrabeLoader.asi)) and its bootstrap ([`build/Release/dinput8.dll`](../build/Release/dinput8.dll)) into the *Disney Infinity 3.0* game directory, injects concurrent test mods, boots the game, and continuously tracks memory and frametime metrics.
+The in-game test bench is the definitive endurance and performance benchmark. It deploys the compiled loader (`build/Release/CrabeLoader.asi`) and its bootstrap (`build/Release/dinput8.dll`) into the *Disney Infinity 3.0* game directory, injects concurrent test mods, boots the game, and continuously tracks memory and frametime metrics.
 
 * **Script:** [`tests/scripts/test_bench.ps1`](scripts/test_bench.ps1)
 * **Launcher Script:** [`tests/scripts/test_game.ps1`](scripts/test_game.ps1)
@@ -215,7 +215,7 @@ powershell -ExecutionPolicy Bypass -File .\tests\scripts\test_game.ps1
 
 ### Baseline In-Game Metrics Reference
 
-Consolidated from test audit outputs ([`tests/log.txt`](log.txt)) and machine-readable telemetry ([`tests/telemetry_report.json`](telemetry_report.json)):
+Consolidated from test audit outputs ([`tests/log.txt`](log.txt)) and machine-readable telemetry (`tests/telemetry_report.json`, generated when running the bench):
 
 | Monitoring Metric | Baseline Reference | Alert Threshold |
 | :--- | :---: | :---: |

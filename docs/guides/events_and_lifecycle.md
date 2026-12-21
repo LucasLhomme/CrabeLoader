@@ -56,7 +56,7 @@ Crabe.Mod.register({
 
     -- Called once when the mod is loaded or reloaded
     onInit = function()
-        Crabe.Log.info("MyAwesomeMod initialized successfully!")
+        Crabe.write("MyAwesomeMod initialized successfully!")
     end,
 
     -- Called every game frame with the delta time in seconds
@@ -123,15 +123,18 @@ Crabe.Events.emit("boss_spawned", "Radahn", 2500, { x = 0, y = 10, z = 0 })
 
 ## 4. Built-in Engine & CrabeLoader Events
 
-CrabeLoader emits several core events as the game runs:
+CrabeLoader emits and forwards the following events (see `src/api/05_events.lua`, `src/api/20_hooks.lua`, `src/api/14_world.lua`, and `src/application/loader/loader.cpp`):
 
-| Event Name | Arguments | Description |
+| Event Name | Arguments | Emitted by / Notes |
 | :--- | :--- | :--- |
-| `"world_loaded"` | `worldName` (string) | Fired when a world, playset, or Toy Box finishes loading. |
-| `"world_exit"` | None | Fired when the player leaves a world back to the menu or hub. |
-| `"player_spawned"` | `playerId`, `avatarHandle` | Fired when a player avatar spawns into the world. |
-| `"key_pressed"` | `vKey` (int) | Fired when a keyboard key is pressed down. |
-| `"pad_button_pressed"` | `buttonId` (int) | Fired when a gamepad button is triggered. |
+| `"lua_ready"` | `""` (empty payload for plugins) | Emitted by `Loader` when the game Lua state becomes ready; forwarded to native `.asi` plugins (`onEvent`). |
+| `"world_unloading"` | `worldName` (string or `nil`) | Emitted by `Game.LoadLevel` (`src/api/14_world.lua`) right before initiating a level transition; forwarded to native plugins. |
+| `"world_loaded"` | `worldName` (string) | Registered in `LIFECYCLE_PLUGIN_EVENTS` so emitting it from Lua forwards to native plugins; CrabeLoader does not currently emit it automatically. |
+| `"reload"` | None | Emitted during hot reload (`F4`) in `src/api/03_lifecycle.lua`. |
+| `"tick"` / `"update"` | `dt` (number, seconds) | Emitted each loader tick from `Game._runTicks` (`src/api/20_hooks.lua`). |
+| `"playerDeath"` | `playerId` (number) | Emitted when a player watched by `Game.onDeath` transitions to dead (`src/api/20_hooks.lua`). |
+| `"keyDown"` | `vk` (int), `isRepeat` (bool) | Emitted on key press (`loader.cpp`). |
+| `"gatewayTagWrite"` | `uid`, `field`, `value` | Emitted by `src/api/25b_gateway.lua` on figure registry tag writes. |
 
 ---
 

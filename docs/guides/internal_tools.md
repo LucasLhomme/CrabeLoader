@@ -10,15 +10,23 @@ The CrabeLoader repository contains a suite of Python, C++, and CMake tools desi
 
 | Tool Path | Language | Primary Purpose |
 | :--- | :--- | :--- |
-| [`tools/character_pipeline/build_character.py`](file:///E:/Dev/DIM2/CrabeLoader/tools/character_pipeline/build_character.py) | Python 3.9+ | End-to-end CLI to clone, retarget, and generate standalone playable character mods. |
-| [`tools/character_pipeline/make_icon.py`](file:///E:/Dev/DIM2/CrabeLoader/tools/character_pipeline/make_icon.py) | Python 3.9+ | Converts square PNG portraits into Octane `.tbody` DDS textures and 80-byte `.mtb` descriptors. |
-| [`tools/di3_gateway/di3_gateway.py`](file:///E:/Dev/DIM2/CrabeLoader/tools/di3_gateway/di3_gateway.py) | Python 3.8+ | Reads, decrypts, and edits encrypted AES-128-CBC figure registry (gateway) files. |
-| [`tools/embed_api.py`](file:///E:/Dev/DIM2/CrabeLoader/tools/embed_api.py) | Python 3.8+ | Compiles `src/api/*.lua` into `include/application/embedded_api.hpp` byte arrays. |
-| [`tools/embed_api_def.py`](file:///E:/Dev/DIM2/CrabeLoader/tools/embed_api_def.py) | Python 3.8+ | Generates EmmyLua definitions and C++ headers for IDE autocomplete and CLI validation. |
-| [`tools/generate_choreography_catalog.py`](file:///E:/Dev/DIM2/CrabeLoader/tools/generate_choreography_catalog.py) | Python 3.8+ | Scans shipped choreography archives and generates `src/api/30_choreographies.lua`. |
-| [`tools/check_headers.py`](file:///E:/Dev/DIM2/CrabeLoader/tools/check_headers.py) | Python 3.8+ | CI linter enforcing the strict 3-line file description header format across all source files. |
-| [`tools/build_stamp.cmake`](file:///E:/Dev/DIM2/CrabeLoader/tools/build_stamp.cmake) | CMake | Injects git commit hash, build timestamp, and compiler flags into the binary. |
-| [`src/cli/` (`crabe-cli`)](file:///E:/Dev/DIM2/CrabeLoader/docs/guides/cli.md) | C++23 | The official CrabeLoader CLI tool for mod validation, scaffolding, and dependency resolution. |
+| [`tools/character_pipeline/build_character.py`](../../tools/character_pipeline/build_character.py) | Python 3.9+ | End-to-end CLI to clone, retarget, and generate standalone playable character mods. |
+| [`tools/character_pipeline/make_icon.py`](../../tools/character_pipeline/make_icon.py) | Python 3.9+ | Converts square PNG portraits into Octane `.tbody` DDS textures and 80-byte `.mtb` descriptors. |
+| [`tools/di3_gateway/di3_gateway.py`](../../tools/di3_gateway/di3_gateway.py) | Python 3.8+ | Reads, decrypts, and edits encrypted AES-128-CBC figure registry (gateway) files. |
+| [`tools/embed_api.py`](../../tools/embed_api.py) | Python 3.8+ | Compiles `src/api/*.lua` into `include/application/embedded_api.hpp` byte arrays. |
+| [`tools/embed_api_def.py`](../../tools/embed_api_def.py) | Python 3.8+ | Generates EmmyLua definitions and C++ headers for IDE autocomplete and CLI validation. |
+| [`tools/generate_choreography_catalog.py`](../../tools/generate_choreography_catalog.py) | Python 3.8+ | Scans shipped choreography archives and generates `src/api/30_choreographies.lua`. |
+| [`tools/check_headers.py`](../../tools/check_headers.py) | Python 3.8+ | CI linter enforcing the strict 3-line file description header format across all source files. |
+| [`tools/verify_rvas.py`](../../tools/verify_rvas.py) | Python 3.10+ (stdlib) | Verifies RVAs across `src/domain/game_profile.cpp` and `docs/rva_reference.md` offline or against PE sections (`--exe`). |
+| [`tools/log_summary.py`](../../tools/log_summary.py) | Python 3.10+ (stdlib) | Summarizes the latest CrabeLoader session from `loader.log` (and optional `diagnostics.jsonl`). |
+| [`tools/asset_validator.py`](../../tools/asset_validator.py) | Python 3.10+ (stdlib) | Validates binary mod assets (`.dct`, `.tbody`, `.mtb`, `.sx`, `.dds`) with optional Scaleform checks. |
+| [`tools/convert_dct.py`](../../tools/convert_dct.py) | Python 3.10+ (stdlib) | Converts console DCT localization dictionaries (`v0x3000`) to PC Win32 (`v0x2000`). |
+| [`tools/build_clean_install.py`](../../tools/build_clean_install.py) | Python 3.10+ (stdlib) | Creates an isolated vanilla game install via NTFS hard links (with copy fallback) and optional mod zip overlay. |
+| [`tools/steam_manifest.py`](../../tools/steam_manifest.py) | Python 3.10+ (stdlib) | Parses Steam depot manifests (`0x71F617D0`) and verifies game file sizes and optional SHA-1 digests. |
+| [`tools/symbol_indexer.py`](../../tools/symbol_indexer.py) | Python 3.10+ (stdlib) | Indexes MSVC x86 PE32 RTTI metadata and VFTable candidates into JSON and supports `find`/`inspect`. |
+| [`tools/qa_runner.py`](../../tools/qa_runner.py) | Python 3.10+ (stdlib) | Launches a Windows executable on an isolated hidden Win32 desktop (`CreateDesktopW`) for automated QA. |
+| [`tools/build_stamp.cmake`](../../tools/build_stamp.cmake) | CMake | Injects git commit hash, build timestamp, and compiler flags into the binary. |
+| [`src/cli/` (`crabe-cli`)](cli.md) | C++23 | The official CrabeLoader CLI tool for mod scaffolding, validation, dependency resolution, and API typo checking. |
 
 ---
 
@@ -62,19 +70,19 @@ Each slot is encrypted with **AES-128-CBC** (`KEY = 000102030405060708090a0b0c0d
 
 ```powershell
 # 1. Verify cryptography reproduces existing gateway files byte-for-byte
-python tools/di3_gateway/di3_gateway.py check --game "D:\SteamLibrary\...\Disney Infinity 3.0 Gold Edition"
+python tools/di3_gateway/di3_gateway.py check --game "<GameRoot>"
 
 # 2. List all registered AVATAR slots across all installed playsets
-python tools/di3_gateway/di3_gateway.py list --game "D:\SteamLibrary\...\Disney Infinity 3.0 Gold Edition"
+python tools/di3_gateway/di3_gateway.py list --game "<GameRoot>"
 
 # 3. Decrypt and dump every slot into readable text
-python tools/di3_gateway/di3_gateway.py dump --game "D:\SteamLibrary\...\Disney Infinity 3.0 Gold Edition"
+python tools/di3_gateway/di3_gateway.py dump --game "<GameRoot>"
 
 # 4. Find unused SKU IDs in the safe range
-python tools/di3_gateway/di3_gateway.py freesku --game "D:\SteamLibrary\...\Disney Infinity 3.0 Gold Edition"
+python tools/di3_gateway/di3_gateway.py freesku --game "<GameRoot>"
 
 # 5. Add a new character slot by cloning an existing base slot
-python tools/di3_gateway/di3_gateway.py add --game "D:\SteamLibrary\...\Disney Infinity 3.0 Gold Edition" `
+python tools/di3_gateway/di3_gateway.py add --game "<GameRoot>" `
     --sku 1000340 --name SOR_Sora --clone-from 1000201 --write
 ```
 
@@ -110,7 +118,7 @@ Historically, mods attempted to scan this directory at runtime using `io.popen("
 `generate_choreography_catalog.py` scans the game directory once and pre-compiles all choreography names into a single indexed string inside `src/api/30_choreographies.lua`:
 
 ```powershell
-python tools/generate_choreography_catalog.py "D:\SteamLibrary\...\Disney Infinity 3.0 Gold Edition"
+python tools/generate_choreography_catalog.py "<GameRoot>"
 ```
 At runtime, `Game.ListChoreographies()` and `Game.PlayChoreography(name)` provide O(1) instantaneous access with zero disk I/O.
 
@@ -147,15 +155,92 @@ This script runs in GitHub Actions CI to guarantee that no un-commented or impro
 
 ## 7. Official Command-Line Interface: `crabe-cli`
 
-Compiled from `src/cli/`, `crabe-cli` is the command-line utility for modders and automated pipelines:
+Compiled from `src/cli/`, `crabe-cli` is the command-line utility for modders and automated pipelines (see [cli.md](cli.md) for full details):
 
 ```powershell
 # Scaffold a new mod directory with mod.json and main.lua
-crabe-cli new my_mod --template basic
+crabe-cli new-mod com.example.my-mod --name "My Mod" --dir mods/my_mod
 
-# Validate mod manifest, SemVer dependencies, and directory structure
+# Validate mod manifest, entry script, .asi PE32 exports, and .ini ASCII encoding
 crabe-cli validate mods/my_mod
 
-# Check Lua files for deprecated or misspelled Crabe/Game API calls
-crabe-cli check mods/my_mod/main.lua
+# Run the real dependency resolver against a mods directory
+crabe-cli resolve mods
+
+# Check Lua files for typos against embedded docs/crabe_api.def.lua
+crabe-cli check-api mods/my_mod/main.lua
+```
+
+---
+
+## 8. Clean-Room Maintenance & QA Utilities
+
+All eight utilities below use pure Python standard library with zero external dependencies (Python 3.10+):
+
+### 8.1. `verify_rvas.py` — RVA Consistency & PE Section Verifier
+Validates formatting, counts, duplicate symbols, and `-0x400000` mismatches between `src/domain/game_profile.cpp` and `docs/rva_reference.md`, and checks PE sections read-only when `--exe` is provided.
+```powershell
+python tools/verify_rvas.py
+python tools/verify_rvas.py --exe "<GameRoot>/DisneyInfinity3.exe"
+```
+
+### 8.2. `log_summary.py` — Latest-Session Log Summarizer
+Scans backwards from the end of `loader.log` in chunks so large multi-session logs summarize cleanly with `[xN]` deduplication counts.
+```powershell
+python tools/log_summary.py
+python tools/log_summary.py path/to/loader.log --grep "VfsHook|ERROR"
+python tools/log_summary.py --max-lines 40 --diagnostics diagnostics.jsonl
+```
+
+### 8.3. `asset_validator.py` — Binary Mod Asset Validator
+Checks `.dct` (`DICT` magic, PC version `0x2000`), `.tbody`, `.mtb`, `.sx`, and `.dds` files for structural defects and optional Scaleform linear/sRGB checks. Exit codes: `0` clean, `1` errors, `2` warnings with `--strict`.
+```powershell
+python tools/asset_validator.py mods/my_mod
+python tools/asset_validator.py mods/my_mod --scaleform --strict
+python tools/asset_validator.py mods/my_mod --scaleform --fix-scaleform-srgb
+python tools/asset_validator.py mods/my_mod --json
+```
+
+### 8.4. `convert_dct.py` — Console-to-PC DCT Dictionary Converter
+Converts console DCT localization dictionaries (`v0x3000`, 24-byte header, 8-byte entries) to PC Win32 (`v0x2000`, 32-byte header, 12-byte entries) with optional button tag remapping.
+```powershell
+python tools/convert_dct.py input.dct -o output.dct
+python tools/convert_dct.py input.dct --in-place --no-remap-buttons
+python tools/convert_dct.py input.dct -o output.dct --strict
+python tools/convert_dct.py --batch-dir path/to/lang
+```
+
+### 8.5. `build_clean_install.py` — Hard-Link Clean Install Builder
+Creates an isolated vanilla game copy using NTFS hard links (`os.link`, falling back to `shutil.copy2`), writes `steam_appid.txt` (default `541670`), and optionally overlays a mod zip after zip-slip validation.
+```powershell
+python tools/build_clean_install.py --src "<vanilla_dir>" --dest "<clean_dir>"
+python tools/build_clean_install.py --src "<vanilla_dir>" --dest "<clean_dir>" --mod-zip mod.zip
+python tools/build_clean_install.py --src "<vanilla_dir>" --dest "<clean_dir>" --dry-run --force
+```
+
+### 8.6. `steam_manifest.py` — Steam Depot Manifest Verifier
+Decodes binary Steam depot manifests (`0x71F617D0`) and verifies game file sizes and optional streaming SHA-1 digests.
+```powershell
+python tools/steam_manifest.py --manifest depot.manifest --list --limit 20
+python tools/steam_manifest.py --manifest depot.manifest --game-dir "<GameRoot>"
+python tools/steam_manifest.py --manifest depot.manifest --game-dir "<GameRoot>" --quick --json
+python tools/steam_manifest.py --manifest depot.manifest --game-dir "<GameRoot>" --include "*.dll"
+```
+
+### 8.7. `symbol_indexer.py` — PE32 RTTI & VFTable Indexer
+Parses Win32 PE32 headers, scans `.data`/`.rdata` for MSVC x86 TypeDescriptors, links `RTTICompleteObjectLocator` entries, and indexes VFTable candidates into JSON.
+```powershell
+python tools/symbol_indexer.py index --exe path/to/app.exe -o symbols.json
+python tools/symbol_indexer.py find --db symbols.json SampleClass --limit 20
+python tools/symbol_indexer.py find --db symbols.json 0x00002020
+python tools/symbol_indexer.py inspect --db symbols.json SampleClass --max-slots 32
+```
+
+### 8.8. `qa_runner.py` — Hidden Win32 Desktop QA Runner
+Runs a Windows executable on an isolated hidden Win32 desktop (`CreateDesktopW`, default `CrabeQA_Hidden`), waits up to `--timeout` seconds, sends `WM_CLOSE` cleanly, and terminates only the spawned child process as a last resort.
+```powershell
+python tools/qa_runner.py --exe path/to/game.exe
+python tools/qa_runner.py --exe path/to/game.exe --timeout 30 --log loader.log
+python tools/qa_runner.py --exe path/to/game.exe --steam-appid 541670 --dry-run
+python tools/qa_runner.py --exe path/to/game.exe --visible --extra-arg -windowed
 ```

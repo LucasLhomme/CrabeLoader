@@ -25,7 +25,7 @@ flowchart TD
     subgraph API["Crabe.Camera API"]
         START["Camera.StartFreeCam()"]
         STOP["Camera.StopFreeCam()"]
-        TELE["Camera.TeleportPlayerToCamera()"]
+        TELE["Camera.MovePlayerToCamera()"]
         EDIT["Camera.SetEditorState()"]
     end
 
@@ -69,7 +69,7 @@ While in Freecam, you can fly to any location in the world and warp your avatar 
 
 ```lua
 -- Teleports player avatar to where the freecam is currently looking
-local success = Camera.TeleportPlayerToCamera()
+local success = Camera.MovePlayerToCamera()
 if success then
     print("Player teleported to camera position!")
 end
@@ -126,20 +126,20 @@ function togglePhotoMode()
     end
 end
 
--- Bind to a key using Crabe.Input
+-- Bind hotkeys using Crabe.Input.bindKey (edge-triggered via keyDown event)
 Crabe.Mod.register({
     name = "PhotoModeMod",
-    onUpdate = function(dt)
+    onInit = function()
         -- Press 'P' (Virtual Key 0x50) to toggle Photo Mode
-        if Crabe.Input and Crabe.Input.isKeyPressed(0x50) then
-            togglePhotoMode()
-        end
+        Crabe.Input.bindKey(0x50, togglePhotoMode)
 
         -- While in Photo Mode, press 'F' (0x46) to teleport avatar to camera
-        if isPhotoMode and Crabe.Input and Crabe.Input.isKeyPressed(0x46) then
-            Camera.TeleportPlayerToCamera()
-            Crabe.Events.emit("ui_toast", "Avatar Teleported!")
-        end
+        Crabe.Input.bindKey(0x46, function()
+            if isPhotoMode then
+                Camera.MovePlayerToCamera()
+                Crabe.Events.emit("ui_toast", "Avatar Teleported!")
+            end
+        end)
     end,
     onShutdown = function()
         if isPhotoMode then
