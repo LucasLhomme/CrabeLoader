@@ -155,6 +155,8 @@ namespace {
         { "MifareMini::WriteProgressionData",       0x00026F40 },
         { "GetIGPType",                             0x009AB7B0 },
         { "OpenGenieFile",                          0x0001CB10 },
+        { "CAkMusicPBI::SeekOnStarvation",          0x0152C560 },
+        { "CAkVPLSrcCbxNode::SeekReturnSite",       0x015745F2 },
     };
 
     constexpr crabe::domain::GameProfile kKnownProfiles[] = {
@@ -211,6 +213,18 @@ namespace crabe::domain {
     std::uint32_t GameProfile::openGenieFileRva() const noexcept
     {
         return engineSymbolRva("OpenGenieFile");
+    }
+
+    // Resolves the RVA of the CAkMusicPBI seek handler for this profile, or kUnmeasured if absent.
+    std::uint32_t GameProfile::wwiseMusicSeekRva() const noexcept
+    {
+        return engineSymbolRva("CAkMusicPBI::SeekOnStarvation");
+    }
+
+    // Resolves the RVA of the CAkVPLSrcCbxNode seek return site, or kUnmeasured if absent.
+    std::uint32_t GameProfile::wwiseMusicSeekCallerRva() const noexcept
+    {
+        return engineSymbolRva("CAkVPLSrcCbxNode::SeekReturnSite");
     }
 
     // Finds a patch site specification by its descriptive name.

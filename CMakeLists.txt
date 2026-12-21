@@ -224,6 +224,7 @@ set(CRABELOADER_CORE_SOURCES
     src/infrastructure/patch/patch_resolution.cpp
     src/infrastructure/patch/patch_borderless.cpp
     src/infrastructure/patch/patch_keybind.cpp
+    src/infrastructure/patch/patch_wwise_music.cpp
     src/infrastructure/engine_shaders.cpp
     src/infrastructure/engine_asset_loader.cpp
     src/infrastructure/engine_sky.cpp
@@ -567,6 +568,33 @@ if(MSVC)
     target_compile_options(test_igp_custom_skus PRIVATE /W4 /utf-8)
 else()
     target_compile_options(test_igp_custom_skus PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
+add_executable(test_wwise_music
+    tests/cpp/test_wwise_music.cpp
+    src/domain/config.cpp
+    src/domain/game_profile.cpp
+)
+target_include_directories(test_wwise_music PRIVATE
+    include
+    include/domain
+    include/infrastructure
+    include/shared
+    src
+)
+target_link_libraries(test_wwise_music PRIVATE
+    nlohmann_json::nlohmann_json
+    tomlplusplus::tomlplusplus
+)
+target_compile_definitions(test_wwise_music PRIVATE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+    _CRT_SECURE_NO_WARNINGS
+)
+if(MSVC)
+    target_compile_options(test_wwise_music PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(test_wwise_music PRIVATE -Wall -Wextra -Wpedantic)
 endif()
 
 add_executable(test_input_remap
@@ -1071,6 +1099,7 @@ add_test(NAME test_cli_validate COMMAND test_cli_validate)
 add_test(NAME test_vfs_override COMMAND test_vfs_override)
 add_test(NAME test_chunk_patches COMMAND test_chunk_patches)
 add_test(NAME test_igp_custom_skus COMMAND test_igp_custom_skus)
+add_test(NAME test_wwise_music COMMAND test_wwise_music)
 add_test(NAME test_input_remap COMMAND test_input_remap)
 add_test(NAME test_hook_registry COMMAND test_hook_registry)
 add_test(NAME test_memory COMMAND test_memory)

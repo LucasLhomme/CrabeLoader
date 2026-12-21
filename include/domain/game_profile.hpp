@@ -64,6 +64,12 @@ namespace crabe::domain {
 
         // Returns the RVA for OpenGenieFile, or kUnmeasured if absent.
         [[nodiscard]] std::uint32_t openGenieFileRva() const noexcept;
+
+        // Returns the RVA for the CAkMusicPBI starvation seek handler, or kUnmeasured if absent.
+        [[nodiscard]] std::uint32_t wwiseMusicSeekRva() const noexcept;
+
+        // Returns the RVA for the CAkVPLSrcCbxNode seek return site, or kUnmeasured if absent.
+        [[nodiscard]] std::uint32_t wwiseMusicSeekCallerRva() const noexcept;
     };
 
     enum class LoadDecision : std::uint8_t {
