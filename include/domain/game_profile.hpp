@@ -70,6 +70,9 @@ namespace crabe::domain {
 
         // Returns the RVA for the CAkVPLSrcCbxNode seek return site, or kUnmeasured if absent.
         [[nodiscard]] std::uint32_t wwiseMusicSeekCallerRva() const noexcept;
+
+        // Returns the RVA for the CRT _purecall handler (R6025), or kUnmeasured if absent.
+        [[nodiscard]] std::uint32_t pureCallRva() const noexcept;
     };
 
     enum class LoadDecision : std::uint8_t {
