@@ -337,13 +337,11 @@ on the game's own entry point and a real plugin running inside the game.
       `for _, p in ipairs(Crabe.Plugins.list()) do Crabe.write(p.file .. " " .. p.status) end`
       and compare with the log.
 
-## Disney Infinity base and the engine's figure registry
+## The engine's figure registry
 
-Covered automatically: figure decryption, sealing and the double-buffered
-progression write against a simulated base holding a real figure's blocks, in
-`tests/cpp/test_portal_write.cpp`. `portal_probe.exe` runs the real base worker
-in a console, without the game. What those cannot reach is the engine's own
-registry (`Crabe.Gateway`) and what the game does with a figure.
+Physical Disney Infinity base support moved to a separate plugin project. The
+checks below cover the engine's own figure registry (`Crabe.Gateway`) and what
+the game does with a figure.
 
 - [ ] **The bridge resolves.** Launch the game. `loader.log` must hold
       `EngineGateway: resolved (...)` and no `does not have the expected shape`

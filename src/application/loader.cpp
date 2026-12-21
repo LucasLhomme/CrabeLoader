@@ -52,7 +52,6 @@
 #if CRABELOADER_WITH_MULTIPLAYER
 #include "application/multiplayer/multiplayer_manager.hpp"
 #endif
-#include "infrastructure/portal/portal_service.hpp"
 #include "presentation/render_hook.hpp"
 #include "domain/config.hpp"
 #include "domain/game_profile.hpp"
@@ -326,8 +325,6 @@ void Loader::runTicks(void* L)
         const crabe::infrastructure::ScopedHook scopedHook("PluginApi::dispatchFrame");
         crabe::application::PluginApi::get().dispatchFrame(dt);
     }
-
-    crabe::infrastructure::portal::PortalService::Instance().Update();
 
     crabe::infrastructure::CrashHandler::runGuarded([L]() {
         crabe::domain::ModManager::get().dispatchDraw(L);
@@ -760,7 +757,6 @@ bool Loader::initialize()
     } else {
         crabe::infrastructure::patch::PatchWwiseMusic::get().install();
     }
-    crabe::infrastructure::portal::PortalService::Instance().Initialize();
 
 #if !CRABELOADER_WITH_MULTIPLAYER
     logger.info("Loader: this build has no multiplayer (its sources were not present at compile time).");
@@ -782,7 +778,6 @@ bool Loader::initialize()
 void Loader::uninitialize()
 {
     crabe::application::PluginApi::get().shutdownPlugins();
-    crabe::infrastructure::portal::PortalService::Instance().Shutdown();
 #if CRABELOADER_WITH_MULTIPLAYER
     crabe::multiplayer::application::MultiplayerManager::getInstance().uninitialize();
 #endif

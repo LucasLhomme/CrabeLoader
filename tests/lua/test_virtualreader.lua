@@ -1,6 +1,5 @@
 -- Crabe.VirtualReader -- src/api/12_virtualreader.lua
--- Also covers Game.SetCharacter fallback (src/api/11_avatar.lua) and
--- Crabe.Portal.placeVirtualFigure lookup (src/api/25_portal.lua).
+-- Also covers Game.SetCharacter fallback (src/api/11_avatar.lua).
 
 local harness = ...
 
@@ -92,26 +91,6 @@ suite.cases[#suite.cases + 1] = {
 
         state.Game.SetCharacter("sor_sora")
         assertEquals(setSku, "1000555", "resolves registered VirtualReader SKU")
-    end,
-}
-
-suite.cases[#suite.cases + 1] = {
-    "Crabe.Portal.placeVirtualFigure rejects unmapped names without allocating",
-    function(state)
-        local placedSlot, placedSku = nil, nil
-        state.Crabe._portalEmulatePlace = function(slot, sku)
-            placedSlot, placedSku = slot, sku
-            return true
-        end
-
-        assertFalse(state.Crabe.Portal.placeVirtualFigure(1, "Unmapped_Hero"), "unknown name returns false")
-        assertEquals(placedSku, nil, "native must not be called for unknown name")
-        assertEquals(state.Crabe.VirtualReader._skus, nil, "must not allocate a fake SKU in _skus")
-
-        state.Crabe.VirtualReader._skus = { SOR_Sora = "1000555" }
-        assertTrue(state.Crabe.Portal.placeVirtualFigure(2, "sor_sora"), "registered name succeeds")
-        assertEquals(placedSlot, 2, "slot forwarded")
-        assertEquals(placedSku, 1000555, "registered SKU forwarded as number")
     end,
 }
 

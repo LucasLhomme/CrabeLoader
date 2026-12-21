@@ -119,11 +119,6 @@ const PAGES = [
     description: 'The bundled keybinds mod: rebind keyboard, mouse and controller from Options > Controls.',
   },
   {
-    slug: 'guides/portal', src: 'docs/guides/portal.md',
-    title: 'Disney Infinity base', order: 18, badge: NEW,
-    description: 'Use a physical Disney Infinity base from Lua, and give every figure its own progression.',
-  },
-  {
     slug: 'guides/memory-and-hooks', src: 'docs/guides/memory_and_hooks.md',
     title: 'Memory & code caves', order: 19, badge: NEW,
     description: 'AOB pattern scanning, pointer chains, safe memory reading/writing, and runtime byte patching.',

@@ -130,8 +130,6 @@ CrabeLoader emits several core events as the game runs:
 | `"world_loaded"` | `worldName` (string) | Fired when a world, playset, or Toy Box finishes loading. |
 | `"world_exit"` | None | Fired when the player leaves a world back to the menu or hub. |
 | `"player_spawned"` | `playerId`, `avatarHandle` | Fired when a player avatar spawns into the world. |
-| `"portal_figure_placed"` | `slot` (0-2), `sku` | Fired when a physical or virtual figure is placed on the base. |
-| `"portal_figure_removed"` | `slot` (0-2) | Fired when a figure is lifted from the base. |
 | `"key_pressed"` | `vKey` (int) | Fired when a keyboard key is pressed down. |
 | `"pad_button_pressed"` | `buttonId` (int) | Fired when a gamepad button is triggered. |
 
