@@ -13,7 +13,7 @@
 #include <iostream>
 #include <string>
 
-#include "domain/config.hpp"
+#include "domain/runtime/config.hpp"
 #include "domain/game_profile.hpp"
 #include "infrastructure/patch/patch_purecall_watch.hpp"
 

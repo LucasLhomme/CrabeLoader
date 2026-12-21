@@ -19,7 +19,7 @@
 #include <string>
 #include <vector>
 
-#include "domain/dependency_resolver.hpp"
+#include "domain/mods/dependency_resolver.hpp"
 
 namespace crabe::cli {
 

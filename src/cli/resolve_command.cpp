@@ -3,15 +3,15 @@
 ** File description:
 ** Implements resolve: reads a mods directory, assigns ids, then calls the real resolver.
 ** Id assignment goes through crabe::domain::assignModIds, the same policy the loader applies.
-** Decides no order itself -- every ordering rule is in src/domain/dependency_resolver.cpp.
+** Decides no order itself -- every ordering rule is in src/domain/mods/dependency_resolver.cpp.
 **
 ** Authors: @LucasLhomme
 */
 
 #include "cli/resolve_command.hpp"
 
-#include "domain/mod_id.hpp"
-#include "domain/mod_manifest.hpp"
+#include "domain/mods/mod_id.hpp"
+#include "domain/mods/mod_manifest.hpp"
 #include "shared/version.hpp"
 #include "third_party/json.hpp"
 

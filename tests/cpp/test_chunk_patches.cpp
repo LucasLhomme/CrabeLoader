@@ -2,7 +2,7 @@
 ** CrabeLoader
 ** File description:
 ** Unit tests for ChunkPatchStore: case-insensitive named matching, rule chaining and depth isolation.
-** Runs offline against src/application/loader_content.cpp with no game process or Lua VM hooks.
+** Runs offline against src/application/loader/loader_content.cpp with no game process or Lua VM hooks.
 **
 ** Authors: @LucasLhomme
 */
@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-#include "application/loader.hpp"
+#include "application/loader/loader.hpp"
 
 namespace {
 

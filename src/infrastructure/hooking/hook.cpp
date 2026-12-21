@@ -3,7 +3,7 @@
 ** File description:
 ** Adapts the old RAII Hook onto the ownership registry, keeping its install and remove shape.
 ** A call site with no name yet falls back to the address, which still attributes a fault correctly.
-** Patches nothing; the memory work is src/infrastructure/minhook_backend.cpp.
+** Patches nothing; the memory work is src/infrastructure/hooking/minhook_backend.cpp.
 **
 ** Authors: @LucasLhomme
 */

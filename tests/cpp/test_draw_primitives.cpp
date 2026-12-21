@@ -16,8 +16,8 @@
 #include <Xinput.h>
 
 #include "imgui/imgui.h"
-#include "presentation/draw_buffer.hpp"
-#include "presentation/pad_state.hpp"
+#include "presentation/render/draw_buffer.hpp"
+#include "presentation/input/pad_state.hpp"
 
 namespace {
 

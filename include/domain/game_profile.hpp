@@ -3,7 +3,7 @@
 ** File description:
 ** Declares the supported game builds and every RVA the loader hooks or patches.
 ** An address applied to the wrong build is silently wrong, so each one belongs to a profile.
-** Reads no process memory; detection is src/infrastructure/game_profile_detect.cpp.
+** Reads no process memory; detection is src/infrastructure/engine/game_profile_detect.cpp.
 **
 ** Authors: @LucasLhomme
 */

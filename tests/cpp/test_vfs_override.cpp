@@ -18,7 +18,7 @@
 #include <string>
 #include <vector>
 
-#include "domain/config.hpp"
+#include "domain/runtime/config.hpp"
 #include "domain/game_profile.hpp"
 #include "infrastructure/vfs/vfs_override_manager.hpp"
 

@@ -15,7 +15,7 @@
 #include <string>
 #include <string_view>
 
-#include "domain/update_check.hpp"
+#include "domain/runtime/update_check.hpp"
 
 namespace crabe::infrastructure {
 

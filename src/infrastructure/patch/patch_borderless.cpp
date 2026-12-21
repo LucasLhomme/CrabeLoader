@@ -11,7 +11,7 @@
 #include "infrastructure/patch/patch_borderless.hpp"
 
 #include "infrastructure/scripting/lua_call.hpp"
-#include "presentation/render_hook.hpp"
+#include "presentation/render/render_hook.hpp"
 #include "shared/logger.hpp"
 
 namespace {

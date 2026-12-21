@@ -3,7 +3,7 @@
 ** File description:
 ** Holds every supported build profile, its measured RVAs, and the pure half of identifying one.
 ** PE field offsets come from the PE/COFF specification; the identity is read from a byte span.
-** Reads no process; the running image is fetched by src/infrastructure/game_profile_detect.cpp.
+** Reads no process; image fetch is in src/infrastructure/engine/game_profile_detect.cpp.
 **
 ** Authors: @LucasLhomme
 */

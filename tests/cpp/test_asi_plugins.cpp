@@ -23,9 +23,9 @@
 
 #include <windows.h>
 
-#include "application/plugin_api.hpp"
-#include "domain/asi_plugins.hpp"
-#include "domain/config.hpp"
+#include "application/plugins/plugin_api.hpp"
+#include "domain/runtime/asi_plugins.hpp"
+#include "domain/runtime/config.hpp"
 #include "infrastructure/runtime/asi_loader.hpp"
 
 // Verify ABI v1 and v2 prefix layout stability on Win32 (strictly append-only v3).

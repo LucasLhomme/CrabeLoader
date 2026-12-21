@@ -4,9 +4,9 @@
 #include <string_view>
 #include <utility>
 
-#include "application/update_checker.hpp"
-#include "domain/config.hpp"
-#include "domain/update_check.hpp"
+#include "application/updates/update_checker.hpp"
+#include "domain/runtime/config.hpp"
+#include "domain/runtime/update_check.hpp"
 
 namespace {
 

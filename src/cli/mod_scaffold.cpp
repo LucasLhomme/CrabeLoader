@@ -10,7 +10,7 @@
 
 #include "cli/mod_scaffold.hpp"
 
-#include "domain/mod_manifest.hpp"
+#include "domain/mods/mod_manifest.hpp"
 
 #include <format>
 #include <fstream>

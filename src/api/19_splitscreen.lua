@@ -2,7 +2,7 @@
 -- File description:
 -- Splitscreen and controllers: viewport count, split direction, drop-in and player locking.
 -- Drop-in blocking is an engine flag, so it takes effect only on the next join attempt.
--- Detects no controller; which pads the game polls is observed in src/presentation/input_hook.cpp.
+-- Detects no controller; polled pads are observed in src/presentation/input/input_hook.cpp.
 --
 -- Authors: @LucasLhomme
 

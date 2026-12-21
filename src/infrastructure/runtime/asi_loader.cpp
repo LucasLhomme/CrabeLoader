@@ -18,7 +18,7 @@
 #include <fstream>
 #include <optional>
 
-#include "domain/config.hpp"
+#include "domain/runtime/config.hpp"
 #include "shared/loader_marker.hpp"
 #include "shared/logger.hpp"
 
