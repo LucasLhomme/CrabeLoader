@@ -43,16 +43,6 @@ VENDORED_DIRS = (
     "include/third_party",
 )
 
-# Multiplayer subsystem: its headers are not yet aligned with the format and it is
-# left untouched for now. Drop this tuple once they are, so the gate covers it.
-DEFERRED_DIRS = (
-    "include/application/multiplayer",
-    "include/domain/multiplayer",
-    "include/infrastructure/multiplayer",
-    "src/application/multiplayer",
-    "src/infrastructure/multiplayer",
-)
-
 # Generated at build time. Editing the output instead of the template is the
 # mistake this list exists to prevent; the templates themselves are in scope.
 GENERATED_FILES = (
@@ -73,7 +63,7 @@ HANDLE = re.compile(r"^@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?$")
 
 def in_scope(path: pathlib.Path) -> bool:
     posix = path.as_posix()
-    if any(posix.startswith(d + "/") for d in VENDORED_DIRS + DEFERRED_DIRS):
+    if any(posix.startswith(d + "/") for d in VENDORED_DIRS):
         return False
     if posix in GENERATED_FILES:
         return False

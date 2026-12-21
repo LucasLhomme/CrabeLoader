@@ -89,11 +89,11 @@ can show that.
       `dumpbin /headers DisneyInfinity3.exe` (or CFF Explorer / PE-bear) and fill
       them in. No agent can obtain these.
 - [ ] **Until they are filled, the loader runs degraded on every machine** and
-      **multiplayer is switched off**. Lua mods should still load. Confirm that is
-      what you see, and that the log says so in as many words.
+      engine-versioned fixes are skipped. Lua mods should still load. Confirm
+      that is what you see, and that the log says so in as many words.
 - [ ] **After filling them, the profile matches.** Launch and confirm the log
-      names `di3-gold-steam-1.0`, multiplayer is no longer skipped, and Lua hooks
-      still install.
+      names `di3-gold-steam-1.0`, engine-versioned fixes are no longer skipped,
+      and Lua hooks still install.
 
 ## T11 — configuration and quarantine
 
@@ -175,10 +175,6 @@ happening. Check all four.
       names it; if it happened in the detour body instead, that line is absent
       and `Active hook` is what identifies it. Both are correct — see the known
       limitation in `CHANGELOG.md` before reporting the absent line as a bug.
-- [ ] **Multiplayer, if you use it, still redirects.** The WinHTTP detours go
-      through the same registry now, under names like `hook@0x77001234` because
-      that subsystem was deliberately not edited by this work order. They should
-      appear in the log's hook list and behave exactly as before.
 
 ---
 ## Hot-reload ownership — the onInit leak

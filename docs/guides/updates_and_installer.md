@@ -73,8 +73,6 @@ cmake --build build --config Release --target update_probe
 | Infrastructure | `src/infrastructure/update_services.cpp` (WinHTTP, `MessageBoxW`, `ShellExecuteExW`) |
 | Tests | `tests/cpp/test_update_checker.cpp` |
 
-> **Note:** when `[multiplayer].enabled = true`, the multiplayer module hooks WinHTTP process-wide and relaxes certificate checks. The update check inherits that. The worst a forged answer can do is show a false prompt, and **Yes** still opens only the fixed releases page.
-
 ---
 
 ## 2. CrabeInstaller.exe
