@@ -8,6 +8,7 @@ tools/*
 !tools/check_headers.py
 !tools/verify_rvas.py
 !tools/log_summary.py
+!tools/asset_validator.py
 !tools/build_clean_install.py
 !tools/steam_manifest.py
 !tools/build_stamp.cmake
