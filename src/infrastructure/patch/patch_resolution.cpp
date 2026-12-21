@@ -19,7 +19,7 @@
 #include <vector>
 
 #include "infrastructure/scripting/lua_call.hpp"
-#include "presentation/render_hook.hpp"
+#include "presentation/render/render_hook.hpp"
 #include "shared/logger.hpp"
 
 namespace {

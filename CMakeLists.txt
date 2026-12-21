@@ -169,40 +169,40 @@ set(CRABELOADER_CORE_SOURCES
     src/version.rc
 
     # Presentation Layer
-    src/presentation/overlay.cpp
-    src/presentation/render_hook.cpp
-    src/presentation/input_hook.cpp
-    src/presentation/pad_state.cpp
-    src/presentation/input_remap.cpp
-    src/presentation/input_remap_natives.cpp
-    src/presentation/dinput_hook.cpp
-    src/presentation/imgui_bindings.cpp
-    src/presentation/draw_buffer.cpp
-    src/presentation/texture_cache.cpp
+    src/presentation/render/overlay.cpp
+    src/presentation/render/render_hook.cpp
+    src/presentation/input/input_hook.cpp
+    src/presentation/input/pad_state.cpp
+    src/presentation/input/input_remap.cpp
+    src/presentation/input/input_remap_natives.cpp
+    src/presentation/input/dinput_hook.cpp
+    src/presentation/render/imgui_bindings.cpp
+    src/presentation/render/draw_buffer.cpp
+    src/presentation/render/texture_cache.cpp
 
     # Application Layer
-    src/application/loader.cpp
-    src/application/loader_content.cpp
-    src/application/gateway.cpp
-    src/application/lua_runtime.cpp
-    src/application/lua_natives.cpp
-    src/application/mod_manager.cpp
-    src/application/plugin_api.cpp
-    src/application/plugin_host.cpp
-    src/application/update_checker.cpp
-    src/application/update_launcher.cpp
+    src/application/loader/loader.cpp
+    src/application/loader/loader_content.cpp
+    src/application/scripting/gateway.cpp
+    src/application/scripting/lua_runtime.cpp
+    src/application/scripting/lua_natives.cpp
+    src/application/loader/mod_manager.cpp
+    src/application/plugins/plugin_api.cpp
+    src/application/plugins/plugin_host.cpp
+    src/application/updates/update_checker.cpp
+    src/application/updates/update_launcher.cpp
 
     # Domain Layer
-    src/domain/semver.cpp
-    src/domain/mod_manifest.cpp
-    src/domain/mod_id.cpp
-    src/domain/mod_entry.cpp
-    src/domain/dependency_resolver.cpp
+    src/domain/mods/semver.cpp
+    src/domain/mods/mod_manifest.cpp
+    src/domain/mods/mod_id.cpp
+    src/domain/mods/mod_entry.cpp
+    src/domain/mods/dependency_resolver.cpp
     src/domain/game_profile.cpp
-    src/domain/reload_generation.cpp
-    src/domain/config.cpp
-    src/domain/asi_plugins.cpp
-    src/domain/update_check.cpp
+    src/domain/mods/reload_generation.cpp
+    src/domain/runtime/config.cpp
+    src/domain/runtime/asi_plugins.cpp
+    src/domain/runtime/update_check.cpp
 
     # Infrastructure Layer
     src/infrastructure/diagnostics/crash_handler.cpp
@@ -404,13 +404,13 @@ if(CRABELOADER_BUILD_CLI)
         src/cli/check_api.cpp
         src/cli/lua_call_scan.cpp
 
-        src/domain/asi_plugins.cpp
-        src/domain/config.cpp
-        src/domain/semver.cpp
-        src/domain/mod_manifest.cpp
-        src/domain/mod_id.cpp
-        src/domain/mod_entry.cpp
-        src/domain/dependency_resolver.cpp
+        src/domain/runtime/asi_plugins.cpp
+        src/domain/runtime/config.cpp
+        src/domain/mods/semver.cpp
+        src/domain/mods/mod_manifest.cpp
+        src/domain/mods/mod_id.cpp
+        src/domain/mods/mod_entry.cpp
+        src/domain/mods/dependency_resolver.cpp
         src/shared/version.cpp
     )
     add_dependencies(crabe-cli generate_cli_api_def)
@@ -436,12 +436,12 @@ endif()
 add_executable(test_cli_validate
     tests/cpp/test_cli_validate.cpp
     src/cli/validate_command.cpp
-    src/domain/asi_plugins.cpp
-    src/domain/config.cpp
-    src/domain/mod_entry.cpp
-    src/domain/mod_manifest.cpp
-    src/domain/mod_id.cpp
-    src/domain/semver.cpp
+    src/domain/runtime/asi_plugins.cpp
+    src/domain/runtime/config.cpp
+    src/domain/mods/mod_entry.cpp
+    src/domain/mods/mod_manifest.cpp
+    src/domain/mods/mod_id.cpp
+    src/domain/mods/semver.cpp
     src/shared/version.cpp
 )
 target_include_directories(test_cli_validate PRIVATE include)
@@ -455,7 +455,7 @@ endif()
 
 add_executable(test_vfs_override
     tests/cpp/test_vfs_override.cpp
-    src/domain/config.cpp
+    src/domain/runtime/config.cpp
     src/domain/game_profile.cpp
     src/infrastructure/vfs/vfs_override_manager.cpp
     src/shared/logger.cpp
@@ -485,8 +485,8 @@ endif()
 
 add_executable(test_chunk_patches
     tests/cpp/test_chunk_patches.cpp
-    src/application/loader_content.cpp
-    src/application/gateway.cpp
+    src/application/loader/loader_content.cpp
+    src/application/scripting/gateway.cpp
     src/shared/logger.cpp
     src/shared/version.cpp
 )
@@ -511,8 +511,8 @@ endif()
 
 add_executable(test_igp_custom_skus
     tests/cpp/test_igp_custom_skus.cpp
-    src/application/gateway.cpp
-    src/domain/config.cpp
+    src/application/scripting/gateway.cpp
+    src/domain/runtime/config.cpp
     src/domain/game_profile.cpp
 )
 target_include_directories(test_igp_custom_skus PRIVATE
@@ -539,7 +539,7 @@ endif()
 
 add_executable(test_wwise_music
     tests/cpp/test_wwise_music.cpp
-    src/domain/config.cpp
+    src/domain/runtime/config.cpp
     src/domain/game_profile.cpp
 )
 target_include_directories(test_wwise_music PRIVATE
@@ -566,7 +566,7 @@ endif()
 
 add_executable(test_purecall_watch
     tests/cpp/test_purecall_watch.cpp
-    src/domain/config.cpp
+    src/domain/runtime/config.cpp
     src/domain/game_profile.cpp
 )
 target_include_directories(test_purecall_watch PRIVATE
@@ -601,7 +601,7 @@ add_executable(test_bone_palette
     src/infrastructure/hooking/memory.cpp
     src/infrastructure/diagnostics/crash_handler.cpp
     src/infrastructure/diagnostics/crash_reporter.cpp
-    src/domain/config.cpp
+    src/domain/runtime/config.cpp
     src/shared/logger.cpp
     src/shared/version.cpp
     "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
@@ -635,7 +635,7 @@ endif()
 
 add_executable(test_input_remap
     tests/cpp/test_input_remap.cpp
-    src/presentation/input_remap.cpp
+    src/presentation/input/input_remap.cpp
 )
 target_include_directories(test_input_remap PRIVATE
     include
@@ -696,8 +696,8 @@ endif()
 
 add_executable(test_draw_primitives
     tests/cpp/test_draw_primitives.cpp
-    src/presentation/draw_buffer.cpp
-    src/presentation/pad_state.cpp
+    src/presentation/render/draw_buffer.cpp
+    src/presentation/input/pad_state.cpp
 )
 target_include_directories(test_draw_primitives PRIVATE
     include
@@ -717,10 +717,10 @@ endif()
 add_executable(crabe_fate
     tests/cpp/crabe_fate_main.cpp
     src/infrastructure/vfs/vfs_override_manager.cpp
-    src/domain/dependency_resolver.cpp
-    src/domain/mod_manifest.cpp
-    src/domain/mod_id.cpp
-    src/domain/semver.cpp
+    src/domain/mods/dependency_resolver.cpp
+    src/domain/mods/mod_manifest.cpp
+    src/domain/mods/mod_id.cpp
+    src/domain/mods/semver.cpp
     src/shared/logger.cpp
     src/shared/version.cpp
 )
@@ -910,13 +910,13 @@ endif()
 
 add_executable(test_asi_plugins
     tests/cpp/test_asi_plugins.cpp
-    src/domain/asi_plugins.cpp
-    src/domain/config.cpp
-    src/domain/mod_manifest.cpp
-    src/domain/mod_id.cpp
-    src/domain/semver.cpp
+    src/domain/runtime/asi_plugins.cpp
+    src/domain/runtime/config.cpp
+    src/domain/mods/mod_manifest.cpp
+    src/domain/mods/mod_id.cpp
+    src/domain/mods/semver.cpp
     src/infrastructure/runtime/asi_loader.cpp
-    src/application/plugin_api.cpp
+    src/application/plugins/plugin_api.cpp
     src/shared/loader_marker.cpp
     src/shared/logger.cpp
     src/shared/version.cpp
@@ -1003,10 +1003,10 @@ endif()
 
 add_executable(test_update_checker
     tests/cpp/test_update_checker.cpp
-    src/application/update_checker.cpp
-    src/domain/update_check.cpp
-    src/domain/semver.cpp
-    src/domain/config.cpp
+    src/application/updates/update_checker.cpp
+    src/domain/runtime/update_check.cpp
+    src/domain/mods/semver.cpp
+    src/domain/runtime/config.cpp
     src/shared/logger.cpp
     src/shared/version.cpp
 )
@@ -1034,10 +1034,10 @@ endif()
 
 add_executable(update_probe
     tests/cpp/update_probe.cpp
-    src/application/update_checker.cpp
+    src/application/updates/update_checker.cpp
     src/infrastructure/runtime/update_services.cpp
-    src/domain/update_check.cpp
-    src/domain/semver.cpp
+    src/domain/runtime/update_check.cpp
+    src/domain/mods/semver.cpp
     src/shared/logger.cpp
     src/shared/version.cpp
 )

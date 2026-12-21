@@ -3,7 +3,7 @@
 ** File description:
 ** Implements the SEH guard, extracting the exception code and faulting address safely.
 ** The __try body is its own function because MSVC refuses C++ unwinding in the same frame.
-** Writes no report file; that is src/infrastructure/crash_reporter.cpp.
+** Writes no report file; that is src/infrastructure/diagnostics/crash_reporter.cpp.
 **
 ** Authors: @LucasLhomme
 */

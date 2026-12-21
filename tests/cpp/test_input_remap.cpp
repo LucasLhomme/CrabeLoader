@@ -12,8 +12,8 @@
 #include <iostream>
 #include <string>
 
-#include "presentation/input_remap.hpp"
-#include "presentation/wheel_counter.hpp"
+#include "presentation/input/input_remap.hpp"
+#include "presentation/input/wheel_counter.hpp"
 
 namespace {
 

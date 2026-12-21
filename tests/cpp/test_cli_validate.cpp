@@ -21,8 +21,8 @@
 #include <vector>
 
 #include "cli/validate_command.hpp"
-#include "domain/mod_entry.hpp"
-#include "domain/mod_manifest.hpp"
+#include "domain/mods/mod_entry.hpp"
+#include "domain/mods/mod_manifest.hpp"
 #include "third_party/json.hpp"
 
 namespace {

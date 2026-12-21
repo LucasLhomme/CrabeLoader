@@ -3,7 +3,7 @@
 ** File description:
 ** Implements the loader compatibility test a mod minLoaderVersion is checked against.
 ** It carries its own small version parser on purpose: shared sits below domain and cannot use it.
-** Not the full range grammar -- that is src/domain/semver.cpp.
+** Not the full range grammar -- that is src/domain/mods/semver.cpp.
 **
 ** Authors: @LucasLhomme
 */

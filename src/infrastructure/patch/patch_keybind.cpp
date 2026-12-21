@@ -27,8 +27,8 @@
 #include <nlohmann/json.hpp>
 
 #include "infrastructure/scripting/lua_call.hpp"
-#include "presentation/input_hook.hpp"
-#include "presentation/input_remap.hpp"
+#include "presentation/input/input_hook.hpp"
+#include "presentation/input/input_remap.hpp"
 #include "shared/logger.hpp"
 
 namespace {

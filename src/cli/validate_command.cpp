@@ -10,10 +10,10 @@
 
 #include "cli/validate_command.hpp"
 
-#include "domain/asi_plugins.hpp"
-#include "domain/mod_entry.hpp"
-#include "domain/mod_id.hpp"
-#include "domain/mod_manifest.hpp"
+#include "domain/runtime/asi_plugins.hpp"
+#include "domain/mods/mod_entry.hpp"
+#include "domain/mods/mod_id.hpp"
+#include "domain/mods/mod_manifest.hpp"
 #include "sdk/crabe_plugin.h"
 #include "third_party/json.hpp"
 

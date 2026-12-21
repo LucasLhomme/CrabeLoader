@@ -3,7 +3,7 @@
 ** File description:
 ** Calls into the game Lua C API, and hosts the loadfile, loadbuffer and pcall detours.
 ** Every call saves and restores the stack top, so a failure never leaves the VM stack skewed.
-** Resolves no address -- that pass is src/infrastructure/lua_symbols.cpp.
+** Resolves no address -- that pass is src/infrastructure/scripting/lua_symbols.cpp.
 **
 ** Authors: @LucasLhomme
 */
@@ -12,7 +12,7 @@
 #include <format>
 
 #include "infrastructure/scripting/lua_call.hpp"
-#include "application/loader.hpp"
+#include "application/loader/loader.hpp"
 #include "shared/logger.hpp"
 
 namespace crabe::infrastructure {

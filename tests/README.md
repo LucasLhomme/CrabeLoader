@@ -4,6 +4,20 @@ This document outlines the complete test suite architecture for **CrabeLoader**,
 
 ---
 
+## Directory Layout
+
+| Path | Contents |
+| --- | --- |
+| `cpp/` | Standalone C++ unit tests, micro-benchmarks, and native probe libraries built by CMake. |
+| `lua/` | Offline Lua 5.1 API test suite executed via `crabe_lua.exe`. |
+| `fate/` | Golden regression inputs (`samples/`) and reference outputs (`ref/`) for `crabe_fate`. |
+| `python/` | Python `unittest` suites covering repository tooling under `tools/`. |
+| `scripts/` | PowerShell helpers for running CRABE-FATE, the dev game launcher, and the in-game bench. |
+| `run_lua_tests.py` | Standalone runner invoked by CTest and GitHub Actions CI (`python tests/run_lua_tests.py`). |
+| `log.txt` | Baseline in-game test bench audit report sample referenced below (also the default output of `scripts/test_bench.ps1`). |
+
+---
+
 ## 1. Testing Strategy Overview
 
 The test suite is structured across three complementary tiers:
@@ -11,7 +25,7 @@ The test suite is structured across three complementary tiers:
 ```
                   ┌──────────────────────────────────────────────┐
                   │          In-Game Multi-Workload Bench        │
-                  │  tests/test_bench.ps1 (Real DI3 engine process,│
+                  │  tests/scripts/test_bench.ps1 (Real DI3 engine process,│
                   │   RAM, Frametimes, Fibers, F4, Concurrency)  │
                   └──────────────────────┬───────────────────────┘
                                          │
@@ -36,7 +50,7 @@ These tests run standalone without requiring the `DisneyInfinity3.exe` game proc
 
 ### A. VFS Override Micro-Benchmark (`test_vfs_override.exe`)
 * **Source file:** [`tests/cpp/test_vfs_override.cpp`](cpp/test_vfs_override.cpp)
-* **Tested component:** [`src/infrastructure/vfs_override_manager.cpp`](../src/infrastructure/vfs_override_manager.cpp)
+* **Tested component:** [`src/infrastructure/vfs/vfs_override_manager.cpp`](../src/infrastructure/vfs/vfs_override_manager.cpp)
 * **Purpose:** Validates case-insensitive virtual path normalization, deterministic mod mount priority, and measures raw $O(1)$ lookup throughput.
 * **Execution command:**
   ```powershell
@@ -53,7 +67,7 @@ These tests run standalone without requiring the `DisneyInfinity3.exe` game proc
 
 ### B. Telemetry & Statistical Pacing Engine (`test_telemetry.exe`)
 * **Source file:** [`tests/cpp/test_telemetry.cpp`](cpp/test_telemetry.cpp)
-* **Tested component:** [`src/infrastructure/telemetry_monitor.cpp`](../src/infrastructure/telemetry_monitor.cpp)
+* **Tested component:** [`src/infrastructure/diagnostics/telemetry_monitor.cpp`](../src/infrastructure/diagnostics/telemetry_monitor.cpp)
 * **Purpose:** Validates SOLID interfaces (`ITelemetryCollector`, `ITelemetryExporter`), percentile accuracy (P95, P99), frametime jitter (standard deviation), stutter classification (>16 ms, >33 ms, >50 ms), memory drift leak triggers, and concurrent multithreading safety.
 * **Execution command:**
   ```powershell
@@ -118,7 +132,7 @@ ctest --test-dir build -C Release --output-on-failure
 * **Purpose:** Validates topological sorting of the directed acyclic graph (DAG) of mod dependencies, circular dependency detection, malformed JSON resilience, and apostrophe handling in mod folder names.
 * **Execution command:**
   ```powershell
-  powershell -ExecutionPolicy Bypass -File .\tests\crabe-fate.ps1
+  powershell -ExecutionPolicy Bypass -File .\tests\scripts\crabe-fate.ps1
   # or directly:
   .\build\Release\crabe_fate.exe
   ```
@@ -155,12 +169,12 @@ This suite executes all embedded Lua runtime modules inside a standalone emulato
 
 ---
 
-## 4. In-Game Multi-Workload & Endurance Bench (`tests/test_bench.ps1`)
+## 4. In-Game Multi-Workload & Endurance Bench (`tests/scripts/test_bench.ps1`)
 
 The in-game test bench is the definitive endurance and performance benchmark. It deploys the compiled loader ([`build/Release/CrabeLoader.asi`](../build/Release/CrabeLoader.asi)) and its bootstrap ([`build/Release/dinput8.dll`](../build/Release/dinput8.dll)) into the *Disney Infinity 3.0* game directory, injects concurrent test mods, boots the game, and continuously tracks memory and frametime metrics.
 
-* **Script:** [`tests/test_bench.ps1`](test_bench.ps1)
-* **Launcher Script:** [`tests/test_game.ps1`](test_game.ps1)
+* **Script:** [`tests/scripts/test_bench.ps1`](scripts/test_bench.ps1)
+* **Launcher Script:** [`tests/scripts/test_game.ps1`](scripts/test_game.ps1)
 * **Concurrent workloads applied:**
   * **VFS:** 20 path resolutions every 5 frames (~14,000 resolutions / minute).
   * **Events:** 10 pub/sub events every 10 frames (~3,500 events / minute).
@@ -187,16 +201,16 @@ Or supply `-GameDir` directly to any script invocation.
 
 ```powershell
 # 1. In-World Interactive Mode (Recommended: prompts to load Toy Box/void, then triggers in-world F4 stress & soak):
-powershell -ExecutionPolicy Bypass -File .\tests\test_bench.ps1 -DurationSeconds 60 -F4StressCount 5
+powershell -ExecutionPolicy Bypass -File .\tests\scripts\test_bench.ps1 -DurationSeconds 60 -F4StressCount 5
 
 # 2. Automated Empty World Mode (Zero-Noise isolated environment for surgical micro-stutter profiling):
-powershell -ExecutionPolicy Bypass -File .\tests\test_bench.ps1 -EmptyWorld -WarmupSeconds 25 -DurationSeconds 60 -F4StressCount 5
+powershell -ExecutionPolicy Bypass -File .\tests\scripts\test_bench.ps1 -EmptyWorld -WarmupSeconds 25 -DurationSeconds 60 -F4StressCount 5
 
 # 3. Custom Game Directory override:
-powershell -ExecutionPolicy Bypass -File .\tests\test_bench.ps1 -GameDir "E:\SteamLibrary\steamapps\common\Disney Infinity 3.0 Gold Edition" -DurationSeconds 60 -F4StressCount 5
+powershell -ExecutionPolicy Bypass -File .\tests\scripts\test_bench.ps1 -GameDir "E:\SteamLibrary\steamapps\common\Disney Infinity 3.0 Gold Edition" -DurationSeconds 60 -F4StressCount 5
 
 # 4. Standard Dev Game Launcher:
-powershell -ExecutionPolicy Bypass -File .\tests\test_game.ps1
+powershell -ExecutionPolicy Bypass -File .\tests\scripts\test_game.ps1
 ```
 
 ### Baseline In-Game Metrics Reference
@@ -225,7 +239,7 @@ When submitting an optimization, follow this checklist to verify measurable impr
    * *Tool:* Run `test_vfs_override.exe`.
    * *Target:* Total time for 100,000 lookups should drop below **30 ms** (baseline: 30.9 ms / 0.31 µs).
 2. **Memory / Allocator Optimization:**
-   * *Tool:* Run `tests/test_bench.ps1 -DurationSeconds 60`.
+   * *Tool:* Run `tests/scripts/test_bench.ps1 -DurationSeconds 60`.
    * *Target:* Memory drift (`Steady-State Drift`) should decrease (e.g. drop from +24 MB towards < 15 MB).
 3. **Frametime Pacing / Smoothness Optimization:**
    * *Tool:* Check `stutters16ms` and `stutters33ms` in `telemetry_report.json`.

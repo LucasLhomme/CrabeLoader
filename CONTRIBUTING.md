@@ -128,13 +128,13 @@ Good, because none of it can be read off the code:
 ```cpp
 ** Discovers mods, filters by profile, assigns ids, resolves order, then runs each chunk.
 ** Mod names come from unpacked archives, so both Lua chunks are constants fed values as arguments.
-** Decides no order itself -- the rules are in src/domain/dependency_resolver.cpp.
+** Decides no order itself -- the rules are in src/domain/mods/dependency_resolver.cpp.
 ```
 
 Line 3 is the one people skip and the one that saves the most time; prefer naming
 the file that owns the adjacent concern. Where a file encodes reverse-engineering
 knowledge, line 2 carries the empirical fact rather than restating the mechanism —
-`src/infrastructure/lua_symbols.cpp` is the model.
+`src/infrastructure/scripting/lua_symbols.cpp` is the model.
 
 Three *physical* lines, each at most 100 characters including the `** ` prefix.
 A wrapping brief cannot be told from a four-line one by a script, so the line is

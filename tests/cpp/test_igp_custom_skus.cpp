@@ -15,8 +15,8 @@
 #include <thread>
 #include <vector>
 
-#include "application/gateway.hpp"
-#include "domain/config.hpp"
+#include "application/scripting/gateway.hpp"
+#include "domain/runtime/config.hpp"
 #include "domain/game_profile.hpp"
 
 namespace {

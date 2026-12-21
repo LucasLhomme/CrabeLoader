@@ -2,7 +2,7 @@
 -- File description:
 -- The mod menu: mods declare entries and categories here and the overlay draws them.
 -- Declared on the script thread; the overlay reads it on the render thread and never calls back.
--- Draws nothing itself; rendering is src/presentation/overlay.cpp.
+-- Draws nothing itself; rendering is src/presentation/render/overlay.cpp.
 --
 -- Authors: @LucasLhomme
 

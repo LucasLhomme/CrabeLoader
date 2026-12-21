@@ -3,7 +3,7 @@
 ** File description:
 ** The Win32 backend: MinHook status mapped to typed errors, HDE32 for the stolen byte count.
 ** The process-wide registry is built here and deliberately never destroyed, see coreRegistry.
-** Owns no ownership rule -- those are in src/infrastructure/hook_registry.cpp.
+** Owns no ownership rule -- those are in src/infrastructure/hooking/hook_registry.cpp.
 **
 ** Authors: @LucasLhomme
 */

@@ -68,9 +68,9 @@ cmake --build build --config Release --target update_probe
 
 | Layer | File |
 | :--- | :--- |
-| Domain (pure) | `include/domain/update_check.hpp`, `src/domain/update_check.cpp` |
-| Application | `src/application/update_checker.cpp`, `src/application/update_launcher.cpp` |
-| Infrastructure | `src/infrastructure/update_services.cpp` (WinHTTP, `MessageBoxW`, `ShellExecuteExW`) |
+| Domain (pure) | `include/domain/runtime/update_check.hpp`, `src/domain/runtime/update_check.cpp` |
+| Application | `src/application/updates/update_checker.cpp`, `src/application/updates/update_launcher.cpp` |
+| Infrastructure | `src/infrastructure/runtime/update_services.cpp` (WinHTTP, `MessageBoxW`, `ShellExecuteExW`) |
 | Tests | `tests/cpp/test_update_checker.cpp` |
 
 ---
@@ -92,7 +92,7 @@ A single executable that installs CrabeLoader without any manual file work.
 
 Because no game file changes, Steam's *Verify integrity of game files* no longer removes CrabeLoader.
 
-`CrabeLoader.asi` still carries the old Bink forwarders (`include/minhook/lib/proxy/proxy.hpp`). If two CrabeLoader copies are loaded (for example a leftover 1.0 `bink2w32.dll` and `CrabeLoader.asi`), only one runs the loader, chosen by file name: `bink2w32.dll` first, then `dinput8.dll` (a 1.1 development single file), then any other name such as `CrabeLoader.asi` (`src/infrastructure/loader_instance.cpp`). The bootstrap carries a different description, so it never counts as a loader copy. The first line of `loader.log` names the copy that runs, normally `loaded as CrabeLoader.asi`.
+`CrabeLoader.asi` still carries the old Bink forwarders (`include/infrastructure/runtime/proxy.hpp`). If two CrabeLoader copies are loaded (for example a leftover 1.0 `bink2w32.dll` and `CrabeLoader.asi`), only one runs the loader, chosen by file name: `bink2w32.dll` first, then `dinput8.dll` (a 1.1 development single file), then any other name such as `CrabeLoader.asi` (`src/infrastructure/runtime/loader_instance.cpp`). The bootstrap carries a different description, so it never counts as a loader copy. The first line of `loader.log` names the copy that runs, normally `loaded as CrabeLoader.asi`.
 
 ### The rule that protects the game folder
 
@@ -153,7 +153,7 @@ Each release carries `CrabeInstaller.exe` (Option A), the raw `dinput8.dll` and 
 ### Limits worth knowing
 
 * Only one program can be loaded as `dinput8.dll`. If another tool (such as an `.asi` plugin loader) already uses that name, the installer refuses rather than replace it. If that tool is an ASI loader, copy `CrabeLoader.asi` next to the game by hand instead: the ASI loader starts it (see [Other ASI loaders](asi_plugins.md#other-asi-loaders)).
-* The repository the update check asks is fixed in `include/domain/update_check.hpp`. A fork that publishes its own releases changes the three constants there.
+* The repository the update check asks is fixed in `include/domain/runtime/update_check.hpp`. A fork that publishes its own releases changes the three constants there.
 * There is no uninstall button; the steps are under "Uninstalling" below.
 
 ### Installing by hand

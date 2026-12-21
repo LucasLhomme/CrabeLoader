@@ -13,8 +13,8 @@
 #include <cstring>
 #include <windows.h>
 
-#include "application/gateway.hpp"
-#include "domain/config.hpp"
+#include "application/scripting/gateway.hpp"
+#include "domain/runtime/config.hpp"
 #include "domain/game_profile.hpp"
 #include "infrastructure/diagnostics/crash_handler.hpp"
 #include "infrastructure/hooking/memory.hpp"

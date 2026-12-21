@@ -111,7 +111,7 @@ Lua state, not the front-end state this code runs in. Verify it by hand against
 ### `Crabe.VirtualReader.skuForName(name) -> string`
 
 The `sku_id` `exposeCharacter` would allocate for that name. Same formula as
-`gateway::allocateSku` in `src/application/gateway.cpp` — see
+`gateway::allocateSku` in `src/application/scripting/gateway.cpp` — see
 [`sku_id` allocation](#sku_id-allocation). Useful to check a value before
 pinning it, or to detect a collision with a shipped row.
 
@@ -181,7 +181,7 @@ Five files (`gateway.lua`, `_in3`, `_mba`, `_moa`, `_dor`), each holding the sam
 Without a slot for a given `sku_id`, the game refuses to play the character and
 shows *“Figurine Disney Infinity manquante”*, regardless of layers 1–5.
 
-**The loader supplies that slot itself.** `src/application/gateway.cpp` reimplements the
+**The loader supplies that slot itself.** `src/application/scripting/gateway.cpp` reimplements the
 encryption in C++, builds the slot as Lua source, and hands it to
 `registerSkillTreePatch`, which runs it immediately after the gateway chunk
 loads. The registry is modified **in memory only** — the five `gateway*.lua`
@@ -237,7 +237,7 @@ are handled by the loader at boot.
 
 **Step 3 — deploy** this mod folder into the game's `mods/`, and `skilltrees/`
 into the game folder.
-`tests/test_game.ps1` does this, but it also rebuilds the DLL and ends on a blocking
+`tests/scripts/test_game.ps1` does this, but it also rebuilds the DLL and ends on a blocking
 log tail; a plain copy suffices when no C++ changed.
 
 **Step 4 — verify** in `loader.log`:
@@ -411,7 +411,7 @@ for each byte b of Name:  h = (h * 31 + b) % 2147483648
 sku = 1000340 + h % 660
 ```
 
-Multiply-and-add only, no XOR, so `src/application/gateway.cpp` and
+Multiply-and-add only, no XOR, so `src/application/scripting/gateway.cpp` and
 `src/api/12_virtualreader.lua` agree — Lua 5.1 has no bitwise operators. Being
 derived from the name, the id is stable across installs, which is what makes a
 `characters/*.lua` file portable: sharing it does not require sharing anything

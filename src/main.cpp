@@ -19,9 +19,9 @@
 #include "shared/logger.hpp"
 #include "shared/build_info.hpp"
 #include "shared/version.hpp"
-#include "application/loader.hpp"
-#include "application/plugin_api.hpp"
-#include "domain/config.hpp"
+#include "application/loader/loader.hpp"
+#include "application/plugins/plugin_api.hpp"
+#include "domain/runtime/config.hpp"
 #include "domain/game_profile.hpp"
 #include "infrastructure/runtime/asi_loader.hpp"
 #include "infrastructure/diagnostics/crash_reporter.hpp"
@@ -31,7 +31,7 @@
 #include "infrastructure/runtime/loader_instance.hpp"
 #include "infrastructure/vfs/vfs_hook.hpp"
 #include "infrastructure/vfs/vfs_override_manager.hpp"
-#include "presentation/render_hook.hpp"
+#include "presentation/render/render_hook.hpp"
 
 namespace {
     // Returns the folder of the game's executable, or the current folder if Windows cannot name it.

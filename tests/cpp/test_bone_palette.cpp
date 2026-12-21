@@ -15,7 +15,7 @@
 #include <string>
 #include <vector>
 
-#include "domain/config.hpp"
+#include "domain/runtime/config.hpp"
 #include "infrastructure/patch/patch_bone_palette.hpp"
 
 namespace {
