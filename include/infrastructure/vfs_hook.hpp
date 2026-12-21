@@ -12,6 +12,8 @@
 #define CRABELOADER_INFRASTRUCTURE_VFS_HOOK_HPP_
 
 #include <windows.h>
+#include <atomic>
+#include <mutex>
 #include "infrastructure/hook.hpp"
 
 namespace crabe::infrastructure {
@@ -97,7 +99,8 @@ private:
     Hook _hookFindFirstFileA;
     Hook _hookFindFirstFileExA;
     Hook _hookFindFirstFileExW;
-    bool _initialized{false};
+    std::mutex _initMutex;
+    std::atomic<bool> _initialized{false};
 };
 
 } // namespace crabe::infrastructure

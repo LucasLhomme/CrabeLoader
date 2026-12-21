@@ -63,6 +63,26 @@ int main()
                 "Normalization 7 failed");
         require(VfsOverrideManager::normalizeVirtualPath("D:\\Games\\Disney Infinity\\mods\\mod_a\\main.lua").empty(),
                 "Normalization 8 failed: a mod's own file must never resolve to another mod");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/_root_.zip") == "_root_.zip",
+                "Normalization 9 failed: root archive key mismatch");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/bundles/_root_.zip") == "bundles/_root_.zip",
+                "Normalization 10 failed: bundles/_root_.zip must not collapse to _root_.zip");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/assets/_root_.zip") == "_root_.zip",
+                "Normalization 11 failed: assets/_root_.zip key mismatch");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/assets/bundles/_root_.zip") == "bundles/_root_.zip",
+                "Normalization 12 failed: assets/bundles/_root_.zip key mismatch");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/sound/Init.bnk") == "sound/init.bnk",
+                "Normalization 13 failed: sound/init.bnk must preserve sound/ prefix");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/sound/dialog/en/line.bnk") == "sound/dialog/en/line.bnk",
+                "Normalization 14 failed: sound/dialog/ must preserve sound/ prefix");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/sound/streams/12345.wem") == "sound/streams/12345.wem",
+                "Normalization 15 failed: sound/streams/ must preserve sound/ prefix");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/dialog/en/line.bnk") == "dialog/en/line.bnk",
+                "Normalization 16 failed: dialog/ must preserve relative prefix");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/streams/12345.wem") == "streams/12345.wem",
+                "Normalization 17 failed: streams/ must preserve relative prefix");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity//assets//bundles///_root_.zip") == "bundles/_root_.zip",
+                "Normalization 18 failed: repeated slashes before assets token must normalize");
         std::cout << "[Test] Path normalization passed.\n";
     }
 
@@ -193,6 +213,110 @@ int main()
         require(!vfs.readOverrideBytes("ui/icons/hud_playericons_probe.mtb", true), "Rescan revokes material opt-in");
         require(vfs.readOverrideBytes("textures/eb09ed7830de9976.tbody") == bytesCanonical, "Texture overrides retain previous behavior");
         std::cout << "[Test] Opt-in, in-place updates and fallback passed.\n";
+
+        std::cout << "[Test] 6. _root_.zip vs bundles/_root_.zip isolation...\n";
+        std::filesystem::path zipTestRoot = tempDir / "zip_isolation";
+        std::filesystem::path zipMod = zipTestRoot / "mods" / "mod_zip";
+        createDummyFile(zipMod / "_root_.zip", "ROOT_ZIP");
+        createDummyFile(zipMod / "bundles" / "_root_.zip", "BUNDLES_ROOT_ZIP");
+        createDummyFile(zipMod / "sound" / "init.bnk", "INIT_BNK");
+        createDummyFile(zipMod / "sound" / "events.hash", "EVENTS_HASH");
+        createDummyFile(zipMod / "sound" / "bankloads.bdp", "BANKLOADS_BDP");
+        createDummyFile(zipMod / "sound" / "dialog" / "en" / "vo_probe.bnk", "DIALOG_BNK");
+        createDummyFile(zipMod / "sound" / "streams" / "987654321.wem", "STREAM_WEM");
+
+        vfs.clear();
+        require(!vfs.isInitialized(), "clear() must reset initialized flag");
+        vfs.initialize(zipTestRoot);
+        require(vfs.isInitialized(), "initialize() must set initialized flag");
+        require(vfs.getOverrideCount() == 7, "Expected 7 distinct overrides without key collisions");
+
+        auto rootZip = vfs.readOverrideBytes("_root_.zip");
+        auto bundlesRootZip = vfs.readOverrideBytes("bundles/_root_.zip");
+        require(rootZip && std::string(rootZip->begin(), rootZip->end()) == "ROOT_ZIP",
+                "Expected _root_.zip to resolve to root archive");
+        require(bundlesRootZip && std::string(bundlesRootZip->begin(), bundlesRootZip->end()) == "BUNDLES_ROOT_ZIP",
+                "Expected bundles/_root_.zip to resolve to bundles archive");
+
+        auto absRootZip = vfs.readOverrideBytes((zipTestRoot / "_root_.zip").string());
+        auto absBundlesRootZip = vfs.readOverrideBytes((zipTestRoot / "bundles" / "_root_.zip").string());
+        require(absRootZip && std::string(absRootZip->begin(), absRootZip->end()) == "ROOT_ZIP",
+                "Expected absolute game-root _root_.zip to resolve to root archive");
+        require(absBundlesRootZip && std::string(absBundlesRootZip->begin(), absBundlesRootZip->end()) == "BUNDLES_ROOT_ZIP",
+                "Expected absolute game-root bundles/_root_.zip to resolve to bundles archive");
+
+        auto assetsBundlesZip = vfs.readOverrideBytes("D:/Games/Disney Infinity/assets/bundles/_root_.zip");
+        require(assetsBundlesZip && std::string(assetsBundlesZip->begin(), assetsBundlesZip->end()) == "BUNDLES_ROOT_ZIP",
+                "Expected assets/bundles/_root_.zip to stay isolated from _root_.zip");
+
+        std::filesystem::path modOnlyRoot = zipTestRoot / "mods_only_root";
+        createDummyFile(modOnlyRoot / "mod_a" / "_root_.zip", "ONLY_ROOT");
+        vfs.clear();
+        vfs.scanModsDirectory(modOnlyRoot);
+        require(vfs.resolve("_root_.zip").has_value(), "Expected _root_.zip to resolve");
+        require(!vfs.resolve("bundles/_root_.zip").has_value(),
+                "bundles/_root_.zip must NOT fall back to _root_.zip");
+        require(!vfs.resolve("D:/Games/Disney Infinity/bundles/_root_.zip").has_value(),
+                "Absolute bundles/_root_.zip must NOT collide with _root_.zip");
+
+        std::cout << "[Test] 7. sound/dialog/ and sound/streams/ alias resolution...\n";
+        vfs.clear();
+        vfs.initialize(zipTestRoot);
+        auto initBnk = vfs.readOverrideBytes("assets/sound/Init.bnk");
+        auto eventsHash = vfs.readOverrideBytes((zipTestRoot / "sound" / "Events.hash").string());
+        auto bankLoads = vfs.readOverrideBytes("D:/Games/Disney Infinity/assets/sound/BankLoads.bdp");
+        require(initBnk && std::string(initBnk->begin(), initBnk->end()) == "INIT_BNK",
+                "Expected sound/Init.bnk to resolve");
+        require(eventsHash && std::string(eventsHash->begin(), eventsHash->end()) == "EVENTS_HASH",
+                "Expected sound/Events.hash to resolve");
+        require(bankLoads && std::string(bankLoads->begin(), bankLoads->end()) == "BANKLOADS_BDP",
+                "Expected sound/BankLoads.bdp to resolve");
+
+        auto dialogCanonical = vfs.readOverrideBytes("assets/sound/dialog/en/vo_probe.bnk");
+        auto dialogAlias = vfs.readOverrideBytes("dialog/en/vo_probe.bnk");
+        auto dialogAssetsAlias = vfs.readOverrideBytes("assets\\dialog\\en\\vo_probe.bnk");
+        auto dialogAbsAlias = vfs.readOverrideBytes((zipTestRoot / "dialog" / "en" / "vo_probe.bnk").string());
+        require(dialogCanonical && std::string(dialogCanonical->begin(), dialogCanonical->end()) == "DIALOG_BNK",
+                "Expected canonical sound/dialog/ lookup to succeed");
+        require(dialogAlias && *dialogAlias == *dialogCanonical,
+                "Expected dialog/ alias to resolve to sound/dialog/");
+        require(dialogAssetsAlias && *dialogAssetsAlias == *dialogCanonical,
+                "Expected assets/dialog/ alias to resolve to sound/dialog/");
+        require(dialogAbsAlias && *dialogAbsAlias == *dialogCanonical,
+                "Expected absolute game-root dialog/ alias to resolve to sound/dialog/");
+
+        auto streamCanonical = vfs.readOverrideBytes("assets/sound/streams/987654321.wem");
+        auto streamAlias = vfs.readOverrideBytes("streams/987654321.wem");
+        auto streamAssetsAlias = vfs.readOverrideBytes("D:/Games/Disney Infinity/assets/streams/987654321.wem");
+        auto streamAbsAlias = vfs.readOverrideBytes((zipTestRoot / "streams" / "987654321.wem").string());
+        require(streamCanonical && std::string(streamCanonical->begin(), streamCanonical->end()) == "STREAM_WEM",
+                "Expected canonical sound/streams/ lookup to succeed");
+        require(streamAlias && *streamAlias == *streamCanonical,
+                "Expected streams/ alias to resolve to sound/streams/");
+        require(streamAssetsAlias && *streamAssetsAlias == *streamCanonical,
+                "Expected assets/streams/ alias to resolve to sound/streams/");
+        require(streamAbsAlias && *streamAbsAlias == *streamCanonical,
+                "Expected absolute game-root streams/ alias to resolve to sound/streams/");
+
+        require(!vfs.resolve("dialog/en/missing.bnk").has_value(),
+                "Missing dialog alias must not match");
+        require(!vfs.resolve("streams/000000000.wem").has_value(),
+                "Missing stream alias must not match");
+
+        // Exact dialog/ key must take precedence over sound/dialog/ alias when both exist.
+        createDummyFile(zipMod / "dialog" / "en" / "vo_probe.bnk", "EXACT_DIALOG_BNK");
+        vfs.scanModsDirectory(zipTestRoot / "mods");
+        auto dialogExact = vfs.readOverrideBytes("dialog/en/vo_probe.bnk");
+        auto soundDialogExact = vfs.readOverrideBytes("sound/dialog/en/vo_probe.bnk");
+        require(dialogExact && std::string(dialogExact->begin(), dialogExact->end()) == "EXACT_DIALOG_BNK",
+                "Exact dialog/ override must take precedence over sound/dialog/ alias");
+        require(soundDialogExact && std::string(soundDialogExact->begin(), soundDialogExact->end()) == "DIALOG_BNK",
+                "Canonical sound/dialog/ override must stay intact");
+
+        // Mod-owned files under <gameRoot>/mods/ must never resolve even via game-root stripping.
+        require(!vfs.resolve((zipMod / "_root_.zip").string()).has_value(),
+                "Mod-owned file under gameRoot/mods/ must never redirect");
+        std::cout << "[Test] _root_.zip isolation and sound aliases passed.\n";
 
     } catch (...) {
         std::filesystem::remove_all(tempDir, ec);

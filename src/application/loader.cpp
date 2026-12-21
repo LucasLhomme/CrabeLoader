@@ -663,8 +663,10 @@ bool Loader::initialize()
     crabe::infrastructure::EngineGateway::get().initialize();
     crabe::infrastructure::EngineMeridian::get().initialize();
     crabe::infrastructure::EngineShaders::get().initialize();
-    crabe::infrastructure::VfsOverrideManager::get().initialize(std::filesystem::current_path());
-    crabe::infrastructure::VfsHook::get().initialize();
+    if (!crabe::infrastructure::VfsOverrideManager::get().isInitialized())
+        crabe::infrastructure::VfsOverrideManager::get().initialize(std::filesystem::current_path());
+    if (!crabe::infrastructure::VfsHook::get().isHooked())
+        crabe::infrastructure::VfsHook::get().initialize();
     crabe::infrastructure::EngineAssetLoader::get().initialize();
     crabe::infrastructure::portal::PortalService::Instance().Initialize();
 
