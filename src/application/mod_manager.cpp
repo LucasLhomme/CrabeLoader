@@ -134,16 +134,16 @@ bool ModManager::loadModDirectory(void* L, const std::filesystem::path& modPath,
 
     if (plan.isContentOnly()) {
         logger.debug("ModManager: mod '{}' ships no Lua; its {} were read at startup.",
-                     modName, plan.describeContentDirectories());
+                     modName, plan.describeNonLuaContent());
         return true;
     }
 
     if (plan.isEmpty()) {
-        logger.error("ModManager: mod '{}' ran nothing -- no entry script, no .lua file at the "
-                     "top level of '{}', and no characters/ or skilltrees/ folder either. "
-                     "Looked for {}. Lua in any other subdirectory is a module tree, not an "
-                     "entry point: add a main.lua that requires it, or name the entry script "
-                     "with \"entry\" in mod.json.",
+        logger.error("ModManager: mod '{}' ran nothing -- no entry script, no .lua file or .asi "
+                     "plugin at the top level of '{}', and no characters/, skilltrees/, or VFS "
+                     "override assets either. Looked for {}. Lua in any other subdirectory is a "
+                     "module tree, not an entry point: add a main.lua that requires it, or name "
+                     "the entry script with \"entry\" in mod.json.",
                      modName, modPath.generic_string(), plan.describeTriedEntryNames());
         return false;
     }

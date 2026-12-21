@@ -466,6 +466,24 @@ if(CRABELOADER_BUILD_CLI)
     endif()
 endif()
 
+add_executable(test_cli_validate
+    tests/cpp/test_cli_validate.cpp
+    src/cli/validate_command.cpp
+    src/domain/mod_entry.cpp
+    src/domain/mod_manifest.cpp
+    src/domain/mod_id.cpp
+    src/domain/semver.cpp
+    src/shared/version.cpp
+)
+target_include_directories(test_cli_validate PRIVATE include)
+target_link_libraries(test_cli_validate PRIVATE nlohmann_json::nlohmann_json)
+target_compile_definitions(test_cli_validate PRIVATE _CRT_SECURE_NO_WARNINGS)
+if(MSVC)
+    target_compile_options(test_cli_validate PRIVATE /W4 /utf-8)
+else()
+    target_compile_options(test_cli_validate PRIVATE -Wall -Wextra -Wpedantic)
+endif()
+
 add_executable(test_vfs_override
     tests/cpp/test_vfs_override.cpp
     src/infrastructure/vfs_override_manager.cpp
@@ -1012,6 +1030,7 @@ else()
 endif()
 
 enable_testing()
+add_test(NAME test_cli_validate COMMAND test_cli_validate)
 add_test(NAME test_vfs_override COMMAND test_vfs_override)
 add_test(NAME test_chunk_patches COMMAND test_chunk_patches)
 add_test(NAME test_igp_custom_skus COMMAND test_igp_custom_skus)
