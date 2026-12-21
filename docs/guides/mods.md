@@ -226,12 +226,12 @@ CrabeLoader V2 provides clean Lua primitives for interacting directly with the g
 Temporarily or permanently overwrite binary instructions (e.g., removing level restrictions):
 
 ```lua
--- Unlock Toy Box Editor everywhere (Nop out conditional jump at 0x00A8FB32)
-local ok, err = Crabe.Memory.patchBytes(0x00A8FB32, { 0x90, 0x90 })
+-- Unlock Toy Box Editor everywhere (NOP out conditional jump at 0x00A8FB32)
+local ok = Crabe.Memory.patchBytes(0x00A8FB32, "90 90")
 if ok then
     Crabe.write("Toy Box Editor unlocked everywhere!")
 else
-    Crabe.write("Patch failed: " .. tostring(err))
+    Crabe.write("Patch failed.")
 end
 ```
 
@@ -245,14 +245,12 @@ if address ~= 0 then
 end
 ```
 
-### Installing Code Caves (`Crabe.Hooks.installCodeCave`)
+### Installing Code Caves (`Crabe.Memory.installCodeCave`)
 Divert execution at any instruction with **dynamic instruction boundary analysis** (using the internal HDE32 disassembler to ensure instructions are never split):
 
 ```lua
 -- Install a code cave that automatically steals the required full instructions (>= 5 bytes)
-local caveAddr = Crabe.Hooks.installCodeCave(0x00B1A2C0, {
-    0x90, 0x90, 0x90  -- Your custom shellcode / hook logic
-})
+local ok = Crabe.Memory.installCodeCave(0x00B1A2C0, "90 90 90", 0)
 ```
 
 ---

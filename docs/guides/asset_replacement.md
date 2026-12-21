@@ -13,9 +13,10 @@ Disney Infinity 3.0 uses Avalanche Software's proprietary **Octane engine**. In 
 * **Audio**: Wwise soundbanks and streamed media (`.bnk` and `.wem`) under `assets/sound/`.
 
 ### Zero-Touch Modding with CrabeLoader
-With CrabeLoader, you **never** modify or overwrite the original vanilla `.zip` archives. Instead, CrabeLoader operates at two complementary levels:
-1. **Engine Asset Loader Hook (VFS for Textures)**: Intercepts texture requests by 64-bit hash directly in memory before the engine reads from `assets/textures/<xx>.zip`. Loose `.tbody` files in `mods/<mod>/textures/` are served with zero latency and can be hot-reloaded live with **`F4`**.
-2. **Win32 File System Shadowing**: Intercepts `CreateFile`, `GetFileAttributes`, and archive access. Placing a file or sub-archive inside `mods/<mod>/` shadows the corresponding game path.
+With CrabeLoader, you **never** modify or overwrite the original vanilla `.zip` archives. Instead, CrabeLoader operates at three complementary levels:
+1. **Engine Asset Loader Hook (VFS for Textures)**: Intercepts texture requests by 64-bit hash directly in memory before the engine reads from `assets/textures/<xx>.zip`. Loose `.tbody` files in `mods/<mod>/textures/` are served with zero latency.
+2. **Engine `OpenGenieFile` Hook (Priority-0 Loose Overrides)**: Hooks `OpenGenieFile` (RVA `0x1CB10`) to serve readable loose mod files ahead of packed `.zip` archives (`[vfs].loose_over_packed = true` in `Crabe/crabe.toml`, enabled by default).
+3. **Win32 File System Shadowing**: Intercepts `CreateFile`, `GetFileAttributes`, and archive access. Placing a file or sub-archive inside `mods/<mod>/` shadows the corresponding game path.
 
 ```mermaid
 flowchart TD

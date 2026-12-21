@@ -76,8 +76,10 @@ The engine registers ~900 plain C functions as globals (`UI_GetSparks`, `Players
 | `Crabe.Memory.readU32(addr)` / `writeU32(addr, val)` | Reads or writes unsigned 32-bit integers in live RAM. |
 | `Crabe.Memory.sharedBlock(name, size)` | Allocates or acquires a named, persistent inter-state shared memory bus surviving hot-reloads and Lua state transitions. |
 | `Crabe.Memory.installCodeCave(addr, hex, [len])` | Installs an x86 code cave with automatic instruction boundary calculation via **HDE32**. |
-| `Crabe.Hooks.patchChunk(match, luaCode)` | Runs a Lua patch immediately after a matching game chunk is executed. |
-| `Crabe.Hooks.overrideChunk(match, luaCode)` | Replaces an engine chunk source completely before compilation. |
+| `Crabe.Hooks.patchChunk(match, luaCode)` | (`src/api/24_memory.lua`) Runs a Lua patch immediately after a matching chunk loaded **after** mods run. For early-boot `gamedb/core/*.lua` chunks, use `skilltrees/*.patch` instead. |
+| `Crabe.Hooks.patchNamedChunk(exactName, luaCode)` | (`src/api/24_memory.lua`) Runs a Lua patch after a chunk matching `exactName` (normalized) executes. |
+| `Crabe.Hooks.overrideChunk(match, luaCode)` | (`src/api/24_memory.lua`) Replaces a matching chunk source before compilation (only for chunks loaded after mods run; use `skilltrees/*.lua` for early-boot chunks). |
+| `Crabe.Hooks.wrapGlobal(path, wrapper)` | (`src/api/24_memory.lua`) Wraps a global Lua function (dotted path, excluding `Crabe.*`) and automatically unwraps on reload. |
 | `Crabe.SetWindowMode(mode)` / `GetWindowMode()` | Switches between Borderless Windowed and Windowed display modes. |
 | `ImGui.*` | Native Dear ImGui immediate-mode UI rendering primitives. |
 

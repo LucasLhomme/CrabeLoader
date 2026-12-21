@@ -31,17 +31,26 @@ When a figure is placed or selected from the grid:
 
 `Crabe.VirtualReader` provides two complementary operations:
 
-### 2.1. `exposeCharacter(name, baseCharacter, displayName)`
-Used to surface characters that exist in the game archives or mod folders but lack a tile in the official character selection grid:
+### 2.1. `exposeCharacter(entry)` and `addCharacter(entry)`
+Both take a single table argument:
+
+* **`Crabe.VirtualReader.exposeCharacter(entry)`** surfaces a standalone character whose actor, `.dnax`, and assets already exist (it **forbids** `baseCharacter` and allocates a SKU from `1000340`–`1000999` if `sku_id` is omitted):
 
 ```lua
-Crabe = Crabe or {}
-
 Crabe.VirtualReader.exposeCharacter({
-    Name = "SOR_Sora",
-    baseCharacter = "EMP_Luke",
-    displayName = "Sora",
-    Icon = "SOR_Sora"
+    Name = "TCW_MaceWindu",
+    ProgressionTree = "IN3_TCW_MaceWindu",
+    Icon = "HUD_PlayerIcons_Default",
+})
+```
+
+* **`Crabe.VirtualReader.addCharacter(entry)`** creates a new catalog identity borrowing an existing character's model and `sku_id` via `baseCharacter`:
+
+```lua
+Crabe.VirtualReader.addCharacter({
+    Name = "CustomThorVariant",
+    baseCharacter = "AVG_Thor",
+    Icon = "HUD_PlayerIcons_IronMan",
 })
 ```
 

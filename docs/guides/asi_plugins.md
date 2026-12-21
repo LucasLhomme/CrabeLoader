@@ -155,9 +155,7 @@ thread, before the game's own code runs. It passes a table of functions that sta
 | `getEnvInfo(api, outInfo)` | *(API v3)* Fills `CrabeEnvInfo` (caller sets `size = sizeof(CrabeEnvInfo)`) with game root path, active profile id/name, and executable PE identity (`TimeDateStamp`, `SizeOfImage`, `CheckSum`). |
 | `getConfigValue(api, key, buffer, size)` | *(API v3)* Reads a scalar value from `Crabe/crabe.toml` by dotted key (e.g. `"display.windowMode"`). Returns full length or `-1`. |
 
-API v3 is strictly append-only and binary compatible with v1 and v2 plugins. Plugins built against an older
-header continue to load unchanged; v3-aware plugins should check `api->version >= 3` and
-`api->size >= sizeof(CrabePluginApi)` before calling v3 entries.
+API v3 is strictly append-only and binary compatible with v1 and v2 plugins. On Win32 (x86), the prefix sizes are **v1 = 40 bytes** (`CRABE_PLUGIN_API_V1_SIZE`), **v2 = 48 bytes** (`CRABE_PLUGIN_API_V2_SIZE`), and **v3 = 88 bytes** (`sizeof(CrabePluginApi)`). Plugins built against an older header continue to load unchanged; v3-aware plugins should check `api->version >= 3` and `api->size >= sizeof(CrabePluginApi)` before calling v3 entries.
 
 A plugin may also export the optional `CrabePluginShutdown(const CrabePluginApi* api)` function (API v3).
 CrabeLoader calls it in **reverse load order** under SEH from `Loader::uninitialize()`, at most once per

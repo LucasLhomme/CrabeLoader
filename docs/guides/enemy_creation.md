@@ -39,7 +39,7 @@ flowchart TD
 This is the fastest, most reliable method for creating custom bosses. It guarantees that the enemy possesses complete AI state machines, pathfinding, attack strings, debris physics, and hitboxes without stability issues.
 
 ### 2.1. Practical Example: Radahn over `TCW_NiktoThug_Bruiser`
-In the **RadahnPrime** mod (`E:\Dev\DIM2\RadahnPrime`), Radahn is built as a reskin of the Star Wars Clone Wars bruiser:
+In the **RadahnPrime** mod, Radahn is built as a reskin of the Star Wars Clone Wars bruiser:
 
 ```text
 mods/radahn/

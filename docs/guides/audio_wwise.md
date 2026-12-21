@@ -78,7 +78,7 @@ When playing **PCM (`0xFFFE`)** or **ADPCM (`0x0002`)** streamed music through t
 ### Recommendations for Modders & Plugin Authors
 * **Prefer Vorbis (`0xFFFF`)** for custom streamed music whenever possible.
 * **Verify audibly, not just by return code:** An `AKRESULT = 1` result when opening a bank or stream does not prove audio is playing. Confirm zero `AKRESULT = 52` errors and verify playback on the isolated music bus.
-* **Native workaround (plugins only):** If you must play PCM (`0xFFFE`) or ADPCM (`0x0002`) music streams from a native `.asi` plugin, suppress the redundant seek triggered from the post-first-buffer `AK_NoDataReady` call site inside `0x152C560` so the stream transitions cleanly to `AK_DataReady`.
+* **Built-in CrabeLoader fix:** CrabeLoader ships an optional patch (`src/infrastructure/patch/patch_wwise_music.cpp`) enabled by default in `Crabe/crabe.toml` (`[audio].fix_music_streams = true`). It suppresses the redundant seek triggered from the post-first-buffer `AK_NoDataReady` call site inside `0x152C560` so custom PCM/ADPCM streams transition cleanly to `AK_DataReady`. Set `fix_music_streams = false` under `[audio]` to disable it.
 
 ---
 

@@ -111,33 +111,29 @@ Crabe.Mod.register({
 
 ---
 
-## 4. 2D Drawing Primitives (Custom HUD Gauges)
+## 4. 2D Drawing Primitives (`ImGui.Draw*`)
 
-CrabeLoader also supports raw 2D shape drawing directly onto the screen viewport (`Crabe.Draw`):
+CrabeLoader also exposes 2D shape drawing primitives directly on `ImGui` / `Crabe.ImGui` (`DrawRect`, `DrawGradient`, `DrawLine`, `DrawCircle`, `DrawText`, `DrawImage`, and `GetDisplaySize`):
 
 ```lua
 -- Draws a custom stamina or health bar on screen
 Crabe.Mod.register({
     name = "HealthBarMod",
     onDraw = function()
-        local Draw = Crabe.Draw
-        if not Draw then return end
+        local ImGui = Crabe.ImGui
+        if not ImGui then return end
 
-        local screenX, screenY = 50, 50
-        local barWidth, barHeight = 200, 20
+        local x, y, w, h = 50, 50, 200, 20
         local healthPct = 0.75 -- 75% health
 
-        -- Background (Dark Grey)
-        Draw.RectFilled(screenX, screenY, barWidth, barHeight, 0x80202020)
+        -- Background (Dark Grey, ABGR packed color)
+        ImGui.DrawRect(x, y, x + w, y + h, 0x80202020, 0, 1)
 
         -- Health Fill (Green)
-        Draw.RectFilled(screenX, screenY, barWidth * healthPct, barHeight, 0xFF00FF00)
-
-        -- Border (White)
-        Draw.Rect(screenX, screenY, barWidth, barHeight, 0xFFFFFFFF, 1.5)
+        ImGui.DrawRect(x, y, x + w * healthPct, y + h, 0xFF00FF00, 0, 1)
 
         -- Text Label
-        Draw.Text(screenX + 10, screenY + 2, "HP: 75 / 100", 0xFFFFFFFF)
+        ImGui.DrawText(x + 10, y + 2, "HP: 75 / 100", 0xFFFFFFFF)
     end
 })
 ```
