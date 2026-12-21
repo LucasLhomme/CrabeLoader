@@ -123,8 +123,8 @@ Thin, safe wrappers over Disney Infinity 3.0's `UseNavMesh_*` and movement Scrip
 
 ### Low-Level Wrappers
 
-- NavMesh: `Game.NavMeshActivate`, `Game.NavMeshDeactivate`, `Game.HasNavMesh`, `Game.NavMeshFindNearestSafePos`, `Game.NavMeshGetPointOnMesh`, `Game.NavMeshTestPointOnMesh`, `Game.NavMeshSetDestination`, `Game.NavMeshClearDestination`, `Game.NavMeshClearPath`, `Game.NavMeshCreateObstruction`, `Game.NavMeshSetRadius`, `Game.NavMeshSetGoalRange`.
-- Movement: `Game.MoveToPoint`, `Game.LocomotionMoveToPoint`, `Game.PathFollowingStartMoveTo`, `Game.PathFollowingStopMoveTo`, `Game.MovementSetWaypoint`, `Game.MovementSetWaypointSpeed`.
+- NavMesh: `Game.NavMeshActivate`, `Game.NavMeshDeactivate`, `Game.HasNavMesh`, `Game.NavMeshFindNearestSafePos`, `Game.NavMeshGetPointOnMesh` (returns boolean), `Game.NavMeshGetPointOnMeshY` (returns `x, y, z` or `nil`), `Game.NavMeshTestPointOnMesh`, `Game.NavMeshSetDestination`, `Game.NavMeshClearDestination` (guarded token pointer `>= 0x10000`), `Game.NavMeshClearPath` (slot `-1..2`, default `-1`), `Game.NavMeshCreateObstruction`, `Game.NavMeshSetRadius`, `Game.NavMeshSetGoalRange`.
+- Movement: `Game.MoveToPoint` (guards actor liveness when `Crabe._actorPosition` is present), `Game.LocomotionMoveToPoint`, `Game.PathFollowingStartMoveTo`, `Game.PathFollowingStopMoveTo`, `Game.MovementSetWaypoint`, `Game.MovementSetWaypointSpeed`.
 
 ### Example: Guard Patrol
 
@@ -199,7 +199,48 @@ Game.RegisterWorldEvent({
 
 ---
 
-## 5. In-Game Map Debug Overlay (`src/api/37_debug.lua` & `src/api/26_camera.lua`)
+## 5. Distance-Streamed Crowds & Pedestrians (`src/api/38_crowd.lua`)
+
+Populate city maps with dozens of virtual pedestrian routes while capping simultaneously spawned actors (default **30** globally). Handles released outside `despawnRadius` are recycled via `Game.PlaceActor` when new virtual agents enter `spawnRadius`, and updates are time-sliced per tick.
+
+| Function | Description |
+| --- | --- |
+| `Game.RegisterCrowdGroup(def)` | Registers a crowd group (`name`, `model`/`models`, `routes`/`waypoints`, `count`, `maxActive`, `spawnRadius`, `despawnRadius`, `speed`, `mode`, `updatesPerTick`). |
+| `Game.RemoveCrowdGroup(name)` | Releases active handles and removes a crowd group. |
+| `Game.ClearCrowdGroups()` | Removes all crowd groups. |
+| `Game.ListCrowdGroups()` | Returns registered crowd groups in order. |
+| `Game.SetCrowdMaxActive(limit)` | Updates the global active-actor cap (default `30`). |
+| `Game.GetCrowdStats()` | Returns `{ groups, virtual, active, spawned, recycled, maxGlobalActive }`. |
+
+### Example: City Sidewalk Crowd
+
+```lua
+Game.SetCrowdMaxActive(30)
+Game.RegisterCrowdGroup({
+    name = "MainStreet",
+    models = {
+        "DNAFile=characters/avg_ultronbotmba_npc.dnax",
+        "DNAFile=characters/EMP_StormTrooper_Grunt_Ranged.dnax",
+    },
+    routes = {
+        { { 10, 0, -5 }, { 35, 0, -5 } },
+        { { 35, 0, 5 }, { 10, 0, 5 } },
+    },
+    count = 60,
+    maxActive = 30,
+    spawnRadius = 65,
+    despawnRadius = 85,
+    speed = 2.8,
+    mode = "locomotion",
+    updatesPerTick = 8,
+})
+```
+
+> **Note:** Handle recycling avoids unbounded actor creation, though full engine-side deletion of unused handles requires a future `DestroyActor` / `TrafficActor_Recycle` C++ binding. For classic city townspeople (`Blockhead(...)`), DI3's native `TrafficQuarterback` system is separate and not yet wrapped.
+
+---
+
+## 6. In-Game Map Debug Overlay (`src/api/37_debug.lua` & `src/api/26_camera.lua`)
 
 ### WorldToScreen
 
