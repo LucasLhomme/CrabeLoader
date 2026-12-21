@@ -1131,19 +1131,16 @@ namespace {
     }
 
 
-    // Crabe._callNative(name, ...) -> ok, results... : calls a Script VM native with the Lua arguments.
-    // Integral numbers go as script ints (handles stay exact), other numbers as floats, strings as strings,
-    // booleans and nil as 0/1. Results come back in push order: ints, floats and handles as numbers, strings as strings.
-    int __cdecl nativeCallNative(void* L)
+    int invokeScriptNative(void* L, int nameIndex, std::uint32_t ownerHandle)
     {
         crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
         using crabe::infrastructure::EngineScriptCall;
-        const char* name = lua.argToString(L, 1);
+        const char* name = lua.argToString(L, nameIndex);
         if (!name || !lua.hasReturnSupport()) return 0;
 
         std::vector<EngineScriptCall::Value> args;
         const int top = lua.getTop(L);
-        for (int i = 2; i <= top; ++i) {
+        for (int i = nameIndex + 1; i <= top; ++i) {
             EngineScriptCall::Value value;
             if (lua.isNumber(L, i)) {
                 const double number = lua.argToNumber(L, i);
@@ -1167,7 +1164,7 @@ namespace {
         }
 
         std::vector<EngineScriptCall::Value> results;
-        const bool ok = EngineScriptCall::get().call(name, args, results);
+        const bool ok = EngineScriptCall::get().call(name, args, results, ownerHandle);
         lua.pushBoolean(L, ok);
         for (const EngineScriptCall::Value& value : results) {
             switch (value.type) {
@@ -1194,6 +1191,22 @@ namespace {
             }
         }
         return 1 + static_cast<int>(results.size());
+    }
+
+    // Crabe._callNative(name, ...) -> ok, results...
+    int __cdecl nativeCallNative(void* L)
+    {
+        return invokeScriptNative(L, 1, 0);
+    }
+
+    // Crabe._callNativeForActor(ownerHandle, name, ...) -> ok, results...
+    // Sets ScriptFrame+0x34 to ownerHandle before calling actor-scoped Script VM natives.
+    int __cdecl nativeCallNativeForActor(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        const double raw = lua.argToNumber(L, 1, 0.0);
+        const auto ownerHandle = static_cast<std::uint32_t>(static_cast<std::int64_t>(raw));
+        return invokeScriptNative(L, 2, ownerHandle);
     }
 } // namespace
 
@@ -1223,6 +1236,7 @@ bool crabe::lua_runtime::registerNatives(void* L)
         { "_lightSetFalloffRadius", &nativeLightSetFalloffRadius },
         { "_lightGetInfo",          &nativeLightGetInfo },
         { "_callNative",            &nativeCallNative },
+        { "_callNativeForActor",    &nativeCallNativeForActor },
         { "_engineFreeCameraActive", &nativeEngineFreeCameraActive },
         { "_engineSceneGeneration", &nativeEngineSceneGeneration },
         { "_cameraEye",             &nativeCameraEye },

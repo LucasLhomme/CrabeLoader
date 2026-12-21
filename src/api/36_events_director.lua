@@ -30,6 +30,17 @@ local function callScriptNative(name, ...)
     return true, unpack(results, 3)
 end
 
+local function callActorNative(handle, name, ...)
+    if type(handle) == "number" and handle ~= 0 and type(Crabe._callNativeForActor) == "function" then
+        local results = { pcall(Crabe._callNativeForActor, handle, name, ...) }
+        if not results[1] or results[2] ~= true then
+            return false, nil
+        end
+        return true, unpack(results, 3)
+    end
+    return callScriptNative(name, ...)
+end
+
 local function normalizePoint(pos, y, z)
     if type(pos) == "table" then
         return tonumber(pos.x or pos[1]) or 0,
@@ -61,14 +72,19 @@ end
 -- Particles / VFX helpers
 --------------------------------------------------------------------------------
 
-function Game.SpawnParticle(effectName, x, y, z)
+function Game.SpawnParticle(effectName, x, y, z, ownerHandle)
     if type(effectName) ~= "string" or effectName == "" then
         error("Game.SpawnParticle: effectName must be a non-empty string", 2)
     end
     local px, py, pz = normalizePoint(x, y, z)
-    local ok, handle = callScriptNative("ParticleEffect_Create", effectName, px, py, pz)
+    local owner = ownerHandle
+    if owner == nil and type(Game.GetAvatarHandle) == "function" then
+        local okH, h = pcall(Game.GetAvatarHandle)
+        if okH and type(h) == "number" then owner = h end
+    end
+    local ok, handle = callActorNative(owner, "ParticleEffect_Create", effectName, px, py, pz)
     if not ok then
-        ok, handle = callScriptNative("ParticleEmitter_Create", effectName, px, py, pz)
+        ok, handle = callActorNative(owner, "ParticleEmitter_Create", effectName, px, py, pz)
     end
     return ok, handle
 end
@@ -78,9 +94,9 @@ function Game.SpawnParticleOnActor(effectName, handle)
         error("Game.SpawnParticleOnActor: effectName must be a non-empty string", 2)
     end
     if type(handle) ~= "number" then return false, nil end
-    local ok, res = callScriptNative("ParticleEffect_CreateFromActor", effectName, handle)
+    local ok, res = callActorNative(handle, "ParticleEffect_CreateFromActor", effectName, handle)
     if not ok then
-        ok, res = callScriptNative("ParticleEmitter_CreateFromActor", effectName, handle)
+        ok, res = callActorNative(handle, "ParticleEmitter_CreateFromActor", effectName, handle)
     end
     return ok, res
 end

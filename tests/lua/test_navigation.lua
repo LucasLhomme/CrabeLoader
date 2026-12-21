@@ -22,7 +22,7 @@ suite.cases[#suite.cases + 1] = {
             if name == "UseNavMesh_HasNavMesh" then
                 return true, true
             elseif name == "UseNavMesh_FindNearestSafeNavMeshPos" then
-                return true, 10, 2, 30
+                return true, 1, 10, 2, 30
             elseif name == "UseNavMesh_GetPointOnMesh" then
                 return true, 11, 2, 31
             elseif name == "UseNavMesh_TestPointOnMesh" then
@@ -65,7 +65,7 @@ suite.cases[#suite.cases + 1] = {
         assertTrue(ok2)
         assertEquals(mode2, "moveToPoint")
         assertEquals(calls[#calls].name, "MoveToPoint")
-        assertEquals(calls[#calls].args[5], 3.5)
+        assertEquals(calls[#calls].args[4], 3.5)
     end,
 }
 
@@ -97,7 +97,7 @@ suite.cases[#suite.cases + 1] = {
 
         state.Crabe.Navigation._update(0.0)
         assertEquals(calls[#calls].name, "MoveToPoint")
-        assertEquals(calls[#calls].args[2], 10)
+        assertEquals(calls[#calls].args[1], 10)
 
         px, py, pz = 10, 0, 0
         state.Crabe.Navigation._update(0.5)
@@ -106,7 +106,7 @@ suite.cases[#suite.cases + 1] = {
 
         state.Crabe.Navigation._update(2.6)
         state.Crabe.Navigation._update(2.7)
-        assertEquals(calls[#calls].args[2], 20)
+        assertEquals(calls[#calls].args[1], 20)
 
         px, py, pz = 20, 0, 0
         state.Crabe.Navigation._update(3.0)

@@ -34,6 +34,21 @@ local function callScriptNative(name, ...)
     return true, unpack(results, 3)
 end
 
+-- Calls an actor-scoped Script VM native with ScriptFrame+0x34 set to handle.
+local function callActorNative(handle, name, ...)
+    if type(handle) ~= "number" or handle == 0 then
+        return false, nil
+    end
+    if type(Crabe._callNativeForActor) == "function" then
+        local results = { pcall(Crabe._callNativeForActor, handle, name, ...) }
+        if not results[1] or results[2] ~= true then
+            return false, nil
+        end
+        return true, unpack(results, 3)
+    end
+    return callScriptNative(name, ...)
+end
+
 local function normalizePoint(pos, y, z)
     if type(pos) == "table" then
         return tonumber(pos.x or pos[1]) or 0,
@@ -44,37 +59,37 @@ local function normalizePoint(pos, y, z)
 end
 
 --------------------------------------------------------------------------------
--- Low-level UseNavMesh_* wrappers
+-- Low-level UseNavMesh_* wrappers (verified Script VM ABI)
 --------------------------------------------------------------------------------
 
 function Game.NavMeshActivate(handle)
-    if type(handle) ~= "number" then return false end
-    return (callScriptNative("UseNavMesh_Activate", handle))
+    return (callActorNative(handle, "UseNavMesh_Activate"))
 end
 
 function Game.NavMeshDeactivate(handle)
-    if type(handle) ~= "number" then return false end
-    return (callScriptNative("UseNavMesh_Deactivate", handle))
+    return (callActorNative(handle, "UseNavMesh_Deactivate"))
 end
 
 function Game.HasNavMesh(handle)
-    if type(handle) ~= "number" then return false end
-    local ok, res = callScriptNative("UseNavMesh_HasNavMesh", handle)
+    local ok, res = callActorNative(handle, "UseNavMesh_HasNavMesh")
     return ok and (res == true or res == 1)
 end
 
-function Game.NavMeshFindNearestSafePos(handle, x, y, z)
+-- Disassembly-verified ABI: pushes (x, y, z, radiusFloat, flagsInt); returns (foundInt, rx, ry, rz).
+function Game.NavMeshFindNearestSafePos(handle, x, y, z, searchRadius, flags)
     if type(handle) ~= "number" then return nil end
     local px, py, pz = normalizePoint(x, y, z)
-    local ok, rx, ry, rz = callScriptNative("UseNavMesh_FindNearestSafeNavMeshPos", handle, px, py, pz)
-    if not ok or rx == nil then return nil end
+    local r = tonumber(searchRadius) or 10.0
+    local f = tonumber(flags) or 0
+    local ok, found, rx, ry, rz = callActorNative(handle, "UseNavMesh_FindNearestSafeNavMeshPos", px, py, pz, r, f)
+    if not ok or not found or found == 0 or rx == nil then return nil end
     return rx, ry, rz
 end
 
 function Game.NavMeshGetPointOnMesh(handle, x, y, z)
     if type(handle) ~= "number" then return nil end
     local px, py, pz = normalizePoint(x, y, z)
-    local ok, rx, ry, rz = callScriptNative("UseNavMesh_GetPointOnMesh", handle, px, py, pz)
+    local ok, rx, ry, rz = callActorNative(handle, "UseNavMesh_GetPointOnMesh", px, py, pz)
     if not ok or rx == nil then return nil end
     return rx, ry, rz
 end
@@ -82,68 +97,60 @@ end
 function Game.NavMeshTestPointOnMesh(handle, x, y, z)
     if type(handle) ~= "number" then return false end
     local px, py, pz = normalizePoint(x, y, z)
-    local ok, res = callScriptNative("UseNavMesh_TestPointOnMesh", handle, px, py, pz)
+    local ok, res = callActorNative(handle, "UseNavMesh_TestPointOnMesh", px, py, pz)
     return ok and (res == true or res == 1)
 end
 
 function Game.NavMeshSetDestination(handle, x, y, z)
     if type(handle) ~= "number" then return false end
     local px, py, pz = normalizePoint(x, y, z)
-    return (callScriptNative("UseNavMesh_SetDestination", handle, px, py, pz))
+    return (callActorNative(handle, "UseNavMesh_SetDestination", px, py, pz))
 end
 
 function Game.NavMeshClearDestination(handle)
-    if type(handle) ~= "number" then return false end
-    return (callScriptNative("UseNavMesh_ClearDestination", handle))
+    return (callActorNative(handle, "UseNavMesh_ClearDestination"))
 end
 
 function Game.NavMeshClearPath(handle)
-    if type(handle) ~= "number" then return false end
-    return (callScriptNative("UseNavMesh_ClearNavPath", handle))
+    return (callActorNative(handle, "UseNavMesh_ClearNavPath"))
 end
 
+-- Disassembly-verified push order: (x, y, z, radiusFloat).
 function Game.NavMeshCreateObstruction(handle, x, y, z, radius)
     if type(handle) ~= "number" then return false end
     local px, py, pz = normalizePoint(x, y, z)
-    return (callScriptNative("UseNavMesh_CreateObstruction", handle, px, py, pz, tonumber(radius) or 1.0))
+    return (callActorNative(handle, "UseNavMesh_CreateObstruction", px, py, pz, tonumber(radius) or 1.0))
 end
 
 function Game.NavMeshSetRadius(handle, radius)
-    if type(handle) ~= "number" then return false end
-    return (callScriptNative("UseNavMesh_SetNavRadius", handle, tonumber(radius) or 0.5))
+    return (callActorNative(handle, "UseNavMesh_SetNavRadius", tonumber(radius) or 0.5))
 end
 
 function Game.NavMeshSetGoalRange(handle, range)
-    if type(handle) ~= "number" then return false end
-    return (callScriptNative("UseNavMesh_SetGoalRange", handle, tonumber(range) or 1.0))
+    return (callActorNative(handle, "UseNavMesh_SetGoalRange", tonumber(range) or 1.0))
 end
 
 --------------------------------------------------------------------------------
--- Low-level Movement / PathFollowing wrappers
+-- Low-level Movement / PathFollowing wrappers (verified Script VM ABI)
 --------------------------------------------------------------------------------
 
+-- MoveToPoint reads owner from ScriptFrame+0x34 and pops (speedFloat, Vector3).
 function Game.MoveToPoint(handle, x, y, z, speed)
     if type(handle) ~= "number" then return false end
     local px, py, pz = normalizePoint(x, y, z)
-    if speed ~= nil then
-        return (callScriptNative("MoveToPoint", handle, px, py, pz, tonumber(speed) or 1.0))
-    end
-    return (callScriptNative("MoveToPoint", handle, px, py, pz))
+    return (callActorNative(handle, "MoveToPoint", px, py, pz, tonumber(speed) or 1.0))
 end
 
+-- LocomotionMoveToPoint pops (speedFloat, Vector3, handle).
 function Game.LocomotionMoveToPoint(handle, x, y, z, speed)
     if type(handle) ~= "number" then return false end
     local px, py, pz = normalizePoint(x, y, z)
-    if speed ~= nil then
-        return (callScriptNative("LocomotionMoveToPoint", handle, px, py, pz, tonumber(speed) or 1.0))
-    end
-    return (callScriptNative("LocomotionMoveToPoint", handle, px, py, pz))
+    return (callScriptNative("LocomotionMoveToPoint", handle, px, py, pz, tonumber(speed) or 1.0))
 end
 
-function Game.PathFollowingStartMoveTo(handle, x, y, z)
+function Game.PathFollowingStartMoveTo(handle, targetHandle, speed, flagA, flagB)
     if type(handle) ~= "number" then return false end
-    local px, py, pz = normalizePoint(x, y, z)
-    return (callScriptNative("PathFollowing_StartMoveTo", handle, px, py, pz))
+    return (callScriptNative("PathFollowing_StartMoveTo", handle, flagA and 1 or 0, targetHandle or handle, tonumber(speed) or 1.0, flagB and 1 or 0))
 end
 
 function Game.PathFollowingStopMoveTo(handle)
@@ -151,6 +158,7 @@ function Game.PathFollowingStopMoveTo(handle)
     return (callScriptNative("PathFollowing_StopMoveTo", handle))
 end
 
+-- MovementSetWaypoint pops (Vector3, handle).
 function Game.MovementSetWaypoint(handle, x, y, z)
     if type(handle) ~= "number" then return false end
     local px, py, pz = normalizePoint(x, y, z)
@@ -189,7 +197,7 @@ function Game.MoveActorTo(handle, x, y, z, opts)
             return true, "locomotion"
         end
     elseif options.mode == "path" then
-        if Game.PathFollowingStartMoveTo(handle, px, py, pz) then
+        if Game.PathFollowingStartMoveTo(handle, options.targetHandle, speed) then
             return true, "path"
         end
     elseif options.mode == "waypoint" then
@@ -204,9 +212,6 @@ function Game.MoveActorTo(handle, x, y, z, opts)
     end
     if Game.LocomotionMoveToPoint(handle, px, py, pz, speed) then
         return true, "locomotion"
-    end
-    if Game.PathFollowingStartMoveTo(handle, px, py, pz) then
-        return true, "path"
     end
     return false, "unavailable"
 end
