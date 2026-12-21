@@ -24,7 +24,7 @@ export default defineConfig({
       logo: { src: './src/assets/crab.svg', alt: 'CrabeLoader' },
       favicon: '/favicon.svg',
       social: [{ icon: 'github', label: 'GitHub', href: REPO_URL }],
-      editLink: { baseUrl: `${REPO_URL}/edit/${REPO_BRANCH}/website/` },
+      editLink: { baseUrl: `${REPO_URL}/edit/${REPO_BRANCH}/docs/site/` },
       customCss: ['./src/styles/theme.css'],
       head: [{ tag: 'script', attrs: { type: 'module' }, content: mermaid }],
       expressiveCode: { themes: ['github-dark-dimmed', 'github-light'] },

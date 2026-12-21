@@ -183,6 +183,29 @@ cmake --build build --config Release
 
 The loader is built as `build/Release/CrabeLoader.asi` and the bootstrap as `build/Release/dinput8.dll`. Add `-DCRABELOADER_BUILD_INSTALLER=ON` to also build `build/Release/CrabeInstaller.exe` with both files embedded.
 
+You can also use the preset wrapper script [`scripts/build.ps1`](scripts/build.ps1) to configure, build, and copy the outputs into `Release/`.
+
+## Repository Layout
+
+```text
+CrabeLoader/
+├── src/                  <- C++23 loader, bootstrap, CLI, installer, and embedded Lua API
+├── include/              <- Public headers and C plugin SDK (include/sdk/crabe_plugin.h)
+├── docs/                 <- Guides, architecture blueprint, RVA/NativeDB references
+│   ├── reference/
+│   │   └── skilltrees/   <- Auto-generated ProgressionTable references (105 characters)
+│   └── site/             <- Starlight documentation site (built & deployed via GitHub Pages)
+├── examples/             <- Worked example mods and skill tree patches
+│   ├── mods/             <- Reference mods (crabe_heroes/, tick_demo.lua)
+│   └── skilltrees/       <- Sample .patch files and load-time patching notes
+├── templates/
+│   └── mod/              <- Starter mod template (packaged as mods/_template/ in releases)
+├── scripts/
+│   └── build.ps1         <- Preset build helper script
+├── tests/                <- C++ unit tests, Lua test suite, and in-game PowerShell harnesses
+└── tools/                <- Python maintenance, validation, and build helper scripts
+```
+
 ## Contributing
 
 Contributions are welcome! Please read **[CONTRIBUTING.md](CONTRIBUTING.md)** for detailed guidelines on our architecture invariants, C++23 standards, Git workflow, and submission checklist.

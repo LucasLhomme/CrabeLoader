@@ -29,7 +29,13 @@ A dedicated suite of structured guides in plain English explaining every modding
 ### 4. Architectural Invariants & Blueprint
 * **[Architecture Blueprint (Long-Term Reference)](ARCHITECTURE_BLUEPRINT.md)** — Invariant rules, the 4-layer architecture model, decision flowchart ("where does my code belong?"), and the Definition of Done (DoD).
 
-### 5. Maintenance Tools (`tools/`)
+### 5. Reference Data, Examples & Templates
+* **[Skill Tree Variable Reference](reference/skilltrees/README.md)** — Auto-generated `ProgressionTable` (`BaseValues` and `Upgrades`) reference for 105 shipped characters.
+* **[Documentation Site](site/README.md)** — Starlight site built from repository Markdown and published to GitHub Pages.
+* **[Examples](../examples/README.md)** — Worked example mods (`examples/mods/`) and skill tree patches (`examples/skilltrees/`).
+* **[Mod Template](../templates/mod/)** — Starter mod scaffold copied into `mods/_template/` in release archives.
+
+### 6. Maintenance Tools (`tools/`)
 * **[`tools/verify_rvas.py`](../tools/verify_rvas.py)** — Verifies engine RVAs across `src/domain/game_profile.cpp` and `docs/rva_reference.md` offline, and against `DisneyInfinity3.exe` PE sections when `--exe` is passed.
 * **[`tools/log_summary.py`](../tools/log_summary.py)** — Summarizes the latest CrabeLoader session from `loader.log` (and optional `diagnostics.jsonl`), grouping repeated lines with `[xN]` counts.
 * **[`tools/build_clean_install.py`](../tools/build_clean_install.py)** — Creates an isolated vanilla game install via hard links (with copy fallback), writes `steam_appid.txt`, and optionally overlays a mod zip without modifying the source directory.

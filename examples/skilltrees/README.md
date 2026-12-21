@@ -147,13 +147,13 @@ including the character who owns it — there is no per-row override.
 
 ## Variable reference
 
-`reference/` holds one auto-generated file per shipped character (105 files;
-`reference/README.md` is the index), listing every `BaseValues` and `Upgrades`
+`docs/reference/skilltrees/` holds one auto-generated file per shipped character (105 files;
+`docs/reference/skilltrees/README.md` is the index), listing every `BaseValues` and `Upgrades`
 key taken from the game's own `gamedb/core/*.lua`, decompiled with
 `tools/unluac`. Use it to find the exact key and field before writing a patch.
 
 ```lua
--- reference/AVG_Hulk.md: HULK_BASEHEALTH.AttributeName = "health", Value = 150
+-- docs/reference/skilltrees/AVG_Hulk.md: HULK_BASEHEALTH.AttributeName = "health", Value = 150
 ProgressionTable.BaseValues.HULK_BASEHEALTH.Value = 1000
 
 -- HULK_RANGED_DMG2 exists with PCCoreAbility = 0 (locked behind skill points);
@@ -192,7 +192,7 @@ There is no live equivalent of `*.patch`. Add one the same way
 | `skill-tree patch failed to compile` | Lua syntax error; the message carries the line |
 | No `skill-tree patch applied` line at all | the hint never matched — verify the string exists in the target chunk |
 | `applied` logged but nothing changed | the patch ran against a different chunk, or its guard rejected the data. Patches cannot log (no `print`), so assign to a global and read it back to confirm |
-| Change has no effect in game | the file is shadowed by a `.zip`; compare the loaded chunk size in `loader.log` against the file on disk — see `characters/README.md` |
+| Change has no effect in game | the file is shadowed by a `.zip`; compare the loaded chunk size in `loader.log` against the file on disk — see `examples/mods/crabe_heroes/characters/README.md` |
 
 Expected log lines on a healthy boot:
 
