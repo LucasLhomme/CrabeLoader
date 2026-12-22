@@ -1,9 +1,8 @@
 -- CrabeLoader
 -- File description:
 -- Adds custom worlds and buttons to the Play / Toy Box menu (PlaysetListWin32).
--- Crabe.Settings cannot extend PlaysetListWin32 because it has no BuildList; this
--- module wraps PopulateWorldCatagoryList (game typo) and SelectItem before the
--- menu opens for the first time.
+-- PlaysetListWin32 has no BuildList for Crabe.Settings, so this module wraps
+-- PopulateWorldCatagoryList (game typo) and SelectItem before the menu first opens.
 --
 -- Authors: @LucasLhomme
 

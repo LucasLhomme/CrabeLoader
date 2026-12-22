@@ -1,9 +1,8 @@
 -- CrabeLoader
 -- File description:
 -- Adds mod pages and items to the Toy Box store (the ToyStore screen opened by Game.OpenToyTree).
--- The screen reads every page through UI_GetToyTreeGridData(name) and asks lock state and
--- purchases through UI_GetItemArgumentsForPlayer; this module wraps both natives, answers for
--- its own pages and locks, and passes everything else through untouched.
+-- Wraps UI_GetToyTreeGridData and UI_GetItemArgumentsForPlayer: answers for its own pages
+-- and locks, and passes every other page, lock state and purchase through untouched.
 --
 -- Authors: @LucasLhomme
 

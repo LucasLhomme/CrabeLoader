@@ -1,9 +1,8 @@
 -- CrabeLoader
 -- File description:
--- Adds buttons, choice rows and whole submenus to the game's own list menus
--- (PauseMenu, InGameSettingsMenu / SettingsMenu, or any MenuBase screen with a BuildList).
--- Turns specs into list rows; Crabe.Settings installs them and runs the selection.
--- A submenu replaces the screen's list in place, with a Back row; cancel goes back too.
+-- Adds buttons, choice rows and submenus to game list menus (PauseMenu, InGameSettingsMenu,
+-- or any MenuBase screen with a BuildList). Turns specs into rows that Crabe.Settings installs;
+-- a submenu replaces the list in place with a Back row, and cancel goes back one level.
 --
 -- Authors: @LucasLhomme
 
