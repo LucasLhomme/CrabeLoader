@@ -20,8 +20,9 @@ Debug._state = Debug._state or {
     lightOrder = {},
     inspectors = {},
     inspectorOrder = {},
-    skyInput = "Marvel_City",
+    skyInput = "tbx_basic_skydome",
     skyDuration = 1.5,
+    skyStatus = "",
     spawnInput = "",
     waypointName = "Point_1",
     lightNameInput = "",
@@ -206,7 +207,12 @@ end
 
 local function drawLine3D(x1, y1, z1, x2, y2, z2, color, thickness)
     local imgui = Crabe.ImGui
-    if not imgui or type(imgui.DrawLine) ~= "function" then return false end
+    if not imgui then return false end
+    if type(imgui.DrawLine3D) == "function" then
+        imgui.DrawLine3D(x1, y1, z1, x2, y2, z2, color or 0xFF00FFFF, thickness or 1.5, 0)
+        return true
+    end
+    if type(imgui.DrawLine) ~= "function" then return false end
     local sx1, sy1, v1 = projectPoint(x1, y1, z1)
     local sx2, sy2, v2 = projectPoint(x2, y2, z2)
     if not sx1 or not sx2 or (not v1 and not v2) then return false end
@@ -218,23 +224,32 @@ end
 function Debug.DrawMarker(x, y, z, label, color)
     local imgui = Crabe.ImGui
     if not imgui then return false end
+    local col = color or 0xFF00FFAA
+    if type(imgui.DrawMarker3D) == "function" then
+        imgui.DrawMarker3D(x, y, z, label and tostring(label) or "", col, 16, 1, 0xEE000000, 0)
+        return true
+    end
     local sx, sy, visible = projectPoint(x, y, z)
     if not sx or not visible then return false end
-    local col = color or 0xFF00FFAA
     if type(imgui.DrawCircle) == "function" then
         imgui.DrawCircle(sx, sy, 4.0, col, 1.5)
     end
     if label and label ~= "" and type(imgui.DrawText) == "function" then
-        imgui.DrawText(sx + 8.0, sy - 6.0, tostring(label), col, 0, 0, 0, 0, 0xCC000000)
+        imgui.DrawText(sx + 8.0, sy - 8.0, tostring(label), col, 16, 1, 0, 0, 0xEE000000)
     end
     return true
 end
 
--- Draws a 3D wireframe sphere (XZ, XY, YZ rings) using WorldToScreen + ImGui.DrawLine.
+-- Draws a 3D wireframe sphere (XZ, XY, YZ rings), projected in Present when supported.
 function Debug.DrawSphereWireframe(cx, cy, cz, radius, color, segments, label)
     local segs = segments or 16
     local r = radius or 1.0
     local col = color or 0xFF00FFAA
+    local imgui = Crabe.ImGui
+    if imgui and type(imgui.DrawSphere3D) == "function" then
+        imgui.DrawSphere3D(cx, cy, cz, r, col, segs, label and tostring(label) or "", 1.2, 0)
+        return segs * 3
+    end
     local drawn = 0
     local step = (2.0 * math.pi) / segs
     for i = 0, segs - 1 do
@@ -255,6 +270,11 @@ end
 -- Draws a 3D wireframe axis-aligned box centered at (cx, cy, cz) with half-extents (hx, hy, hz).
 function Debug.DrawBoxWireframe(cx, cy, cz, hx, hy, hz, color, label)
     local col = color or 0xFFFFAA00
+    local imgui = Crabe.ImGui
+    if imgui and type(imgui.DrawBox3D) == "function" then
+        imgui.DrawBox3D(cx, cy, cz, hx, hy, hz, col, label and tostring(label) or "", 1.2, 0)
+        return 12
+    end
     local corners = {
         { cx - hx, cy - hy, cz - hz },
         { cx + hx, cy - hy, cz - hz },
@@ -333,8 +353,8 @@ local function drawPanel()
 
     if imgui.BeginTabBar("CrabeMapDebugTabs") then
         if imgui.BeginTabItem("Waypoints") then
-            local nameVal = imgui.InputText("Name", st.waypointName, 64)
-            st.waypointName = nameVal
+            local nameVal, nameChanged = imgui.InputText("Name", st.waypointName, 64)
+            if nameChanged then st.waypointName = nameVal end
             if imgui.Button("Save Current Pos") and st.waypointName ~= "" then
                 Debug.SaveWaypoint(st.waypointName)
             end
@@ -356,17 +376,56 @@ local function drawPanel()
         end
 
         if imgui.BeginTabItem("Sky & Lights") then
-            st.skyInput = imgui.InputText("Realm", st.skyInput, 64)
+            local skyVal, skyChanged = imgui.InputText("Realm", st.skyInput, 64)
+            if skyChanged then st.skyInput = skyVal end
             st.skyDuration = imgui.SliderFloat("Blend (s)", st.skyDuration, 0.0, 10.0)
             if imgui.Button("Load Sky") and type(Game.LoadSkyDome) == "function" and st.skyInput ~= "" then
-                pcall(Game.LoadSkyDome, st.skyInput)
+                local okCall, loaded = pcall(Game.LoadSkyDome, st.skyInput)
+                if okCall and loaded then
+                    st.skyStatus = "Loaded: " .. st.skyInput
+                else
+                    st.skyStatus = "Failed: '" .. st.skyInput .. "' not found (sky unchanged)"
+                end
             end
             imgui.SameLine()
             if imgui.Button("Blend Sky") and type(Game.BlendToSky) == "function" and st.skyInput ~= "" then
-                pcall(Game.BlendToSky, st.skyInput, st.skyDuration, { swapAtEnd = true })
+                local okCall, started = pcall(Game.BlendToSky, st.skyInput, st.skyDuration, {
+                    swapAtEnd = true,
+                    onComplete = function(done, realm)
+                        st.skyStatus = done and ("Blended: " .. tostring(realm))
+                            or ("Blend failed: " .. tostring(realm))
+                    end,
+                })
+                if okCall and started then
+                    st.skyStatus = "Blending to: " .. st.skyInput
+                else
+                    st.skyStatus = "Blend unavailable for '" .. st.skyInput .. "'"
+                end
+            end
+            local presets = {
+                { "Basic", "tbx_basic_skydome" },
+                { "Spidey", "tbx_spd_skydome" },
+                { "Hoth", "tbx_hoth_skydome" },
+                { "Tat", "tbx_tat_skydome" },
+                { "Night", "krt_dc_skydome_alt_a_night" },
+            }
+            for i, preset in ipairs(presets) do
+                if i > 1 then imgui.SameLine() end
+                if imgui.Button(preset[1] .. "##skypreset") then
+                    st.skyInput = preset[2]
+                    if type(Game.LoadSkyDome) == "function" then
+                        local okCall, loaded = pcall(Game.LoadSkyDome, preset[2])
+                        st.skyStatus = (okCall and loaded) and ("Loaded: " .. preset[2])
+                            or ("Failed: " .. preset[2])
+                    end
+                end
+            end
+            if st.skyStatus ~= "" then
+                imgui.TextDisabled(st.skyStatus)
             end
             imgui.Separator()
-            st.lightNameInput = imgui.InputText("Light Node", st.lightNameInput, 96)
+            local lightVal, lightChanged = imgui.InputText("Light Node", st.lightNameInput, 96)
+            if lightChanged then st.lightNameInput = lightVal end
             if imgui.Button("Watch Light") and st.lightNameInput ~= "" then
                 Debug.AddLightWatch(st.lightNameInput, st.lightIntensityInput, st.lightFalloffInput)
             end
@@ -394,7 +453,8 @@ local function drawPanel()
         end
 
         if imgui.BeginTabItem("Spawn") then
-            st.spawnInput = imgui.InputText("Actor Params", st.spawnInput, 128)
+            local spawnVal, spawnChanged = imgui.InputText("Actor Params", st.spawnInput, 128)
+            if spawnChanged then st.spawnInput = spawnVal end
             if imgui.Button("Spawn Near Player") and st.spawnInput ~= ""
                and type(Game.SpawnActorNearPlayer) == "function" then
                 pcall(Game.SpawnActorNearPlayer, st.spawnInput, 1, 4)

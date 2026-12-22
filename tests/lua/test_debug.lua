@@ -111,4 +111,43 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "Debug panel ignores stale InputText snapshot when changed flag is false",
+    function(state)
+        local staleValue = "caca"
+        local changedFlag = false
+        state.Crabe.ImGui = {
+            Begin = function() return true, true end,
+            End = function() end,
+            Text = function() end,
+            TextDisabled = function() end,
+            Checkbox = function(_, v) return v end,
+            Button = function() return false end,
+            Separator = function() end,
+            SameLine = function() end,
+            BeginTabBar = function() return true end,
+            EndTabBar = function() end,
+            BeginTabItem = function(label) return label == "Sky & Lights" end,
+            EndTabItem = function() end,
+            SliderFloat = function(_, v) return v end,
+            InputText = function(label)
+                if label == "Realm" then
+                    return staleValue, changedFlag
+                end
+                return "", false
+            end,
+        }
+
+        state.Crabe.Debug._state.skyInput = "tbx_basic_skydome"
+        state.Crabe.Debug.SetPanelOpen(true)
+        state.Crabe.Debug.Draw()
+        assertEquals(state.Crabe.Debug._state.skyInput, "tbx_basic_skydome", "unchanged InputText must not revert skyInput")
+
+        staleValue = "tbx_hoth_skydome"
+        changedFlag = true
+        state.Crabe.Debug.Draw()
+        assertEquals(state.Crabe.Debug._state.skyInput, "tbx_hoth_skydome", "changed InputText must update skyInput")
+    end,
+}
+
 return suite

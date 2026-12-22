@@ -11,8 +11,10 @@
 #include "infrastructure/engine/engine_sky.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstring>
+#include <filesystem>
 #include <windows.h>
 
 #include "domain/game_profile.hpp"
@@ -38,6 +40,36 @@ namespace {
         0x8B, 0x51, 0x20, 0x8B, 0x02, 0x48, 0x89, 0x02, 0x8B, 0x49, 0x0C,
         0x8B, 0x11, 0x8B, 0x0A, 0x83, 0x3C, 0xC1, 0x02,
     };
+
+    bool endsWithZipCaseInsensitive(const std::string& name)
+    {
+        if (name.size() < 4)
+            return false;
+        const std::size_t off = name.size() - 4;
+        return name[off] == '.'
+            && std::tolower(static_cast<unsigned char>(name[off + 1])) == 'z'
+            && std::tolower(static_cast<unsigned char>(name[off + 2])) == 'i'
+            && std::tolower(static_cast<unsigned char>(name[off + 3])) == 'p';
+    }
+
+    bool realmExistsInAssets(const std::string& realmName)
+    {
+        if (realmName.find("..") != std::string::npos)
+            return false;
+
+        char exePath[MAX_PATH] = {};
+        if (GetModuleFileNameA(nullptr, exePath, MAX_PATH) == 0)
+            return true;
+
+        const std::filesystem::path realmsDir = std::filesystem::path(exePath).parent_path() / "assets" / "realms";
+        const DWORD dirAttrs = GetFileAttributesA(realmsDir.string().c_str());
+        if (dirAttrs == INVALID_FILE_ATTRIBUTES || (dirAttrs & FILE_ATTRIBUTE_DIRECTORY) == 0)
+            return true;
+
+        const std::string fileName = endsWithZipCaseInsensitive(realmName) ? realmName : (realmName + ".zip");
+        const std::string candidate = (realmsDir / fileName).string();
+        return GetFileAttributesA(candidate.c_str()) != INVALID_FILE_ATTRIBUTES;
+    }
 
 } // namespace
 
@@ -96,6 +128,14 @@ bool EngineSky::loadSkyDome(const std::string& realmName)
     resolveOnce();
     if (!_handler || realmName.empty())
         return false;
+
+    // RealmManager_LoadSkyDomeInZone unconditionally clears active realms before loading.
+    // Validate via VFS-aware GetFileAttributesA first so missing names never leave a black sky.
+    if (!realmExistsInAssets(realmName)) {
+        crabe::shared::Logger::getInstance().warning(
+            "EngineSky: realm '{}' not found in assets/realms; refusing to clear active sky.", realmName);
+        return false;
+    }
 
     ScriptCall call;
     if (!call.pushString(realmName))
