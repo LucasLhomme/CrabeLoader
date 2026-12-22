@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **World light groups & behaviors (`33_lights.lua`, `EngineLights`):** `Game.SetWorldLightGroupIntensity`, `SetWorldLightGroupColor`, `SetWorldLightGroupFalloff` and `Game.SetLightBehaviorLevel` drive `g_LightingMgr` light groups and light behavior levels live.
+- **Play menu worlds (`40_playmenu.lua`):** `Game.AddPlayMenuWorld`, `AddPlayMenuEntry`, `RemovePlayMenuWorld`, `ClearPlayMenuWorlds` and `ListPlayMenuWorlds` add custom worlds and action rows to the Play / Toy Box world list.
+- **Menu buttons & submenus (`41_menus.lua`):** `Game.AddMenuButton`, `AddPauseMenuButton`, `AddSettingsMenuButton` and `RemoveMenuButton` add buttons, LEFT/RIGHT choice rows and in-place submenus (with Back) to the pause menu, the Options menu or any `BuildList` screen.
+- **Toy Box store pages (`42_store.lua`):** `Game.AddStorePage`, `RemoveStorePage` and `IsStoreItemOwned` add mod pages and items to the Toy Box store, with spark purchases, `onBuy` callbacks and optional `owned` / `locked` state.
+
+### Fixed
+- **`Crabe.Settings`:** saved original handlers now live in a side table keyed by class, so a subclass (e.g. the title-screen `SettingsMenu`) no longer reads its parent's saved `BuildList` through `__index`; added `Crabe.Settings.removeOption`, submenus with Back/cancel, and `after` anchors.
+
 ## [1.2.0] - 2026-12-22
 
 ### Added

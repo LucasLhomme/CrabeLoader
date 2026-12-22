@@ -582,6 +582,12 @@ function Crabe.Settings.addOption(screenName, entry) end
 ---@return SettingsOption[]
 function Crabe.Settings.listOptions(screenName) end
 
+--- Removes a registered option from a screen; shown on the screen's next BuildList.
+---@param screenName string
+---@param id string
+---@return boolean removed
+function Crabe.Settings.removeOption(screenName, id) end
+
 --------------------------------------------------------------------------------
 -- Crabe.VirtualReader: Character & Figurine Roster Injection
 --------------------------------------------------------------------------------
@@ -922,6 +928,160 @@ function Game.GetWorldLightInfo(name, asLinear) end
 ---@return number applied Count of successfully updated lights.
 ---@return string[] failed Sorted list of light names that could not be updated.
 function Game.ApplyLightPreset(preset) end
+
+--- Sets the intensity of every active world light matching pattern (name prefix, optional trailing '*').
+---@param pattern string Name prefix, optionally ending with '*' (e.g. "StreetLamp_*").
+---@param intensity number New intensity value.
+---@return number changed Number of lights updated.
+function Game.SetWorldLightGroupIntensity(pattern, intensity) end
+
+--- Sets the diffuse RGB color of every active world light matching pattern.
+---@param pattern string Name prefix, optionally ending with '*' (e.g. "StreetLamp_*").
+---@param r number Red (0..1 sRGB by default).
+---@param g number Green (0..1 sRGB by default).
+---@param b number Blue (0..1 sRGB by default).
+---@param isLinear? boolean When true, bypasses sRGB-to-linear conversion.
+---@return number changed Number of lights updated.
+function Game.SetWorldLightGroupColor(pattern, r, g, b, isLinear) end
+
+--- Sets the falloff radius of every active world light matching pattern.
+---@param pattern string Name prefix, optionally ending with '*' (e.g. "StreetLamp_*").
+---@param radius number Non-negative falloff radius.
+---@return number changed Number of lights updated.
+function Game.SetWorldLightGroupFalloff(pattern, radius) end
+
+--- Sets a constant level across every sample of a 0-based LightBehaviors.lua behavior.
+--- Affects every light in the world that references that behavior.
+---@param behaviorIndex integer 0-based behavior index in LightingMgr::m_behaviorOffsets.
+---@param level number Brightness level (0 = off, 100 = full; clamped to [0..100]).
+---@return boolean ok
+function Game.SetLightBehaviorLevel(behaviorIndex, level) end
+
+--------------------------------------------------------------------------------
+-- Play Menu Worlds (src/api/40_playmenu.lua)
+--------------------------------------------------------------------------------
+
+---@class PlayMenuWorldOptions
+---@field public filter? string worldFilter bucket to inject into (default "Play"; "*" for all).
+---@field public icon? string Optional icon asset name (e.g. "MenuIcon_ToyBox").
+---@field public playsetFilter? string Filter passed to SaveLoad_SetPlaysetFilter (default "ToyBox").
+---@field public onSelect? fun(screen: table, row: table) Optional custom selection handler.
+
+---@class PlayMenuEntrySpec
+---@field public id string Unique entry identifier.
+---@field public text string Display label shown in the menu.
+---@field public icon? string Optional icon asset name.
+---@field public filter? string worldFilter bucket to inject into (default "Play"; "*" for all).
+---@field public onSelect fun(screen: table, row: table) Selection callback.
+
+---@class PlayMenuWorldInfo
+---@field public id string Internal row identifier.
+---@field public world? string Level name passed to HandleWorldSelect (nil for custom buttons).
+---@field public label string Display label.
+---@field public filter string Target worldFilter bucket.
+---@field public icon? string Icon asset name.
+---@field public playsetFilter? string Playset filter passed on selection.
+
+--- Adds a custom world row to PlaysetListWin32 (Play menu by default).
+---@param worldName string Level name to pass to HandleWorldSelect.
+---@param displayName? string Display label (defaults to worldName; raw text, no "@" prefix needed).
+---@param options? PlayMenuWorldOptions
+---@return boolean ok
+function Game.AddPlayMenuWorld(worldName, displayName, options) end
+
+--- Adds a custom action button to PlaysetListWin32.
+---@param spec PlayMenuEntrySpec
+---@return boolean ok
+function Game.AddPlayMenuEntry(spec) end
+
+--- Removes a previously added Play menu world or entry by name/id.
+---@param worldName string World name or entry id.
+---@param filter? string Optional worldFilter scope; when omitted, removes across all filters.
+---@return boolean removed
+function Game.RemovePlayMenuWorld(worldName, filter) end
+
+--- Removes all custom Play menu worlds and entries.
+function Game.ClearPlayMenuWorlds() end
+
+--- Lists registered Play menu worlds and entries, optionally filtered by worldFilter.
+---@param filter? string Optional worldFilter to match.
+---@return PlayMenuWorldInfo[] entries
+function Game.ListPlayMenuWorlds(filter) end
+
+--------------------------------------------------------------------------------
+-- Game Menu Buttons & Submenus (src/api/41_menus.lua)
+--------------------------------------------------------------------------------
+
+---@class MenuButtonSpec
+---@field public id string Unique row id (prefix it with your mod name).
+---@field public text string Raw label, or a "@Scn_..." localisation key.
+---@field public icon? string Icon asset name, e.g. "MenuIcon_Options".
+---@field public after? string Id of the game row to insert after (default: end of list).
+---@field public onSelect? fun(screen: table, row: table) Button handler. The screen is the game menu (e.g. screen:CleanupOnCancel() closes the pause menu).
+---@field public items? MenuButtonSpec[]|fun(screen: table): MenuButtonSpec[] Makes the row a submenu; a function is called each time it opens.
+---@field public choices? string[] Makes the row an LR_Toggle; needs get and set.
+---@field public get? fun(screen: table, id: string): integer Current 1-based choice index.
+---@field public set? fun(screen: table, id: string, index: integer) Called when LEFT/RIGHT moves the choice.
+
+--- Adds a button, a choice row or a submenu to any game list menu with a BuildList
+--- (e.g. "PauseMenu", "InGameSettingsMenu", "SettingsVideo"). A submenu replaces the
+--- list in place and gets a Back row; cancel goes back one level. Revoked on hot reload.
+---@param screenName string Global name of the screen class.
+---@param spec MenuButtonSpec
+---@return boolean accepted
+function Game.AddMenuButton(screenName, spec) end
+
+--- Game.AddMenuButton("PauseMenu", spec), placed after Options unless spec.after says otherwise.
+---@param spec MenuButtonSpec
+---@return boolean accepted
+function Game.AddPauseMenuButton(spec) end
+
+--- Game.AddMenuButton("InGameSettingsMenu", spec): the Options menu in game and on the title screen.
+---@param spec MenuButtonSpec
+---@return boolean accepted
+function Game.AddSettingsMenuButton(spec) end
+
+--- Removes a row added with Game.AddMenuButton; the menu shows it on its next build.
+---@param screenName string
+---@param id string
+---@return boolean removed
+function Game.RemoveMenuButton(screenName, id) end
+
+---@class StoreItemSpec
+---@field public id string Item id, unique within its page.
+---@field public name string Label shown on the store button (raw text).
+---@field public cost? number Spark cost, >= 0 (default 0 = free).
+---@field public icon? string Game icon name resolved as "ui/icons/<name>" (default "TS_Crate_Decoration").
+---@field public description? string Text shown in the details panel.
+---@field public onBuy? fun(playerId: integer, itemId: string) Called once after a successful purchase.
+---@field public owned? fun(playerId: integer): boolean Ownership source; without it purchases only last for the session.
+---@field public locked? fun(playerId: integer): boolean Shows the item as locked (cannot be bought).
+
+---@class StorePageSpec
+---@field public id string Page id (prefix it with your mod name).
+---@field public title string Label of the page button.
+---@field public icon? string Game icon name of the page button.
+---@field public description? string Text shown for the page button.
+---@field public parent? string "IN3_ToyStore_Top" (default, store root) or another store page id.
+---@field public items? StoreItemSpec[]
+
+--- Adds (or replaces) a page in the Toy Box store (Game.OpenToyTree). Buying charges
+--- sparks, marks the item owned and calls onBuy. Revoked on hot reload.
+---@param spec StorePageSpec
+---@return boolean accepted
+function Game.AddStorePage(spec) end
+
+--- Removes a store page added with Game.AddStorePage.
+---@param id string
+---@return boolean removed
+function Game.RemoveStorePage(id) end
+
+--- True when this player bought the item this session, or when its owned() callback says so.
+---@param pageId string
+---@param itemId string
+---@param playerId? integer
+---@return boolean
+function Game.IsStoreItemOwned(pageId, itemId, playerId) end
 
 --- Sets the blend weight (0..1) of a sky realm without clearing other realms.
 ---@param realmName string Realm name under realms/.

@@ -110,6 +110,64 @@ suite.cases[#suite.cases + 1] = {
 }
 
 suite.cases[#suite.cases + 1] = {
+    "SetWorldLightGroup* functions validate arguments and return changed count",
+    function(state)
+        local intensityCall, colorCall, falloffCall
+        state.Crabe._lightSetGroupIntensity = function(pattern, intensity)
+            intensityCall = { pattern = pattern, intensity = intensity }
+            return 584
+        end
+        state.Crabe._lightSetGroupColor = function(pattern, r, g, b, isLinear)
+            colorCall = { pattern = pattern, r = r, g = g, b = b, isLinear = isLinear }
+            return 12
+        end
+        state.Crabe._lightSetGroupFalloffRadius = function(pattern, radius)
+            falloffCall = { pattern = pattern, radius = radius }
+            return 7
+        end
+
+        assertEquals(state.Game.SetWorldLightGroupIntensity("StreetLamp_*", 5.0), 584)
+        assertEquals(intensityCall.pattern, "StreetLamp_*")
+        assertEquals(intensityCall.intensity, 5.0)
+        assertThrows(function() state.Game.SetWorldLightGroupIntensity("", 1.0) end)
+        assertThrows(function() state.Game.SetWorldLightGroupIntensity("StreetLamp_*", "bright") end)
+
+        assertEquals(state.Game.SetWorldLightGroupColor("Sign_*", 1.0, 0.5, 0.25), 12)
+        assertFalse(colorCall.isLinear, "defaults to sRGB")
+        assertEquals(state.Game.SetWorldLightGroupColor("Sign_*", 0.5, 0.5, 0.5, true), 12)
+        assertTrue(colorCall.isLinear, "forwards linear flag")
+        assertThrows(function() state.Game.SetWorldLightGroupColor("", 1, 1, 1) end)
+        assertThrows(function() state.Game.SetWorldLightGroupColor("Sign_*", 1, "g", 1) end)
+
+        assertEquals(state.Game.SetWorldLightGroupFalloff("StreetLamp_*", 18.0), 7)
+        assertEquals(falloffCall.radius, 18.0)
+        assertThrows(function() state.Game.SetWorldLightGroupFalloff("StreetLamp_*", -0.5) end)
+    end,
+}
+
+suite.cases[#suite.cases + 1] = {
+    "SetLightBehaviorLevel validates integer index and forwards to native",
+    function(state)
+        local captured = {}
+        state.Crabe._lightSetBehaviorLevel = function(index, level)
+            captured[#captured + 1] = { index = index, level = level }
+            return index == 2
+        end
+
+        assertTrue(state.Game.SetLightBehaviorLevel(2, 100))
+        assertFalse(state.Game.SetLightBehaviorLevel(99, 0))
+        assertEquals(#captured, 2)
+        assertEquals(captured[1].index, 2)
+        assertEquals(captured[1].level, 100)
+
+        assertThrows(function() state.Game.SetLightBehaviorLevel(-1, 50) end)
+        assertThrows(function() state.Game.SetLightBehaviorLevel(1.5, 50) end)
+        assertThrows(function() state.Game.SetLightBehaviorLevel("2", 50) end)
+        assertThrows(function() state.Game.SetLightBehaviorLevel(2, "full") end)
+    end,
+}
+
+suite.cases[#suite.cases + 1] = {
     "SetSkyBlend clamps weight and calls RealmManager blend natives",
     function(state)
         local calls = {}

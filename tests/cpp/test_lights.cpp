@@ -11,9 +11,12 @@
 
 #include <cmath>
 
+using crabe::infrastructure::lights_detail::clampBehaviorLevel;
 using crabe::infrastructure::lights_detail::isLightVtableRva;
 using crabe::infrastructure::lights_detail::kLightVtableRvas;
 using crabe::infrastructure::lights_detail::linearToSrgb;
+using crabe::infrastructure::lights_detail::matchesLightPrefix;
+using crabe::infrastructure::lights_detail::resolveBehaviorSlice;
 using crabe::infrastructure::lights_detail::srgbToLinear;
 using crabe::testing::printPass;
 using crabe::testing::require;
@@ -49,6 +52,35 @@ int main()
         const float back = linearToSrgb(srgbToLinear(s));
         require(std::fabs(back - s) < kEpsilon, "round-trip sRGB -> linear -> sRGB");
     }
+
+    require(matchesLightPrefix("StreetLamp_01", "StreetLamp_*"), "wildcard prefix matches");
+    require(matchesLightPrefix("StreetLamp_01", "StreetLamp_"), "plain prefix matches");
+    require(matchesLightPrefix("AnyLight", "*"), "bare wildcard matches non-empty light");
+    require(!matchesLightPrefix("Sign_01", "StreetLamp_*"), "non-matching prefix rejected");
+    require(!matchesLightPrefix("", "*"), "empty name rejected");
+    require(!matchesLightPrefix("StreetLamp_01", ""), "empty pattern rejected");
+
+    require(clampBehaviorLevel(-10) == 0u, "negative behavior level clamps to 0");
+    require(clampBehaviorLevel(0) == 0u, "zero behavior level stays 0");
+    require(clampBehaviorLevel(55) == 55u, "mid behavior level preserved");
+    require(clampBehaviorLevel(100) == 100u, "100 behavior level stays 100");
+    require(clampBehaviorLevel(255) == 100u, "above-100 behavior level clamps to 100");
+
+    const std::uint32_t starts[] = { 0u, 1u, 7u, 100u };
+    const std::uint32_t sizes[] = { 1u, 6u, 6u, 0u };
+    const auto strobeSlow = resolveBehaviorSlice(2u, starts, 4u, sizes, 4u, 20u);
+    require(strobeSlow.has_value() && strobeSlow->offset == 7u && strobeSlow->size == 6u,
+            "valid behavior slice resolves offset and size");
+    require(!resolveBehaviorSlice(4u, starts, 4u, sizes, 4u, 20u).has_value(),
+            "out-of-range behavior index rejected");
+    require(!resolveBehaviorSlice(3u, starts, 4u, sizes, 4u, 200u).has_value(),
+            "zero-size behavior rejected");
+    require(!resolveBehaviorSlice(2u, starts, 4u, sizes, 4u, 12u).has_value(),
+            "slice exceeding valuesCount rejected");
+    require(!resolveBehaviorSlice(0u, nullptr, 4u, sizes, 4u, 20u).has_value(),
+            "null starts pointer rejected");
+    require(!resolveBehaviorSlice(0u, starts, 4u, nullptr, 4u, 20u).has_value(),
+            "null sizes pointer rejected");
 
     return printPass("test_lights");
 }

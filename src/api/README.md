@@ -44,6 +44,9 @@ Numbered Lua 5.1 modules embedded into `include/application/embedded_api.hpp` in
 | `37_debug.lua` | Map debug panel, waypoints, light watches, inspector hooks, and 3D wireframe overlay. |
 | `38_crowd.lua` | Distance-streamed pedestrian crowd simulation with actor handle pooling and time-sliced updates. |
 | `39_traffic.lua` | Distance-streamed vehicle traffic lanes with Bezier corner fillets, `Vehicle_*` Script VM wrappers, and driver mount/dismount. |
+| `40_playmenu.lua` | Injects custom worlds and action buttons into `PlaysetListWin32` (Play / Toy Box menu). |
+| `41_menus.lua` | Adds buttons, choice rows and in-place submenus to the pause menu, Options menu or any `MenuBase` list (`Game.AddMenuButton`). |
+| `42_store.lua` | Adds mod pages and items to the Toy Box store (ToyStore screen) with spark purchases and `onBuy` callbacks (`Game.AddStorePage`). |
 
 ## System, Hooks, VFS & Plugins (`20..22`, `24`, `28`, `32`)
 
