@@ -360,6 +360,7 @@ function Zones._update(dtOverride)
 end
 
 function Zones._ensureTick()
+    if Crabe.Mod and type(Crabe.Mod.dispatchUpdate) == "function" then return end
     if Zones._state.tickRegistered then return end
     if type(Game.onTick) ~= "function" then return end
     Zones._state.tickRegistered = true

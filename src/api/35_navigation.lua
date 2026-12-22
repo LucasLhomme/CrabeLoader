@@ -305,6 +305,7 @@ function Nav._update(nowOverride)
 end
 
 function Nav._ensureTick()
+    if Crabe.Mod and type(Crabe.Mod.dispatchUpdate) == "function" then return end
     if Nav._state.tickRegistered then return end
     if type(Game.onTick) == "function" then
         Nav._state.tickRegistered = true

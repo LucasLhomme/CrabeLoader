@@ -125,4 +125,70 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "RemoveCrowdGroup kills both active and pooled handles and acquireHandle skips dead ones",
+    function(state)
+        state._G = state
+        local nextHandle = 400
+        local positions = {}
+        local kills = {}
+
+        state.Crabe._actorPosition = function(h)
+            local p = positions[h]
+            if not p then return nil end
+            return p[1], p[2], p[3]
+        end
+        state.Crabe._actorCreate = function(_, x, y, z)
+            nextHandle = nextHandle + 1
+            positions[nextHandle] = { x, y, z }
+            return nextHandle
+        end
+        state.Crabe._actorPlace = function(h, x, y, z)
+            positions[h] = { x, y, z }
+            return true
+        end
+        state.Crabe._callNative = function(name, ...)
+            if name == "Kill" then
+                kills[#kills + 1] = { ... }
+            end
+            return true
+        end
+
+        state.Game.RegisterCrowdGroup({
+            name = "PoolCleanup",
+            model = "civilian_m",
+            waypoints = { { 0, 0, 0 }, { 10, 0, 0 } },
+            count = 2,
+            maxActive = 2,
+            spawnRadius = 30,
+            despawnRadius = 50,
+            updatesPerTick = 2,
+        })
+
+        state.Crabe.Crowd._update(0.0, { 0, 0, 0 })
+        assertEquals(state.Game.GetCrowdStats().active, 2)
+
+        -- Move away so both handles enter freeHandles pool.
+        state.Crabe.Crowd._update(0.5, { 500, 0, 0 })
+        assertEquals(state.Game.GetCrowdStats().active, 0)
+
+        -- Kill one pooled handle externally; re-entry should skip it and spawn a replacement.
+        positions[402] = nil
+        state.Crabe.Crowd._update(1.0, { 0, 0, 0 })
+        assertEquals(state.Game.GetCrowdStats().active, 2)
+        assertEquals(nextHandle, 403, "skipped dead pooled handle 402 and created 403")
+
+        -- Remove group -> active handles 401 and 403 are killed with damageType=15.
+        assertTrue(state.Game.RemoveCrowdGroup("PoolCleanup"))
+        assertEquals(#kills, 2)
+        local killedIds = {}
+        for _, k in ipairs(kills) do
+            assertEquals(k[2], 15)
+            killedIds[k[1]] = true
+        end
+        assertTrue(killedIds[401] == true)
+        assertTrue(killedIds[403] == true)
+    end,
+}
+
 return suite

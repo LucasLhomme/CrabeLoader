@@ -173,4 +173,51 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "event cleanup despawns spawned actors via Kill native",
+    function(state)
+        state._G = state
+        local kills = {}
+        local positions = {}
+        local nextHandle = 3000
+
+        state.Crabe._actorPosition = function(h)
+            if h == 1 then return 0, 0, 0 end
+            local p = positions[h]
+            if not p then return nil end
+            return p[1], p[2], p[3]
+        end
+        state.Crabe._callNative = function(name, ...)
+            if name == "Kill" then
+                kills[#kills + 1] = { ... }
+            end
+            return true
+        end
+        state.Game.GetAvatarHandle = function() return 1 end
+        state.Game.CreateActor = function(_, x, y, z)
+            nextHandle = nextHandle + 1
+            positions[nextHandle] = { x, y, z }
+            return nextHandle
+        end
+
+        state.Game.RegisterWorldEvent({
+            name = "ambush_kill",
+            pos = { 0, 0, 0 },
+            triggerRadius = 10,
+            onStart = function(ctx)
+                ctx.spawn("enemy_a", 1, 0, 0)
+                ctx.spawn("enemy_b", -1, 0, 0)
+            end,
+        })
+
+        assertTrue(state.Game.StartWorldEvent("ambush_kill"))
+        assertTrue(state.Game.ResetWorldEvent("ambush_kill"))
+        assertEquals(#kills, 2, "both spawned actors were killed on cleanup")
+        assertEquals(kills[1][1], 3001)
+        assertEquals(kills[1][2], 15)
+        assertEquals(kills[2][1], 3002)
+        assertEquals(kills[2][2], 15)
+    end,
+}
+
 return suite

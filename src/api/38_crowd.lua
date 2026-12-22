@@ -145,11 +145,25 @@ local function releaseHandle(group, agent, recycle)
     group.activeCount = math.max(0, group.activeCount - 1)
 end
 
+local function despawnActor(handle)
+    if type(handle) ~= "number" or handle == 0 then return false end
+    if type(Game.KillActor) == "function" then
+        local ok, res = pcall(Game.KillActor, handle, 15)
+        return ok and res == true
+    end
+    return false
+end
+
 local function acquireHandle(group, agent)
     local bucket = group.freeHandles[agent.model]
-    if bucket and #bucket > 0 then
+    while bucket and #bucket > 0 do
         local reused = table.remove(bucket)
-        if type(Game.PlaceActor) == "function" then
+        local alive = true
+        if type(Crabe._actorPosition) == "function" then
+            local okPos, ax = pcall(Crabe._actorPosition, reused)
+            alive = okPos and ax ~= nil
+        end
+        if alive and type(Game.PlaceActor) == "function" then
             local okPlace, placed = pcall(Game.PlaceActor, reused, agent.pos.x, agent.pos.y, agent.pos.z)
             if okPlace and placed ~= false then
                 agent.handle = reused
@@ -250,9 +264,16 @@ local function installInspector()
                 local g = Crowd._state.groups[name]
                 if g and g.enabled ~= false then
                     for _, agent in ipairs(g.agents) do
+                        local x, y, z = agent.pos.x, agent.pos.y, agent.pos.z
+                        if agent.active and agent.handle and type(Game.ActorPosition) == "function" then
+                            local okP, ax, ay, az = pcall(Game.ActorPosition, agent.handle)
+                            if okP and ax then
+                                x, y, z = ax, ay, az
+                            end
+                        end
                         local col = agent.active and 0xFF44FF88 or 0xAA888888
                         Crabe.Debug.DrawMarker(
-                            agent.pos.x, agent.pos.y + 1.8, agent.pos.z,
+                            x, y + 2.1, z,
                             string.format("%s#%d", g.name, agent.id), col
                         )
                     end
@@ -348,6 +369,7 @@ function Crowd._update(nowOverride, playerPosOverride)
 end
 
 function Crowd._ensureTick()
+    if Crabe.Mod and type(Crabe.Mod.dispatchUpdate) == "function" then return end
     if Crowd._state.tickRegistered then return end
     if type(Game.onTick) == "function" then
         Crowd._state.tickRegistered = true
@@ -442,14 +464,21 @@ function Game.RegisterCrowdGroup(def)
     return group
 end
 
---- Releases active handles for a crowd group and removes it.
+--- Releases and despawns all active and pooled handles for a crowd group and removes it.
 function Game.RemoveCrowdGroup(name)
     local st = Crowd._state
     local g = st.groups[name]
     if not g then return false end
     for _, agent in ipairs(g.agents) do
         if agent.active then
+            local h = agent.handle
             releaseHandle(g, agent, false)
+            despawnActor(h)
+        end
+    end
+    for _, bucket in pairs(g.freeHandles) do
+        for _, h in ipairs(bucket) do
+            despawnActor(h)
         end
     end
     g.freeHandles = {}

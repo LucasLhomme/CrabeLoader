@@ -250,6 +250,15 @@ local function destroyTrackedEmitters(ev)
     ev.emitters = {}
 end
 
+local function despawnActor(handle)
+    if type(handle) ~= "number" or handle == 0 then return false end
+    if type(Game.KillActor) == "function" then
+        local ok, res = pcall(Game.KillActor, handle, 15)
+        return ok and res == true
+    end
+    return (callScriptNative("Kill", handle, 15))
+end
+
 local function cleanupEvent(ev, reason)
     if ev.state == "cleanup" then return end
     ev.state = "cleanup"
@@ -258,6 +267,9 @@ local function cleanupEvent(ev, reason)
         pcall(ev.onCleanup, ctx, reason or "distance")
     end
     destroyTrackedEmitters(ev)
+    for _, h in ipairs(ev.spawned) do
+        pcall(despawnActor, h)
+    end
     ev.spawned = {}
     ev.state = "idle"
 end
@@ -400,6 +412,7 @@ function Director._update(nowOverride)
 end
 
 function Director._ensureTick()
+    if Crabe.Mod and type(Crabe.Mod.dispatchUpdate) == "function" then return end
     if Director._state.tickRegistered then return end
     if type(Game.onTick) == "function" then
         Director._state.tickRegistered = true

@@ -7,54 +7,63 @@
 -- Authors: @LucasLhomme
 
 Game = Game or {}
+Crabe = Crabe or {}
+Crabe.Lights = Crabe.Lights or {}
 
 local activeSkyBlend = nil
 local skyBlendTickRegistered = false
 
--- Ensures a single tick listener drives Game.BlendToSky transitions.
+-- Advances the active Game.BlendToSky transition by one tick.
+-- Driven by Crabe.Mod.dispatchUpdate so mod hot-reload cannot stall it.
+function Crabe.Lights._updateSkyBlend(stepDtFallback)
+    local blend = activeSkyBlend
+    if not blend then return end
+
+    local dt = stepDtFallback or blend.stepDt
+    if type(os) == "table" and type(os.clock) == "function" then
+        local now = os.clock()
+        if blend.lastTime then
+            local measured = now - blend.lastTime
+            if measured > 0 and measured < 1.0 then
+                dt = measured
+            end
+        end
+        blend.lastTime = now
+    end
+
+    blend.elapsed = blend.elapsed + dt
+    local t = blend.duration <= 0 and 1.0 or (blend.elapsed / blend.duration)
+    if t > 1.0 then t = 1.0 end
+
+    local weight = blend.from + (blend.target - blend.from) * t
+    local ok = true
+    if type(Crabe._skySetBlendAmount) == "function" and blend.crc then
+        ok = Crabe._skySetBlendAmount(blend.crc, weight, 1.0) == true
+    else
+        ok = false
+    end
+
+    if t >= 1.0 then
+        local onComplete = blend.onComplete
+        activeSkyBlend = nil
+        if ok and blend.swapAtEnd and type(Game.LoadSkyDome) == "function" then
+            Game.LoadSkyDome(blend.realmName)
+        end
+        if type(onComplete) == "function" then
+            onComplete(ok, blend.realmName)
+        end
+    end
+end
+
+-- Ensures a fallback tick listener when running standalone without Crabe.Mod.dispatchUpdate.
 local function ensureSkyBlendTick()
+    if Crabe.Mod and type(Crabe.Mod.dispatchUpdate) == "function" then return end
     if skyBlendTickRegistered then return end
     if type(Game.onTick) ~= "function" then return end
     skyBlendTickRegistered = true
 
-    Game.onTick(function()
-        local blend = activeSkyBlend
-        if not blend then return end
-
-        local dt = blend.stepDt
-        if type(os) == "table" and type(os.clock) == "function" then
-            local now = os.clock()
-            if blend.lastTime then
-                local measured = now - blend.lastTime
-                if measured > 0 and measured < 1.0 then
-                    dt = measured
-                end
-            end
-            blend.lastTime = now
-        end
-
-        blend.elapsed = blend.elapsed + dt
-        local t = blend.duration <= 0 and 1.0 or (blend.elapsed / blend.duration)
-        if t > 1.0 then t = 1.0 end
-
-        local weight = blend.from + (blend.target - blend.from) * t
-        local ok = true
-        if type(Crabe._skySetBlendAmount) == "function" and blend.crc then
-            ok = Crabe._skySetBlendAmount(blend.crc, weight, 1.0) == true
-        else
-            ok = false
-        end
-
-        if t >= 1.0 then
-            local onComplete = blend.onComplete
-            activeSkyBlend = nil
-            if ok and blend.swapAtEnd and type(Game.LoadSkyDome) == "function" then
-                Game.LoadSkyDome(blend.realmName)
-            end
-            if type(onComplete) == "function" then
-                onComplete(ok, blend.realmName)
-            end
-        end
+    Game.onTick(function(dt)
+        Crabe.Lights._updateSkyBlend(dt)
     end)
 end
 
