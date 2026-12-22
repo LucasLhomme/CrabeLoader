@@ -7,6 +7,7 @@ Numbered Lua 5.1 modules embedded into `include/application/embedded_api.hpp` in
 | Module | Responsibility |
 | --- | --- |
 | `00_core.lua` | Creates `Crabe` and `Game` namespaces and the shared `Crabe.write` reporting path. |
+| `00b_api_util.lua` | Shared internal Lua helpers (`Crabe._util`): coordinate normalization, handle checks, Script VM dispatch, actor pooling, and inspector registration. |
 | `01_sandbox.lua` | Per-mod isolated environment with read-only proxies over shared tables. |
 | `02_coroutine_engine.lua` | Cooperative fibers (`Crabe.spawn`, `Crabe.wait`) and `Crabe.Scheduler.update`. |
 | `02b_registry.lua` | Per-mod revocable subscription tracking for clean hot reloads. |
@@ -16,7 +17,7 @@ Numbered Lua 5.1 modules embedded into `include/application/embedded_api.hpp` in
 | `05_events.lua` | Publish/subscribe event bus with identity-based unsubscription. |
 | `06_logger.lua` | Per-mod leveled logger instances with in-memory ring buffers. |
 
-## Game & Gameplay (`10..19`, `23`, `25b`, `26`, `30..31`)
+## Game & Gameplay (`10..19`, `23`, `25b`, `26`, `30..31`, `33..39`)
 
 | Module | Responsibility |
 | --- | --- |
@@ -41,6 +42,8 @@ Numbered Lua 5.1 modules embedded into `include/application/embedded_api.hpp` in
 | `35_navigation.lua` | Safe `UseNavMesh_*` and movement Script VM wrappers, `MoveActorTo`, and waypoint patrols. |
 | `36_events_director.lua` | Particles/VFX, Combat/EnvInfo/Spline helpers, and declarative world event director. |
 | `37_debug.lua` | Map debug panel, waypoints, light watches, inspector hooks, and 3D wireframe overlay. |
+| `38_crowd.lua` | Distance-streamed pedestrian crowd simulation with actor handle pooling and time-sliced updates. |
+| `39_traffic.lua` | Distance-streamed vehicle traffic lanes with Bezier corner fillets, `Vehicle_*` Script VM wrappers, and driver mount/dismount. |
 
 ## System, Hooks, VFS & Plugins (`20..22`, `24`, `28`, `32`)
 

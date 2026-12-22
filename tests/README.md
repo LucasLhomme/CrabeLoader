@@ -31,8 +31,8 @@ The test suite is structured across three complementary tiers:
                                          │
                   ┌──────────────────────┴───────────────────────┐
                   │       Lua API & Coroutine Engine Suite       │
-                  │   run_lua_tests.py (82 offline tests, Mocks, │
-                  │   Quarantine, Scheduler, Pacing, Registry)   │
+                  │  run_lua_tests.py (172 offline tests, Mocks, │
+                  │   Quarantine, Scheduler, World/City Tools)   │
                   └──────────────────────┬───────────────────────┘
                                          │
                   ┌──────────────────────┴───────────────────────┐
@@ -118,7 +118,7 @@ These tests run standalone without requiring the `DisneyInfinity3.exe` game proc
 
 ### Running every suite with CTest
 
-CTest registers 10 suites: `test_vfs_override`, `test_input_remap`, `test_draw_primitives`, `test_telemetry`, `test_update_checker`, `test_installer`, `test_bootstrap`, `test_asi_plugins`, `crabe_fate` and `test_lua_suite` (the last one only when Python 3 is found). All of them must pass.
+CTest registers 24 suites (`test_cli_validate`, `test_vfs_override`, `test_chunk_patches`, `test_igp_custom_skus`, `test_wwise_music`, `test_purecall_watch`, `test_bone_palette`, `test_input_remap`, `test_hook_registry`, `test_http_redirect`, `test_memory`, `test_lights`, `test_kinematics`, `test_draw_primitives`, `crabe_fate`, `test_telemetry`, `test_installer`, `test_hash_key_and_script_call`, `test_crash_reporter`, `test_build_info`, `test_bootstrap`, `test_asi_plugins`, `test_update_checker`, and `test_lua_suite` when Python 3 is found). All of them must pass.
 
 ```powershell
 ctest --test-dir build -C Release --output-on-failure
@@ -159,13 +159,15 @@ This suite executes all embedded Lua runtime modules inside a standalone emulato
   9. `test_vfs_api.lua`: Lua redirection stubs and API bindings.
   10. `test_monitoring.lua`: 100 concurrent scheduled fibers, fiber error containment, frametime pacing statistics.
   11. `test_plugins_api.lua`: `Crabe.Plugins.list` / `isLoaded` parsing, and `get` / `set` value sharing with native plugins.
+  12. `test_lights.lua`, `test_zones.lua`, `test_navigation.lua`, `test_events_director.lua`, `test_debug.lua`, `test_crowd.lua`, `test_traffic.lua`: world lights & sky blending, zone triggers & fades, NavMesh/patrol wrappers, world event director, Map Debug inspector/waypoints, distance-streamed pedestrian crowds, and Bezier-fillet vehicle traffic lanes.
+  13. `test_sandbox.lua`, `test_virtualreader.lua`, `test_world.lua`, `test_hooks_api.lua`, `test_input_pad.lua`, `test_choreographies.lua`: sandbox isolation, virtual figure SKUs, world/level queries, hook APIs, gamepad masks, and choreography catalogs.
 * **Execution command:**
   ```powershell
   python tests/run_lua_tests.py
   ```
 * **Baseline Benchmark:**
-  * **Total:** **82 passed, 0 failed**.
-  * **Execution duration:** **~180 - 250 ms**.
+  * **Total:** **172 passed, 0 failed** (across 24 Lua test files).
+  * **Execution duration:** **~250 - 350 ms**.
 
 ---
 
@@ -245,5 +247,5 @@ When submitting an optimization, follow this checklist to verify measurable impr
    * *Tool:* Check `stutters16ms` and `stutters33ms` in `telemetry_report.json`.
    * *Target:* Zero dropped frames during high-frequency VFS bursts.
 4. **Non-Regression Verification:**
-   * All 82 Lua unit tests and 6 CRABE-FATE regression tests must maintain a **100% PASS** rate.
+   * All 172 Lua unit tests and 24 CTest suites (including the 6 CRABE-FATE regression cases) must maintain a **100% PASS** rate.
 

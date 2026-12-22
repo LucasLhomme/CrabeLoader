@@ -1,6 +1,6 @@
-# 2D Drawing Primitives & Dear ImGui Overlays
+# 2D & 3D Drawing Primitives & Dear ImGui Overlays
 
-A comprehensive developer guide to rendering custom in-game 2D graphics, HUD elements, debug overlays, and interactive menus in **Disney Infinity 3.0** using **CrabeLoader's DrawBuffer** and **Dear ImGui** (`onDraw` & `Crabe.ImGui`).
+A comprehensive developer guide to rendering custom in-game 2D HUD elements, zero-lag 3D world-space wireframes, debug overlays, and interactive menus in **Disney Infinity 3.0** using **CrabeLoader's DrawBuffer** and **Dear ImGui** (`onDraw` & `Crabe.ImGui`).
 
 ---
 
@@ -137,6 +137,17 @@ Crabe.Mod.register({
     end
 })
 ```
+
+### 4.1. Present-Time 3D World-Space Primitives (`ImGui.Draw*3D`)
+
+Projecting 3D coordinates on the Lua script thread introduces a 1-frame camera lag while the camera rotates rapidly. To eliminate that lag, `DrawBuffer` records 3D world-space primitives (`DrawLine3D`, `DrawMarker3D`, `DrawSphere3D`, `DrawBox3D`) and projects/clips them against the live camera `ViewProj` matrix directly inside `DrawBuffer::replay()` during `IDXGISwapChain::Present`:
+
+| Function | Parameters | Description |
+| :--- | :--- | :--- |
+| `DrawLine3D` | `(x1, y1, z1, x2, y2, z2, color [, thickness [, playerId]])` | Near-plane clipped 3D line segment. |
+| `DrawMarker3D` | `(x, y, z, label, color [, size [, font [, shadow [, playerId]]]])` | 3D world anchor marker with screen-space text label. |
+| `DrawSphere3D` | `(cx, cy, cz, radius, color [, segments [, label [, thickness [, playerId]]]])` | 3-axis 3D wireframe sphere with optional center label. |
+| `DrawBox3D` | `(cx, cy, cz, hx, hy, hz, color [, label [, thickness [, playerId]]])` | Axis-aligned 3D wireframe bounding box (`hx, hy, hz` half-extents). |
 
 ---
 
