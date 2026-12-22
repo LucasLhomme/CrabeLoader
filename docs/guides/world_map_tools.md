@@ -1,6 +1,6 @@
 # World Map Tools Guide
 
-This guide covers the world/map modding APIs added in **CrabeLoader v1.2.0** for custom maps, day/night cycles, interior transitions, NPC patrols, VFX, dynamic world events, and in-game debugging.
+This guide covers the world/map modding and city simulation APIs added in **CrabeLoader v1.2.0** for custom maps, day/night cycles, interior transitions, NPC patrols, VFX, dynamic world events, distance-streamed pedestrian crowds, smooth vehicle traffic lanes, and zero-lag 3D in-game debugging.
 
 > Full EmmyLua type signatures live in [`docs/crabe_api.def.lua`](../crabe_api.def.lua).
 
@@ -236,11 +236,79 @@ Game.RegisterCrowdGroup({
 })
 ```
 
-> **Note:** Handle recycling avoids unbounded actor creation, though full engine-side deletion of unused handles requires a future `DestroyActor` / `TrafficActor_Recycle` C++ binding. For classic city townspeople (`Blockhead(...)`), DI3's native `TrafficQuarterback` system is separate and not yet wrapped.
+> **Note:** Handle recycling avoids unbounded actor creation while streaming agents around the player. When a crowd group is removed or cleared, active and pooled actors are automatically despawned via `Game.KillActor` (`Kill` with `damageType = 15`). For vanilla playset townspeople (`Blockhead(...)`), DI3's native `TrafficQuarterback` system remains separate.
 
 ---
 
-## 6. In-Game Map Debug Overlay (`src/api/37_debug.lua` & `src/api/26_camera.lua`)
+## 6. City Vehicle Traffic Lanes & Driver Mount/Dismount (`src/api/39_traffic.lua`)
+
+Populate city roads with distance-streamed vehicles following smooth C1 quadratic Bezier corner fillets, plus wrappers over DI3's `Vehicle_*`, `BulletVehicle_*`, `TrafficActor_Recycle`, and `SendMessageToActor*` Script VM natives.
+
+### Lane Management Functions
+
+| Function | Description |
+| --- | --- |
+| `Game.RegisterTrafficLane(def)` | Registers a streamed vehicle lane (`name`, `model`/`models`, `lanes`/`waypoints`, `count`, `maxActive`, `spawnRadius`, `despawnRadius`, `speed`, `smoothTurns`, `cornerRadius`, `cornerSlowdown`, `turnRate`, `yawOffset`, `driveMode`). |
+| `Game.RemoveTrafficLane(name)` | Recycles/despawns all active and pooled vehicles and removes the lane. |
+| `Game.SetTrafficLaneEnabled(name, enabled)` | Pauses or resumes a lane (`false` zeroes active vehicle velocity). |
+| `Game.RecycleAllTraffic()` | Releases all currently active lane vehicles back into their lane pools. |
+| `Game.ClearTrafficLanes()` | Removes all traffic lanes. |
+| `Game.ListTrafficLanes()` | Returns registered traffic lanes in order. |
+| `Game.SetTrafficMaxActive(limit)` | Updates the global active-vehicle cap (default `16`). |
+| `Game.GetTrafficStats()` | Returns `{ lanes, virtual, active, spawned, recycled, maxGlobalActive }`. |
+
+### Vehicle & Driver Script VM Helpers
+
+- **Vehicle queries & controls:** `Game.GetVehicleDriver(vehicleHandle)`, `Game.GetVehicleFromDriver(driverHandle)`, `Game.SetVehicleEnabled(vehicleHandle, enabled)`, `Game.VehicleForcePull(vehicleHandle, force)`, `Game.GetVehicleFwdDirection(vehicleHandle)`, `Game.GetVehicleUpDirection(vehicleHandle)`, `Game.GetVehicleNumPassengers(vehicleHandle)`, `Game.IsVehicleDrifting(vehicleHandle)`, `Game.PlayVehicleMusic(vehicleHandle)`, `Game.StopVehicleMusic(vehicleHandle)`, `Game.TrafficRecycleActor(handle)`.
+- **Actor messaging & driver seat control:**
+  - `Game.SendMessageToActor(msgName, toHandle, data)` / `Game.SendMessageToActorFromActor(msgName, toHandle, fromHandle, data)`
+  - `Game.MountDriverToVehicle(vehicleHandle, driverHandle)` — dispatches `MountDriverToVehicle` (requires an actor carrying `AiAvatarDriver`, such as playable figure avatars).
+  - `Game.DismountDriverFromVehicle(vehicleHandle, driverHandle)` — clears `LockedToMount` and dispatches `AiAvatarDriver`'s native `ForceDismountHash` (`0x5D6`) via `Crabe._actorDismount`.
+
+### Example: Smooth City Road Loop
+
+```lua
+Game.SetTrafficMaxActive(16)
+Game.RegisterTrafficLane({
+    name = "Broadway_Northbound",
+    models = {
+        "ActorName=EMP_Townsperson_Landspeeder",
+        "ActorName=OUT_MindWorkerCar",
+    },
+    lanes = {
+        {
+            { 0, 0, -80 },
+            { 0, 0,  80 },
+            { 60, 0, 80 },
+            { 60, 0, -80 },
+        },
+    },
+    count = 12,
+    maxActive = 6,
+    spawnRadius = 95,
+    despawnRadius = 125,
+    speed = 10.0,
+    loop = true,
+    smoothTurns = true,
+    cornerRadius = 6.0,
+    cornerSlowdown = 0.35,
+})
+```
+
+---
+
+## 7. In-Game Map Debug Overlay & Zero-Lag 3D Wireframes (`src/api/37_debug.lua` & `DrawBuffer`)
+
+### Present-Time 3D World-Space Primitives (`Crabe.ImGui.Draw*3D`)
+
+For zero-frame-lag 3D debug overlays, record world-space shapes into `DrawBuffer` during `onDraw`. `DrawBuffer::replay()` projects and clips them directly on the render thread during `IDXGISwapChain::Present` using the live camera `ViewProj` matrix:
+
+```lua
+Crabe.ImGui.DrawLine3D(x1, y1, z1, x2, y2, z2, 0xFF00FF00, 1.5)
+Crabe.ImGui.DrawMarker3D(x, y, z, "Spawn A", 0xFF00FFFF)
+Crabe.ImGui.DrawSphere3D(cx, cy, cz, 8.0, 0xFF00CCFF, 16, "Trigger")
+Crabe.ImGui.DrawBox3D(cx, cy, cz, 4.0, 2.5, 4.0, 0xFFFFAA00, "RoomBox")
+```
 
 ### WorldToScreen
 
@@ -251,12 +319,13 @@ local u, v, normVisible = Crabe.Camera.WorldToScreenNormalized(x, y, z)
 
 ### Crabe.Debug
 
-Whenever you use `Crabe.Debug.*`, `Game.AddZoneTrigger`, or `Game.RegisterWorldEvent`, a **Dev / Map Debug** entry is lazily added to `Crabe.Menu` with:
+Whenever you use `Crabe.Debug.*` or register zones, events, patrols, crowds, or traffic lanes, a **Dev / Map Debug** entry is lazily added to `Crabe.Menu` with:
 
-- **Overlay toggle** for 3D wireframes projected through `WorldToScreen` (zones, events, custom markers).
+- **3D Wireframe Overlay toggle** rendering zones, events, waypoints, patrols, pedestrian states, and vehicle bounding boxes/lanes with zero camera lag.
 - **Waypoints** (`SaveWaypoint`, `RemoveWaypoint`, `ListWaypoints`, `TeleportToWaypoint`).
-- **Light watches** (`AddLightWatch`, `RemoveLightWatch`, `ListLightWatches`) to tweak intensity/falloff live.
-- **Inspector tabs** (`RegisterInspector`) — automatically populated by `zones` (TP / Fire / Enable) and `events` (TP / Start / Complete / Reset).
+- **Sky & Lights** (`AddLightWatch`, `RemoveLightWatch`, `ListLightWatches`) to inspect lights, apply presets, and test validated sky realm blends live.
+- **Spawn** tab to spawn test actors near the player and despawn tracked actors cleanly via `Game.KillActor`.
+- **Modular Inspector tabs** (`RegisterInspector`) — automatically populated by `Zones`, `Events`, `Nav`, `Crowd`, and `Traffic`.
 
 ```lua
 Crabe.Debug.SetOverlayEnabled(true)

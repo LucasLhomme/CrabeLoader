@@ -45,23 +45,23 @@ const PAGES = [
   },
   {
     slug: 'guides/events-and-lifecycle', src: 'docs/guides/events_and_lifecycle.md',
-    title: 'Events & lifecycle', order: 3, badge: NEW,
+    title: 'Events & lifecycle', order: 3,
     description: 'Register mod hooks (onInit, onUpdate, onDraw, onShutdown), event bus, and quarantine.',
   },
   {
     slug: 'guides/coroutines-and-timers', src: 'docs/guides/coroutines_and_timers.md',
-    title: 'Async coroutines & timers', order: 4, badge: NEW,
+    title: 'Async coroutines & timers', order: 4,
     description: 'Non-blocking cooperative fibers, wait delays, timers, and polling loops via Crabe.Scheduler.',
   },
   {
     slug: 'guides/storage-and-persistence', src: 'docs/guides/storage_and_persistence.md',
-    title: 'Storage & persistence', order: 5, badge: NEW,
+    title: 'Storage & persistence', order: 5,
     description: 'Save and load mod data, settings, and quest states across sessions with Crabe.Storage.',
   },
   {
     slug: 'guides/drawing-and-ui', src: 'docs/guides/drawing_and_ui.md',
-    title: 'Drawing primitives & UI', order: 6, badge: NEW,
-    description: 'Thread-safe DrawBuffer, 2D shapes, custom HUD gauges, and Dear ImGui windows in onDraw.',
+    title: 'Drawing primitives & UI', order: 6,
+    description: 'Thread-safe DrawBuffer, 2D shapes, Present-time 3D wireframes, custom HUD gauges, and Dear ImGui windows in onDraw.',
   },
   {
     slug: 'guides/characters', src: 'docs/guides/characters.md',
@@ -75,32 +75,32 @@ const PAGES = [
   },
   {
     slug: 'guides/virtual-reader', src: 'docs/guides/virtual_reader.md',
-    title: 'Virtual reader & figures', order: 9, badge: NEW,
+    title: 'Virtual reader & figures', order: 9,
     description: 'Manage virtual figure slots, antenna allocation, deterministic SKUs, and in-game character swaps.',
   },
   {
     slug: 'guides/enemy-creation', src: 'docs/guides/enemy_creation.md',
-    title: 'Creating enemies & bosses', order: 10, badge: NEW,
+    title: 'Creating enemies & bosses', order: 10,
     description: 'Reskin vanilla enemy archetypes or configure custom AI, factions, stats, and Toy Box spawners.',
   },
   {
     slug: 'guides/spawners-and-weapons', src: 'docs/guides/spawners_and_weapons.md',
-    title: 'Spawners & weapons', order: 11, badge: NEW,
+    title: 'Spawners & weapons', order: 11,
     description: 'Spawn items, vehicles, world props, and equip lightsabers, blasters, and jetpacks from Lua.',
   },
   {
     slug: 'guides/avatar-and-combat', src: 'docs/guides/avatar_and_combat.md',
-    title: 'Avatar & combat radius', order: 12, badge: NEW,
+    title: 'Avatar & combat radius', order: 12,
     description: 'Teleportation, coordinates, invulnerability, sparks economy, and radial area damage.',
   },
   {
     slug: 'guides/camera-and-freecam', src: 'docs/guides/camera_and_freecam.md',
-    title: 'Camera & Freecam', order: 13, badge: NEW,
+    title: 'Camera & Freecam', order: 13,
     description: 'Engine 6-DOF free camera, HUD suppression, editor camera modes, and cinematic photo modes.',
   },
   {
     slug: 'guides/asset-replacement', src: 'docs/guides/asset_replacement.md',
-    title: 'Asset replacement', order: 14, badge: NEW,
+    title: 'Asset replacement', order: 14,
     description: 'Replace textures, 3D meshes, materials, HUD icons, and audio with zero-touch modding.',
   },
   {
@@ -115,32 +115,47 @@ const PAGES = [
   },
   {
     slug: 'guides/key-bindings', src: 'docs/guides/key_bindings.md',
-    title: 'Key bindings', order: 17, badge: NEW,
+    title: 'Key bindings', order: 17,
     description: 'The bundled keybinds mod: rebind keyboard, mouse and controller from Options > Controls.',
   },
   {
+    slug: 'guides/world-map-tools', src: 'docs/guides/world_map_tools.md',
+    title: 'World map & city tools', order: 18, badge: NEW,
+    description: 'Live world lights & sky blending, zone triggers, NavMesh patrols, VFX/events director, streamed crowds, traffic lanes, and 3D debug wireframes.',
+  },
+  {
+    slug: 'guides/audio-wwise', src: 'docs/guides/audio_wwise.md',
+    title: 'Wwise audio & music', order: 19, badge: NEW,
+    description: 'Wwise .bnk / .wem layout on PC 1.03, supported codecs, 48 MiB audio pool ceiling, and custom music stream fixes.',
+  },
+  {
+    slug: 'guides/playset-and-datamap', src: 'docs/guides/playset_and_datamap_architecture.md',
+    title: 'Playsets & DataMap', order: 20, badge: NEW,
+    description: 'CoreDataMap.lua architecture, munitions loading, and dynamic playset DataMap injection.',
+  },
+  {
     slug: 'guides/memory-and-hooks', src: 'docs/guides/memory_and_hooks.md',
-    title: 'Memory & code caves', order: 19, badge: NEW,
+    title: 'Memory & code caves', order: 21,
     description: 'AOB pattern scanning, pointer chains, safe memory reading/writing, and runtime byte patching.',
   },
   {
     slug: 'guides/asi-plugins', src: 'docs/guides/asi_plugins.md',
-    title: 'Native .asi plugins', order: 20, badge: NEW,
+    title: 'Native .asi plugins', order: 22,
     description: 'Load native 32-bit .asi plugins before the game starts, and talk to CrabeLoader from C.',
   },
   {
     slug: 'guides/internal-tools', src: 'docs/guides/internal_tools.md',
-    title: 'Repository tools & pipeline', order: 21, badge: NEW,
+    title: 'Repository tools & pipeline', order: 23,
     description: 'Character pipeline CLI, gateway cryptography (di3_gateway), code generators, and header linter.',
   },
   {
     slug: 'guides/cli', src: 'docs/guides/cli.md',
-    title: 'crabe-cli', order: 22,
+    title: 'crabe-cli', order: 24,
     description: 'Scaffold, validate and resolve mods, and catch Lua API typos, without launching the game.',
   },
   {
     slug: 'guides/updates-and-installer', src: 'docs/guides/updates_and_installer.md',
-    title: 'Updates and CrabeInstaller', order: 23,
+    title: 'Updates and CrabeInstaller', order: 25,
     description: 'The launch-time update check, and what CrabeInstaller installs, refuses and rolls back.',
   },
   {
@@ -404,7 +419,7 @@ function syncPluginSdk() {
     '```',
   ].join('\n');
   write({
-    slug: 'reference/plugin-sdk', src: rel, title: 'C plugin SDK', order: 4, badge: NEW,
+    slug: 'reference/plugin-sdk', src: rel, title: 'C plugin SDK', order: 4,
     description: 'crabe_plugin.h: the table CrabeLoader hands to a native plugin, function by function.',
   }, body);
   return 1;

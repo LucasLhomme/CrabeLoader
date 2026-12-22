@@ -25,7 +25,7 @@ CrabeLoader v1.2.0 follows a strict **decoupled, layered architecture**:
 
 * **Embedded Runtime:** Core API modules are embedded directly within `CrabeLoader.asi`, removing disk dependencies in the game root.
 * **Two-File Install:** A small `dinput8.dll` bootstrap forwards DirectInput to the system's copy and starts `CrabeLoader.asi` at the game's entry point, before any game code runs. If `CrabeLoader.asi` is missing or fails to start, the bootstrap writes a warning to `loader.log` and the game starts without CrabeLoader.
-* **Thread-Safe Decoupled UI (`DrawBuffer`):** Mod UI logic executes safely on the script thread, publishing commands that are rendered natively on the DirectX 11 Present loop without thread contention or VM state corruption.
+* **Thread-Safe Decoupled UI (`DrawBuffer`):** Mod UI logic and 2D/3D debug primitives execute safely on the script thread, publishing commands that are projected and rendered natively on the DirectX 11 `Present` loop with zero camera lag or VM state corruption.
 * **Hardware Exception Armor (SEH):** Unhandled native exceptions and invalid memory operations are trapped and logged to `loader.log`, preventing silent crashes to desktop.
 * **Isolated Environment Sandboxes:** Each mod operates in an isolated environment with read-only proxy protection over critical engine namespaces (`Game`, `table`, `string`, `math`, `_G`).
 * **Runtime Hot-Reloading (`F4`):** Scripts and modular packages in `mods/` can be reloaded on the fly in under 50ms without restarting the executable.
@@ -160,6 +160,8 @@ Read the full documentation online at **[https://lucaslhomme.github.io/CrabeLoad
 | **[Mod Development Guide](docs/guides/mods.md)** | Lifecycle hooks (`onInit`, `onUpdate`, `onDraw`, `onShutdown`), Dear ImGui widgets, and event dispatching. |
 | **[Skill Tree Guide](docs/guides/skilltrees.md)** | Progression tree overrides (`.lua`) and binary chunk patches (`.patch`). |
 | **[Character & Figurine Guide](docs/guides/characters.md)** | Figurine resolution pipeline, custom character registration, and costume variants. |
+| **[World Map & City Tools Guide](docs/guides/world_map_tools.md)** | Live world lights & sky blending, zone triggers, NavMesh patrols, VFX/events director, streamed crowds & traffic lanes, and 3D debug wireframes. |
+| **[Wwise Audio Guide](docs/guides/audio_wwise.md)** | Wwise `.bnk` / `.wem` layout on PC 1.03, supported codecs, 48 MiB audio pool ceiling, and custom music streaming. |
 | **[Native `.asi` Plugins](docs/guides/asi_plugins.md)** | Where `.asi` plugins load from and when, `[plugins]`, `Crabe.Plugins`, and the C plugin API (`include/sdk/crabe_plugin.h`). |
 | **[Update Check & Installer](docs/guides/updates_and_installer.md)** | The launch-time update prompt (and how to disable it), `CrabeInstaller.exe` and the two files it installs, and what each sends or changes. |
 | **[Engine RVA Reference](docs/rva_reference.md)** | 272 verified Relative Virtual Addresses (RVAs) in `DisneyInfinity3.exe`, organized by engine subsystem. |
