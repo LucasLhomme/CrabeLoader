@@ -191,4 +191,42 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "crowd debug overlay tags inactive virtual agents with [virt]",
+    function(state)
+        state._G = state
+        local markers = {}
+        local inspector = nil
+
+        state.Crabe.Debug = {
+            RegisterInspector = function(id, provider)
+                if id == "crowd" then inspector = provider end
+            end,
+            DrawMarker = function(_, _, _, label, col)
+                markers[label] = col
+            end,
+        }
+        state.Crabe._actorPosition = function() return 0, 0, 0 end
+        state.Crabe._actorCreate = function() return 701 end
+        state.Crabe._callNative = function() return true end
+
+        state.Game.RegisterCrowdGroup({
+            name = "Plaza",
+            model = "civilian_m",
+            waypoints = { { 0, 0, 0 }, { 10, 0, 0 } },
+            count = 2,
+            maxActive = 1,
+            spawnRadius = 30,
+            despawnRadius = 50,
+            updatesPerTick = 2,
+        })
+        state.Crabe.Crowd._update(0.0, { 0, 0, 0 })
+        assertTrue(inspector ~= nil, "crowd inspector registered")
+        inspector.drawOverlay()
+
+        assertEquals(markers["Plaza#1"], 0xFF44FF88, "active agent has no [virt] suffix and green color")
+        assertEquals(markers["Plaza#2 [virt]"], 0xAA888888, "inactive agent has [virt] suffix and grey color")
+    end,
+}
+
 return suite

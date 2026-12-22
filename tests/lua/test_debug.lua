@@ -150,4 +150,86 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "Sky & Lights tab exposes Cancel Blend, live light info, RGB color sliders, and light presets",
+    function(state)
+        local cancelled = false
+        local colorCall = nil
+        local presetCall = nil
+        local disabledTexts = {}
+        local clickLabel = nil
+        local sliderOverrides = {}
+
+        state.Crabe._lightGetInfo = function(name)
+            if name == "KeyLight" then
+                return 2.5, 0.8, 0.5, 0.2, 24.0, 0x173CF2C
+            end
+            return nil
+        end
+        state.Crabe._lightSetColor = function(name, r, g, b)
+            colorCall = { name = name, r = r, g = g, b = b }
+            return true
+        end
+        state.Crabe._lightSetIntensity = function() return true end
+        state.Crabe._lightSetFalloffRadius = function() return true end
+        state.Game.CancelSkyBlend = function()
+            cancelled = true
+        end
+        state.Game.ApplyLightPreset = function(batch)
+            presetCall = batch
+            return 1, {}
+        end
+
+        state.Crabe.ImGui = {
+            Begin = function() return true, true end,
+            End = function() end,
+            Text = function() end,
+            TextDisabled = function(msg) disabledTexts[#disabledTexts + 1] = msg end,
+            Checkbox = function(_, v) return v end,
+            Button = function(label) return label == clickLabel end,
+            Separator = function() end,
+            SameLine = function() end,
+            BeginTabBar = function() return true end,
+            EndTabBar = function() end,
+            BeginTabItem = function(label) return label == "Sky & Lights" end,
+            EndTabItem = function() end,
+            SliderFloat = function(label, v)
+                if sliderOverrides[label] ~= nil then return sliderOverrides[label] end
+                return v
+            end,
+            InputText = function(_, v) return v, false end,
+        }
+
+        state.Crabe.Debug.AddLightWatch("KeyLight")
+        state.Crabe.Debug.SetPanelOpen(true)
+
+        -- 1. Live light info readout + Cancel Blend button.
+        clickLabel = "Cancel Blend"
+        state.Crabe.Debug.Draw()
+        assertTrue(cancelled, "Cancel Blend button calls Game.CancelSkyBlend")
+        local sawLive = false
+        for _, line in ipairs(disabledTexts) do
+            if line:find("int=2.50", 1, true) and line:find("vt=0x173CF2C", 1, true) then
+                sawLive = true
+            end
+        end
+        assertTrue(sawLive, "live light readout displays intensity and vtableRva")
+
+        -- 2. RGB slider invokes Game.SetWorldLightColor.
+        clickLabel = nil
+        sliderOverrides["R##KeyLight"] = 0.25
+        state.Crabe.Debug.Draw()
+        assertTrue(colorCall ~= nil, "RGB slider invokes SetWorldLightColor")
+        assertEquals(colorCall.name, "KeyLight")
+        assertEquals(colorCall.r, 0.25)
+
+        -- 3. Day/Dusk/Night preset button calls Game.ApplyLightPreset.
+        sliderOverrides = {}
+        clickLabel = "Dusk##lightpreset"
+        state.Crabe.Debug.Draw()
+        assertTrue(presetCall ~= nil and presetCall["KeyLight"] ~= nil, "Dusk preset applies to watched lights")
+        assertEquals(state.Crabe.Debug._state.lightStatus, "Dusk: 1 applied, 0 failed")
+    end,
+}
+
 return suite

@@ -274,7 +274,7 @@ local function installInspector()
                         local col = agent.active and 0xFF44FF88 or 0xAA888888
                         Crabe.Debug.DrawMarker(
                             x, y + 2.1, z,
-                            string.format("%s#%d", g.name, agent.id), col
+                            string.format("%s#%d%s", g.name, agent.id, agent.active and "" or " [virt]"), col
                         )
                     end
                 end

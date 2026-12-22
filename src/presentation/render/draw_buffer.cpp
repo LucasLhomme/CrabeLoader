@@ -18,6 +18,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstring>
+#include <unordered_set>
 #include <utility>
 
 namespace crabe::presentation {
@@ -554,6 +555,23 @@ bool DrawBuffer::tryResult(std::uint32_t id, WidgetResult& out) const
     return true;
 }
 
+// Retrieves measured widget state and clears a one-shot flag so fast script ticks
+// cannot observe the same click multiple times before the next render replay.
+bool DrawBuffer::tryConsumeFlag(std::uint32_t id, WidgetResult& out)
+{
+    std::lock_guard<std::mutex> lock(_resultsMutex);
+
+    auto found = _results.find(id);
+    if (found == _results.end())
+        return false;
+    out = found->second;
+    if (found->second.flag) {
+        found->second.flag = false;
+        _consumedFlags.insert(id);
+    }
+    return true;
+}
+
 namespace {
 
 struct ReplayScopeStack final {
@@ -679,7 +697,8 @@ bool replayScopeCommand(DrawCommand& command,
 }
 
 bool replayWidgetCommand(DrawCommand& command,
-                         std::unordered_map<std::uint32_t, WidgetResult>& accumulated)
+                         std::unordered_map<std::uint32_t, WidgetResult>& accumulated,
+                         std::unordered_set<std::uint32_t>& freshClicks)
 {
     switch (command.op) {
         case DrawOp::Text:
@@ -692,15 +711,21 @@ bool replayWidgetCommand(DrawCommand& command,
         case DrawOp::TextDisabled:
             ImGui::TextDisabled("%s", command.text.c_str());
             return true;
-        case DrawOp::Button:
-            accumulated[command.id].flag |=
-                ImGui::Button(command.label.c_str(), ImVec2(command.f0, command.f1));
+        case DrawOp::Button: {
+            const bool clicked = ImGui::Button(command.label.c_str(), ImVec2(command.f0, command.f1));
+            if (clicked)
+                freshClicks.insert(command.id);
+            accumulated[command.id].flag |= clicked;
             return true;
-        case DrawOp::Selectable:
-            accumulated[command.id].flag |=
-                ImGui::Selectable(command.label.c_str(), command.b0,
-                                  static_cast<ImGuiSelectableFlags>(command.i0));
+        }
+        case DrawOp::Selectable: {
+            const bool clicked = ImGui::Selectable(command.label.c_str(), command.b0,
+                                                   static_cast<ImGuiSelectableFlags>(command.i0));
+            if (clicked)
+                freshClicks.insert(command.id);
+            accumulated[command.id].flag |= clicked;
             return true;
+        }
         case DrawOp::Checkbox: {
             bool value = command.b0;
             ImGui::Checkbox(command.label.c_str(), &value);
@@ -736,10 +761,13 @@ bool replayWidgetCommand(DrawCommand& command,
             slot.flag |= changed;
             return true;
         }
-        case DrawOp::IsItemClicked:
-            accumulated[command.id].flag |=
-                ImGui::IsItemClicked(static_cast<ImGuiMouseButton>(command.i0));
+        case DrawOp::IsItemClicked: {
+            const bool clicked = ImGui::IsItemClicked(static_cast<ImGuiMouseButton>(command.i0));
+            if (clicked)
+                freshClicks.insert(command.id);
+            accumulated[command.id].flag |= clicked;
             return true;
+        }
         default:
             return false;
     }
@@ -842,12 +870,16 @@ void DrawBuffer::replay()
             _accumulated.clear();
             std::lock_guard<std::mutex> lock(_resultsMutex);
             _results.clear();
+            _consumedFlags.clear();
         }
         return;
     }
 
-    if (freshList)
+    if (freshList) {
         _accumulated.clear();
+        std::lock_guard<std::mutex> lock(_resultsMutex);
+        _consumedFlags.clear();
+    }
 
     bool linesInWorldPass = false;
     if (worldSink) {
@@ -880,13 +912,14 @@ void DrawBuffer::replay()
     vpCache.aspectX = (display.x > 0.0f && display.y > 0.0f) ? (display.y / display.x) : 1.0f;
     vpCache.linesInWorldPass = linesInWorldPass;
 
+    std::unordered_set<std::uint32_t> freshClicks;
     ReplayScopeStack scopeStack;
     for (DrawCommand& command : _playback) {
         if (scopeStack.isSkipping() && !opensScope(command.op))
             continue;
         if (replayScopeCommand(command, _accumulated, scopeStack))
             continue;
-        if (replayWidgetCommand(command, _accumulated))
+        if (replayWidgetCommand(command, _accumulated, freshClicks))
             continue;
         replayLayoutOrShapeCommand(command, vpCache);
     }
@@ -895,7 +928,14 @@ void DrawBuffer::replay()
 
     {
         std::lock_guard<std::mutex> lock(_resultsMutex);
+        for (const std::uint32_t id : freshClicks)
+            _consumedFlags.erase(id);
         _results = _accumulated;
+        for (const std::uint32_t id : _consumedFlags) {
+            auto found = _results.find(id);
+            if (found != _results.end())
+                found->second.flag = false;
+        }
     }
 }
 

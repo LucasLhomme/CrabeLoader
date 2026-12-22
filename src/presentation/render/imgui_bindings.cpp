@@ -36,6 +36,13 @@ bool recordAndRead(DrawCommand command, WidgetResult& out)
     return DrawBuffer::get().tryResult(id, out);
 }
 
+// Records a one-shot clickable widget and consumes its true flag on the first read.
+bool recordAndConsumeFlag(DrawCommand command, WidgetResult& out)
+{
+    std::uint32_t id = DrawBuffer::get().record(std::move(command));
+    return DrawBuffer::get().tryConsumeFlag(id, out);
+}
+
 // Records `command` without reading any state back.
 void recordOnly(DrawCommand command)
 {
@@ -133,7 +140,7 @@ int __cdecl luaSelectable(void* L)
     command.i0 = static_cast<int>(lua.argToNumber(L, 3, 0.0));
 
     WidgetResult result;
-    recordAndRead(std::move(command), result);
+    recordAndConsumeFlag(std::move(command), result);
     lua.pushBoolean(L, result.flag);
     return 1;
 }
@@ -160,7 +167,7 @@ int __cdecl luaButton(void* L)
     command.f1 = static_cast<float>(lua.argToNumber(L, 3, 0.0));
 
     WidgetResult result;
-    recordAndRead(std::move(command), result);
+    recordAndConsumeFlag(std::move(command), result);
     lua.pushBoolean(L, result.flag);
     return 1;
 }
@@ -393,7 +400,7 @@ int __cdecl luaIsItemClicked(void* L)
     command.i0 = static_cast<int>(lua.argToNumber(L, 1, 0.0));
 
     WidgetResult result;
-    recordAndRead(std::move(command), result);
+    recordAndConsumeFlag(std::move(command), result);
     lua.pushBoolean(L, result.flag);
     return 1;
 }

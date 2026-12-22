@@ -30,6 +30,7 @@ using crabe::presentation::DrawOp;
 using crabe::presentation::PadState;
 using crabe::presentation::PadStateStore;
 using crabe::presentation::ViewProjMatrix;
+using crabe::presentation::WidgetResult;
 
 using crabe::testing::require;
 
@@ -466,6 +467,88 @@ void test3DShapes()
     DrawBuffer::setViewProjResolver(nullptr);
 }
 
+void runHeadlessReplay()
+{
+    ImGui::NewFrame();
+    DrawBuffer::get().replay();
+    ImGui::EndFrame();
+}
+
+void testOneShotButtonClickConsumption()
+{
+    DrawBuffer& buffer = DrawBuffer::get();
+    buffer.beginFrame();
+
+    DrawCommand pos;
+    pos.op = DrawOp::SetNextWindowPos;
+    pos.f0 = 0.0f;
+    pos.f1 = 0.0f;
+    buffer.record(pos);
+
+    DrawCommand size;
+    size.op = DrawOp::SetNextWindowSize;
+    size.f0 = 200.0f;
+    size.f1 = 120.0f;
+    buffer.record(size);
+
+    DrawCommand begin;
+    begin.op = DrawOp::Begin;
+    begin.label = "ClickTest";
+    buffer.record(begin);
+
+    DrawCommand button;
+    button.op = DrawOp::Button;
+    button.label = "Fire";
+    button.f0 = 120.0f;
+    button.f1 = 50.0f;
+    const std::uint32_t btnId = buffer.record(button);
+
+    DrawCommand end;
+    end.op = DrawOp::End;
+    buffer.record(end);
+    buffer.endFrame();
+
+    ImGuiIO& io = ImGui::GetIO();
+    // Warm up two frames so ImGui finishes initial window reveal and updates hover state.
+    io.AddMousePosEvent(60.0f, 48.0f);
+    runHeadlessReplay();
+    runHeadlessReplay();
+
+    io.AddMouseButtonEvent(0, true);
+    runHeadlessReplay();
+    io.AddMouseButtonEvent(0, false);
+    runHeadlessReplay();
+
+    WidgetResult first;
+    const bool hasFirst = buffer.tryConsumeFlag(btnId, first);
+    require(hasFirst && first.flag,
+            "button click is reported on first tryConsumeFlag read");
+
+    WidgetResult second;
+    require(buffer.tryConsumeFlag(btnId, second) && !second.flag,
+            "second tryConsumeFlag read before next Present does not double-fire");
+
+    // Replaying the same command list without another click must not resurrect the old click.
+    runHeadlessReplay();
+    WidgetResult afterIdleReplay;
+    require(buffer.tryConsumeFlag(btnId, afterIdleReplay) && !afterIdleReplay.flag,
+            "idle replay preserves consumed click suppression");
+
+    // A genuinely new click on the same button must fire once again.
+    io.AddMouseButtonEvent(0, true);
+    runHeadlessReplay();
+    io.AddMouseButtonEvent(0, false);
+    runHeadlessReplay();
+
+    WidgetResult secondClick;
+    require(buffer.tryConsumeFlag(btnId, secondClick) && secondClick.flag,
+            "fresh click after consumption is delivered");
+
+    WidgetResult secondClickRepeat;
+    require(buffer.tryConsumeFlag(btnId, secondClickRepeat) && !secondClickRepeat.flag,
+            "fresh click is also consumed once");
+}
+
 // ---------------------------------------------------------------------------
 // PadStateStore
 // ---------------------------------------------------------------------------
@@ -563,6 +646,7 @@ int main()
     testFonts();
     testFocusIsHarmless();
     test3DShapes();
+    testOneShotButtonClickConsumption();
     ImGui::DestroyContext();
 
     std::cout << "[PASSED] draw primitives and pad store: " << crabe::testing::defaultContext().checkCount() << " checks" << std::endl;

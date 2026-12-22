@@ -17,6 +17,7 @@
 #include <mutex>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace crabe::presentation {
@@ -128,6 +129,9 @@ namespace crabe::presentation {
         // Reads back measured widget state for the given widget id.
         bool tryResult(std::uint32_t id, WidgetResult& out) const;
 
+        // Reads back measured widget state and consumes a one-shot flag click once.
+        bool tryConsumeFlag(std::uint32_t id, WidgetResult& out);
+
         // Replays the published frame through native ImGui on the render thread.
         void replay();
 
@@ -162,6 +166,7 @@ namespace crabe::presentation {
         std::unordered_map<std::uint32_t, WidgetResult> _accumulated;
 
         std::unordered_map<std::uint32_t, WidgetResult> _results;
+        std::unordered_set<std::uint32_t> _consumedFlags;
         mutable std::mutex _resultsMutex;
 
         std::atomic<float> _displayWidth{ 0.0f };

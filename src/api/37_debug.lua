@@ -23,6 +23,7 @@ Debug._state = Debug._state or {
     skyInput = "tbx_basic_skydome",
     skyDuration = 1.5,
     skyStatus = "",
+    lightStatus = "",
     spawnInput = "",
     waypointName = "Point_1",
     lightNameInput = "",
@@ -143,10 +144,24 @@ function Debug.AddLightWatch(name, intensity, falloff)
         st.lightOrder[#st.lightOrder + 1] = name
     end
     Debug.InstallMenu()
+    local info = safeCall(Game.GetWorldLightInfo, name)
+    local r = 1.0
+    local g = 1.0
+    local b = 1.0
+    local finalIntensity = tonumber(intensity) or (info and info.intensity) or 1.0
+    local finalFalloff = tonumber(falloff) or (info and info.falloff) or 15.0
+    if type(info) == "table" then
+        r = tonumber(info.r) or 1.0
+        g = tonumber(info.g) or 1.0
+        b = tonumber(info.b) or 1.0
+    end
     st.lightWatches[name] = {
         name = name,
-        intensity = tonumber(intensity) or 1.0,
-        falloff = tonumber(falloff) or 15.0,
+        intensity = finalIntensity,
+        falloff = finalFalloff,
+        r = r,
+        g = g,
+        b = b,
     }
     return st.lightWatches[name]
 end
@@ -402,6 +417,11 @@ local function drawPanel()
                     st.skyStatus = "Blend unavailable for '" .. st.skyInput .. "'"
                 end
             end
+            imgui.SameLine()
+            if imgui.Button("Cancel Blend") and type(Game.CancelSkyBlend) == "function" then
+                pcall(Game.CancelSkyBlend)
+                st.skyStatus = "Blend cancelled"
+            end
             local presets = {
                 { "Basic", "tbx_basic_skydome" },
                 { "Spidey", "tbx_spd_skydome" },
@@ -429,10 +449,66 @@ local function drawPanel()
             if imgui.Button("Watch Light") and st.lightNameInput ~= "" then
                 Debug.AddLightWatch(st.lightNameInput, st.lightIntensityInput, st.lightFalloffInput)
             end
+            if #st.lightOrder > 0 then
+                local lightPresets = {
+                    { "Day", { intensity = 2.0, color = { 1.0, 0.98, 0.92 }, falloff = 25.0 } },
+                    { "Dusk", { intensity = 1.4, color = { 1.0, 0.62, 0.32 }, falloff = 20.0 } },
+                    { "Night", { intensity = 0.6, color = { 0.45, 0.58, 1.0 }, falloff = 16.0 } },
+                }
+                for i, presetDef in ipairs(lightPresets) do
+                    if i > 1 then imgui.SameLine() end
+                    if imgui.Button(presetDef[1] .. "##lightpreset") and type(Game.ApplyLightPreset) == "function" then
+                        local batch = {}
+                        local spec = presetDef[2]
+                        for _, name in ipairs(st.lightOrder) do
+                            batch[name] = {
+                                intensity = spec.intensity,
+                                color = { spec.color[1], spec.color[2], spec.color[3] },
+                                falloff = spec.falloff,
+                            }
+                        end
+                        local okPreset, applied, failed = pcall(Game.ApplyLightPreset, batch)
+                        if okPreset then
+                            local failCount = type(failed) == "table" and #failed or 0
+                            st.lightStatus = string.format("%s: %d applied, %d failed",
+                                presetDef[1], tonumber(applied) or 0, failCount)
+                            for _, name in ipairs(st.lightOrder) do
+                                local w = st.lightWatches[name]
+                                if w then
+                                    w.intensity = spec.intensity
+                                    w.falloff = spec.falloff
+                                    w.r = spec.color[1]
+                                    w.g = spec.color[2]
+                                    w.b = spec.color[3]
+                                end
+                            end
+                        else
+                            st.lightStatus = "Preset failed: " .. presetDef[1]
+                        end
+                    end
+                end
+            end
+            if st.lightStatus ~= "" then
+                imgui.TextDisabled(st.lightStatus)
+            end
             for _, name in ipairs(st.lightOrder) do
                 local watch = st.lightWatches[name]
                 if watch then
                     imgui.Text(watch.name)
+                    local info = safeCall(Game.GetWorldLightInfo, watch.name)
+                    if type(info) == "table" then
+                        imgui.TextDisabled(string.format(
+                            "Live: int=%.2f rgb=(%.2f, %.2f, %.2f) fall=%.1f vt=0x%X",
+                            tonumber(info.intensity) or 0.0,
+                            tonumber(info.r) or 0.0,
+                            tonumber(info.g) or 0.0,
+                            tonumber(info.b) or 0.0,
+                            tonumber(info.falloff) or 0.0,
+                            tonumber(info.vtableRva) or 0
+                        ))
+                    elseif type(Game.GetWorldLightInfo) == "function" then
+                        imgui.TextDisabled("Live: unavailable / node not found")
+                    end
                     local newInt = imgui.SliderFloat("Int##" .. watch.name, watch.intensity, 0.0, 20.0)
                     if newInt ~= watch.intensity then
                         watch.intensity = newInt
@@ -445,6 +521,15 @@ local function drawPanel()
                         watch.falloff = newFall
                         if type(Game.SetWorldLightFalloff) == "function" then
                             pcall(Game.SetWorldLightFalloff, watch.name, newFall)
+                        end
+                    end
+                    local newR = imgui.SliderFloat("R##" .. watch.name, watch.r or 1.0, 0.0, 1.0)
+                    local newG = imgui.SliderFloat("G##" .. watch.name, watch.g or 1.0, 0.0, 1.0)
+                    local newB = imgui.SliderFloat("B##" .. watch.name, watch.b or 1.0, 0.0, 1.0)
+                    if newR ~= watch.r or newG ~= watch.g or newB ~= watch.b then
+                        watch.r, watch.g, watch.b = newR, newG, newB
+                        if type(Game.SetWorldLightColor) == "function" then
+                            pcall(Game.SetWorldLightColor, watch.name, newR, newG, newB)
                         end
                     end
                 end
