@@ -3,8 +3,8 @@
 --- Place this file in your workspace or mod directory for full IntelliSense autocompletion.
 
 ---@class Crabe
----@field public version string The semver version of CrabeLoader (e.g. "1.1.0"); compare against this one.
----@field public versionFull string The build label: "1.1.0" for a release, "1.1.0-dev.20261015.0011+46329b2" for a development build.
+---@field public version string The semver version of CrabeLoader (e.g. "1.2.0"); compare against this one.
+---@field public versionFull string The build label: "1.2.0" for a release, "1.2.0-dev.20261222.2100+3688cc6" for a development build.
 ---@field public buildCommit string The short commit the build came from, with "-dirty" when uncommitted changes were built in.
 ---@field public versionMajor number The major version integer.
 ---@field public versionMinor number The minor version integer.
@@ -455,6 +455,58 @@ function Crabe.ImGui.DrawText(x, y, text, color, size, font, align, width, shado
 ---@return number height
 function Crabe.ImGui.GetDisplaySize() end
 
+-- World-space 3D drawing. Primitives are recorded on the script thread and projected
+-- against the live camera ViewProj matrix during IDXGISwapChain::Present for zero lag.
+
+--- Draws a near-plane clipped 3D world-space line segment.
+---@param x1 number
+---@param y1 number
+---@param z1 number
+---@param x2 number
+---@param y2 number
+---@param z2 number
+---@param color number Packed 0xAABBGGRR colour.
+---@param thickness? number Line thickness in pixels (default 1.5).
+---@param playerId? number Camera player index (default 0).
+function Crabe.ImGui.DrawLine3D(x1, y1, z1, x2, y2, z2, color, thickness, playerId) end
+
+--- Draws a 3D world-space marker with a screen-space text label.
+---@param x number
+---@param y number
+---@param z number
+---@param label string Marker text label.
+---@param color number Packed 0xAABBGGRR colour.
+---@param size? number Font pixel size (default 16).
+---@param font? number Font slot 0..2 (default 1).
+---@param shadow? number Packed shadow colour (default 0xEE000000).
+---@param playerId? number Camera player index (default 0).
+function Crabe.ImGui.DrawMarker3D(x, y, z, label, color, size, font, shadow, playerId) end
+
+--- Draws a 3-axis 3D wireframe sphere at (cx, cy, cz) with an optional centre label.
+---@param cx number
+---@param cy number
+---@param cz number
+---@param radius number Sphere radius in world units.
+---@param color number Packed 0xAABBGGRR colour.
+---@param segments? number Circle tessellation segments (default 16).
+---@param label? string Optional text label anchored at the sphere centre.
+---@param thickness? number Line thickness in pixels (default 1.2).
+---@param playerId? number Camera player index (default 0).
+function Crabe.ImGui.DrawSphere3D(cx, cy, cz, radius, color, segments, label, thickness, playerId) end
+
+--- Draws an axis-aligned 3D wireframe box centred at (cx, cy, cz) with half-extents (hx, hy, hz).
+---@param cx number
+---@param cy number
+---@param cz number
+---@param hx number Half-extent along X.
+---@param hy number Half-extent along Y.
+---@param hz number Half-extent along Z.
+---@param color number Packed 0xAABBGGRR colour.
+---@param label? string Optional text label anchored at the top of the box.
+---@param thickness? number Line thickness in pixels (default 1.2).
+---@param playerId? number Camera player index (default 0).
+function Crabe.ImGui.DrawBox3D(cx, cy, cz, hx, hy, hz, color, label, thickness, playerId) end
+
 --- Gives keyboard focus to the next widget (or `offset` widgets further on).
 ---@param offset? number
 function Crabe.ImGui.SetKeyboardFocusHere(offset) end
@@ -702,6 +754,21 @@ function Game.ActorPosition(handle) end
 ---@param z number
 ---@return boolean placed
 function Game.PlaceActor(handle, x, y, z) end
+
+--- Creates an actor from an engine parameter string (e.g. "ActorName=..." or "DNAFile=...") at x, y, z.
+---@param parameters string
+---@param x number
+---@param y number
+---@param z number
+---@param heading? number Facing angle in radians (default 0).
+---@return number? handle
+function Game.CreateActor(parameters, x, y, z, heading) end
+
+--- Kills and removes an actor via the engine Kill Script VM native.
+---@param handle number Actor handle.
+---@param damageType? number Damage type 0..15 (default 15 bypasses invincibility and drops).
+---@return boolean killed
+function Game.KillActor(handle, damageType) end
 
 --- Sets or clears a named ActorState bit on an actor, such as "Unkillable" or "NotEnemyPerceivable".
 ---@param handle number
@@ -1093,8 +1160,16 @@ function Game.NavMeshFindNearestSafePos(handle, x, y, z) end
 ---@param x number|table
 ---@param y? number
 ---@param z? number
----@return number? rx, number? ry, number? rz
+---@return boolean onMesh
 function Game.NavMeshGetPointOnMesh(handle, x, y, z) end
+
+--- Projects (x, y, z) onto the NavMesh and returns the snapped world coordinates, or nil.
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return number? rx, number? ry, number? rz
+function Game.NavMeshGetPointOnMeshY(handle, x, y, z) end
 
 ---@param handle number
 ---@param x number|table
@@ -1226,6 +1301,14 @@ function Game.ListPatrols() end
 ---@return boolean ok, any handle
 function Game.SpawnParticle(effectName, x, y, z) end
 
+--- Spawns a persistent particle emitter via ParticleEmitter_Create and returns its handle for Game.DestroyParticle.
+---@param effectName string
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return boolean ok, number? emitterHandle
+function Game.SpawnParticleEmitter(effectName, x, y, z) end
+
 ---@param effectName string
 ---@param handle number
 ---@return boolean ok, any handle
@@ -1302,3 +1385,215 @@ function Game.CompleteWorldEvent(name) end
 ---@param name string
 ---@return boolean
 function Game.ResetWorldEvent(name) end
+
+--------------------------------------------------------------------------------
+-- Crowd & Pedestrian Streaming (src/api/38_crowd.lua)
+--------------------------------------------------------------------------------
+
+---@class CrowdGroupDef
+---@field public name string Unique crowd group name.
+---@field public model? string Single engine actor parameter string (e.g. "DNAFile=...").
+---@field public models? string[] List of actor parameter strings cycled across agents.
+---@field public routes? table[][] List of waypoint routes ({ {x, y, z}, ... }).
+---@field public waypoints? table[] Single route shorthand.
+---@field public count? number Virtual pedestrian count (defaults to #routes).
+---@field public maxActive? number Per-group active handle cap.
+---@field public spawnRadius? number Streaming activation radius (default 65).
+---@field public despawnRadius? number Streaming recycle radius (default 85).
+---@field public speed? number Walking speed in world units/s (default 2.8).
+---@field public arrivalRadius? number Waypoint arrival tolerance (default 1.8).
+---@field public wait? number Pause seconds at each waypoint (default 0).
+---@field public loop? boolean Loop routes (default true).
+---@field public useNavMesh? boolean Prefer NavMesh movement when available (default false).
+---@field public mode? "locomotion"|"path"|"waypoint" Movement backend (default "locomotion").
+---@field public updatesPerTick? number Time-sliced virtual agent budget per tick (default 8).
+---@field public enabled? boolean Default true.
+
+---@class CrowdStats
+---@field public groups number Number of registered crowd groups.
+---@field public virtual number Total virtual pedestrian count.
+---@field public active number Currently spawned active pedestrian handles.
+---@field public spawned number Cumulative handles created via Game.CreateActor.
+---@field public recycled number Cumulative handle reuses from free pools.
+---@field public maxGlobalActive number Global active actor cap across all crowd groups.
+
+--- Registers a distance-streamed pedestrian crowd group with handle pooling and time-sliced updates.
+---@param def CrowdGroupDef
+---@return table group
+function Game.RegisterCrowdGroup(def) end
+
+--- Despawns all active and pooled actors for a crowd group and removes it.
+---@param name string
+---@return boolean removed
+function Game.RemoveCrowdGroup(name) end
+
+--- Removes all registered crowd groups.
+function Game.ClearCrowdGroups() end
+
+--- Returns all registered crowd groups in registration order.
+---@return table[] groups
+function Game.ListCrowdGroups() end
+
+--- Sets the global maximum number of simultaneously active crowd actors (default 30).
+---@param limit number
+---@return number appliedLimit
+function Game.SetCrowdMaxActive(limit) end
+
+--- Returns aggregate virtual, active, spawned, and recycled counters across all crowd groups.
+---@return CrowdStats stats
+function Game.GetCrowdStats() end
+
+--------------------------------------------------------------------------------
+-- Vehicle & City Traffic Lanes (src/api/39_traffic.lua)
+--------------------------------------------------------------------------------
+
+---@class TrafficLaneDef
+---@field public name string Unique traffic lane group name.
+---@field public model? string Single vehicle actor parameter string (e.g. "ActorName=...").
+---@field public models? string[] List of vehicle actor parameter strings cycled across slots.
+---@field public lanes? table[][] List of lane polylines ({ {x, y, z}, ... }).
+---@field public waypoints? table[] Single lane polyline shorthand.
+---@field public count? number Virtual vehicle count (defaults to #lanes).
+---@field public maxActive? number Per-lane active vehicle cap.
+---@field public spawnRadius? number Streaming activation radius (default 90).
+---@field public despawnRadius? number Streaming recycle radius (default 115).
+---@field public speed? number Cruising speed in world units/s (default 8.0).
+---@field public arrivalRadius? number Waypoint tolerance when smoothTurns is disabled (default 3.0).
+---@field public loop? boolean Closed road loop (default true).
+---@field public driveMode? "kinematic"|"velocity" Placement mode (default "kinematic").
+---@field public yawOffset? number Model heading offset in radians (default 0).
+---@field public smoothTurns? boolean Enable C1 quadratic Bezier corner fillets (default true).
+---@field public cornerRadius? number Max Bezier fillet radius at road bends (default 4.5).
+---@field public cornerSegments? number Tessellation segments per corner fillet (default 6).
+---@field public cornerSlowdown? number Fractional speed reduction in tight corners (default 0.35).
+---@field public turnRate? number Max yaw steering rate in rad/s (default pi).
+---@field public updatesPerTick? number Time-sliced virtual vehicle budget per tick (default 8).
+---@field public enabled? boolean Default true.
+
+---@class TrafficStats
+---@field public lanes number Number of registered traffic lanes.
+---@field public virtual number Total virtual vehicles across all lanes.
+---@field public active number Currently spawned active vehicle handles.
+---@field public spawned number Cumulative vehicle handles created.
+---@field public recycled number Cumulative vehicle handle reuses from free pools.
+---@field public maxGlobalActive number Global active vehicle cap across all lanes.
+
+--- Registers a distance-streamed vehicle traffic lane with smooth Bezier cornering and pooling.
+---@param def TrafficLaneDef
+---@return table lane
+function Game.RegisterTrafficLane(def) end
+
+--- Despawns/recycles all active and pooled vehicles for a lane and removes it.
+---@param name string
+---@return boolean removed
+function Game.RemoveTrafficLane(name) end
+
+--- Pauses or resumes a registered traffic lane.
+---@param name string
+---@param enabled boolean
+---@return boolean ok
+function Game.SetTrafficLaneEnabled(name, enabled) end
+
+--- Releases all currently active lane vehicles back into their lane pools.
+---@return number recycledCount
+function Game.RecycleAllTraffic() end
+
+--- Removes all registered traffic lanes.
+function Game.ClearTrafficLanes() end
+
+--- Returns all registered traffic lanes in registration order.
+---@return table[] lanes
+function Game.ListTrafficLanes() end
+
+--- Sets the global maximum number of simultaneously active traffic vehicles (default 16).
+---@param limit number
+---@return number appliedLimit
+function Game.SetTrafficMaxActive(limit) end
+
+--- Returns aggregate virtual, active, spawned, and recycled counters across all traffic lanes.
+---@return TrafficStats stats
+function Game.GetTrafficStats() end
+
+--- Recycles a native TrafficQuarterback actor via TrafficActor_Recycle.
+---@param handle number
+---@return boolean ok
+function Game.TrafficRecycleActor(handle) end
+
+--- Returns the vehicle actor handle currently driven by driverHandle, or nil.
+---@param driverHandle number
+---@return number? vehicleHandle
+function Game.GetVehicleFromDriver(driverHandle) end
+
+--- Returns the current driver actor handle of vehicleHandle, or nil.
+---@param vehicleHandle number
+---@return number? driverHandle
+function Game.GetVehicleDriver(vehicleHandle) end
+
+--- Enables or disables a BulletVehicle actor.
+---@param vehicleHandle number
+---@param enabled boolean
+---@return boolean ok
+function Game.SetVehicleEnabled(vehicleHandle, enabled) end
+
+--- Applies a BulletVehicle_ForcePull impulse/factor to a vehicle actor.
+---@param vehicleHandle number
+---@param force? number Default 1.0.
+---@return boolean ok
+function Game.VehicleForcePull(vehicleHandle, force) end
+
+--- Returns the forward unit vector of a vehicle actor, or nil.
+---@param vehicleHandle number
+---@return number? x, number? y, number? z
+function Game.GetVehicleFwdDirection(vehicleHandle) end
+
+--- Returns the up unit vector of a vehicle actor, or nil.
+---@param vehicleHandle number
+---@return number? x, number? y, number? z
+function Game.GetVehicleUpDirection(vehicleHandle) end
+
+--- Returns the current passenger count of a vehicle actor (0 when empty or invalid).
+---@param vehicleHandle number
+---@return number passengers
+function Game.GetVehicleNumPassengers(vehicleHandle) end
+
+--- Reports whether a vehicle actor is currently drifting.
+---@param vehicleHandle number
+---@return boolean drifting
+function Game.IsVehicleDrifting(vehicleHandle) end
+
+--- Starts vehicle radio/music playback for a vehicle actor.
+---@param vehicleHandle number
+---@return boolean ok
+function Game.PlayVehicleMusic(vehicleHandle) end
+
+--- Stops vehicle radio/music playback for a vehicle actor.
+---@param vehicleHandle number
+---@return boolean ok
+function Game.StopVehicleMusic(vehicleHandle) end
+
+--- Sends a named Script VM message to an actor via SendMessageToActor.
+---@param msgName string Message identifier.
+---@param toHandle number Target actor handle.
+---@param data? number Optional integer payload (default 0).
+---@return boolean ok
+function Game.SendMessageToActor(msgName, toHandle, data) end
+
+--- Sends a named Script VM message to an actor with a sender handle via SendMessageToActorFromActor.
+---@param msgName string Message identifier.
+---@param toHandle number Target actor handle.
+---@param fromHandle number Sender actor handle.
+---@param data? number Optional integer payload (default 0).
+---@return boolean ok
+function Game.SendMessageToActorFromActor(msgName, toHandle, fromHandle, data) end
+
+--- Mounts an actor carrying AiAvatarDriver (playable avatars) into a vehicle's driver seat.
+---@param vehicleHandle number
+---@param driverHandle number
+---@return boolean ok
+function Game.MountDriverToVehicle(vehicleHandle, driverHandle) end
+
+--- Force-dismounts driverHandle (or the current driver of vehicleHandle when omitted) via AiAvatarDriver ForceDismountHash (0x5D6).
+---@param vehicleHandle? number
+---@param driverHandle? number
+---@return boolean ok
+function Game.DismountDriverFromVehicle(vehicleHandle, driverHandle) end

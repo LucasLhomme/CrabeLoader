@@ -1,3 +1,52 @@
+CrabeLoader
+Copyright (C) 2026 Lucas Lhomme ("Crabe") <lucas.lhomme@epitech.eu> and CrabeLoader contributors
+https://github.com/LucasLhomme/CrabeLoader
+
+This program is free software: you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation, either version 3 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+Additional terms under section 7 of the GNU GPL v3:
+
+  a) Pursuant to section 7(b), all copies and modified versions of this
+     program, in source or binary form, must preserve the copyright
+     notice above and the following author attribution in their
+     documentation and in any "About" or credits screen they display:
+
+         "Based on CrabeLoader by Lucas Lhomme (Crabe) -
+          https://github.com/LucasLhomme/CrabeLoader"
+
+  b) Pursuant to section 7(c), modified versions must be clearly marked
+     as different from the original and must not be represented as the
+     original work, nor misrepresent its origin or authorship.
+
+  c) Pursuant to section 7(e), this license does not grant any right to
+     use the name "CrabeLoader" or the author's name to endorse or
+     promote modified versions without prior written permission.
+
+  d) Pursuant to section 7(b), any distribution of this program or of a
+     work based on it (including forks and ports to other games, such as
+     Disney Infinity 1.0 or 2.0) on a mod hosting site or distribution
+     service (for example Nexus Mods, ModDB, GameBanana, GitHub Releases
+     or Thunderstore) must credit Lucas Lhomme (Crabe) as the original
+     author of CrabeLoader in the description or credits section of
+     that page, together with a link to
+     https://github.com/LucasLhomme/CrabeLoader.
+
+  e) Lucas Lhomme (Crabe) retains the copyright on all code he authored.
+     That code remains his work in every fork, port or modified version,
+     and he may publicly identify it as his own.
+
+The full text of the GNU General Public License version 3 follows.
+
+--------------------------------------------------------------------------------
+
                     GNU GENERAL PUBLIC LICENSE
                        Version 3, 29 June 2007
 

@@ -7,22 +7,34 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.2.0] - 2026-12-21
+## [1.2.0] - 2026-12-22
 
 ### Added
+- **World, Map Creation & City Simulation Toolkit (`src/api/33_lights.lua`..`39_traffic.lua`):**
+  - **Live World Lights & Sky Blending (`33_lights.lua`, `EngineLights`):** inspect and mutate `Renderer::Light` intensity, sRGB/linear color, and falloff in real time without map reloads (`Game.GetWorldLightInfo`, `SetWorldPointLightIntensity`, `SetWorldLightColor`, `SetWorldLightFalloff`, `ApplyLightPreset`), and smoothly blend sky realms (`Game.SetSkyBlend`, `BlendToSky`, `CancelSkyBlend`).
+  - **Declarative Zone Triggers & Transitions (`34_zones.lua`):** sphere and AABB triggers (`Game.AddZoneTrigger`, `TeleportWithFade`) with fullscreen fades, sky/light presets, and persisted cross-level spawn coordinates.
+  - **NavMesh, Locomotion & Patrols (`35_navigation.lua`):** guarded `UseNavMesh_*` and movement Script VM wrappers (`Game.MoveActorTo`, `StartPatrol`, `NavMesh*`, `MoveToPoint`, `LocomotionMoveToPoint`, `PathFollowing*`).
+  - **Particles/VFX & World Event Director (`36_events_director.lua`):** particle emitter lifecycle wrappers (`Game.SpawnParticle`, `SpawnParticleEmitter`, `SpawnParticleOnActor`, `DestroyParticle`), Combat/EnvInfo/Spline helpers, and a proximity-triggered event state machine (`Game.RegisterWorldEvent`).
+  - **Distance-Streamed Pedestrian Crowds (`38_crowd.lua`):** virtual sidewalk route simulation, time-sliced updates, actor handle pooling/recycling, and configurable global active actor cap (`Game.RegisterCrowdGroup`, default 30 active).
+  - **City Vehicle Traffic Lanes & Driver Mount/Dismount (`39_traffic.lua`):** distance-streamed vehicle lanes (`Game.RegisterTrafficLane`) with C1 quadratic Bezier corner fillets, turn-rate steering, kinematic/velocity driving, `Vehicle_*` / `BulletVehicle_*` / `TrafficActor_Recycle` / `SendMessageToActor*` wrappers, and actor mount/force-dismount (`Game.MountDriverToVehicle`, `Game.DismountDriverFromVehicle` via native `AiAvatarDriver` `ForceDismountHash` `0x5D6`).
+- **Real-Time 3D World-Space Debug Renderer & Map Debug Suite (`DrawBuffer`, `37_debug.lua`):**
+  - **Present-time 3D `DrawBuffer` primitives:** `Crabe.ImGui.DrawLine3D`, `DrawMarker3D`, `DrawSphere3D`, and `DrawBox3D` project world coordinates directly on the render thread during `Present` using the live camera `ViewProj` matrix for zero-frame-lag overlays, alongside `Crabe.Camera.WorldToScreen` / `WorldToScreenNormalized`.
+  - **Modular `Crabe.Debug` inspector (`Dev / Map Debug`):** interactive ImGui debug window with saved waypoints, live sky/light watches, actor spawning and despawning (`Game.KillActor`), and auto-registered `Zones`, `Events`, `Nav`, `Crowd`, and `Traffic` tabs.
 - **Plugin API v3:** extended lifecycle and runtime callbacks for native `.asi` plugins.
 - **Early VFS bootstrap & `OpenGenieFile` hook:** priority-0 loose asset redirection initialized before game startup.
-- **Script VM `ScriptCall` & `HashKey`:** clean native invocation helpers and hash utilities.
+- **Script VM `ScriptCall` & `HashKey`:** clean native invocation helpers, hash utilities, and actor-scoped invocation (`Crabe._callNativeForActor`) binding owner handles at `ScriptFrame+0x34`.
 - **Engine patches:** Wwise music stream starvation fix (`[audio].fix_music_streams`), 256-bone palette widening (`[render].fix_bone_palette`), and opt-in CRT `_purecall` (R6025) caller watcher (`[fixes].watch_purecall`).
 - **CLI & developer tooling:** `crabe-cli validate` support for VFS/`.asi`/`.ini` mods, Steam manifest verification, clean-install sandbox helper, asset validator, `.DCT` converter, symbol indexer, log summary tool, and headless QA runner.
-- **Repository & CI standards:** added `.clang-format`, `.editorconfig`, `.gitattributes`, `.clang-tidy` / `scripts/lint.py` (Ninja x86 `lint` preset), and full CTest execution in GitHub Actions (22/22 tests).
+- **Repository & CI standards:** added `.clang-format`, `.editorconfig`, `.gitattributes`, `.clang-tidy` / `scripts/lint.py` (Ninja x86 `lint` preset), and full CTest execution in GitHub Actions (24/24 CTest suites, 172/172 Lua unit tests).
 
 ### Changed
 - **Portal & multiplayer extracted:** removed physical portal and multiplayer subsystems from core CrabeLoader so they can live in dedicated standalone `.asi` plugin projects.
 - **Repository reorganization:** grouped infrastructure headers/sources into 7 subdirectories, moved root samples and docs site into `examples/`, `templates/`, `scripts/`, and `docs/site/`, added layer READMEs, and synced documentation with the codebase.
-- **C++23 modularity & RAII refactor:** extracted shared text, Win32, mod discovery, profile check, and test harness helpers plus a `crabe_add_test_target` CMake macro; introduced `RvaDetour` and `SubsystemRegistry` for deterministic reverse-order shutdown; split `crash_reporter.cpp` into `crash_sink` and `crash_stackwalk`; decomposed oversized loader, dependency resolver, draw buffer, and render hook functions.
+- **C++23 modularity, RAII & Lua API unification:** extracted shared text, Win32, mod discovery, profile check, and test harness helpers plus a `crabe_add_test_target` CMake macro; introduced `RvaDetour`, `SubsystemRegistry`, and `EngineGuard` for deterministic reverse-order shutdown and guarded engine access; unified table-driven Lua/ImGui C++ marshaling and shared `00b_api_util.lua` spatial/pool helpers across all 38 embedded Lua API modules; split `crash_reporter.cpp` into `crash_sink` and `crash_stackwalk`; decomposed oversized loader, dependency resolver, draw buffer, and render hook functions.
 
 ### Fixed
+- **Script VM owner context & native ABIs:** bound actor owner handle at `ScriptFrame+0x34` for component-scoped natives and aligned `UseNavMesh_*`, `MoveToPoint`, `ParticleEmitter_Create`, `Combat`, and `EnvInfo` stack/pop ABIs.
+- **Core tick persistence & ImGui click consumption:** preserved core subsystem `Game.onTick` pumps across `F4` mod hot-reloads, ensured queued `DrawBuffer` ImGui button clicks are consumed once per press, and validated sky realm assets on disk before invoking `LoadSkyDome` / `BlendToSky`.
 - **Crash reporter:** moved report and minidump writing from first-chance VEH to `SetUnhandledExceptionFilter` to eliminate false reports from handled exceptions, and enriched reports with thread roles, hook ownership, and module/stack context.
 - **Lua hook order:** ensured `LuaCall` installs before `.asi` plugins can claim `lua_pcall`, failing loudly instead of silently masking hook failures.
 - **`patchNamedChunk`:** fixed case handling and stopped overwriting previously armed chunk patch rules.

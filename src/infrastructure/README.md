@@ -4,7 +4,7 @@ Low-level platform, hooking, engine interop, virtual filesystem, diagnostics, an
 
 | Subdirectory | Responsibility |
 | --- | --- |
-| `engine/` | Engine-specific bindings and probes (actors, asset loader, avatar, free camera, gateway, kinematics, Meridian, resolution, script calls, shaders, sky, startup, and game profile detection). |
+| `engine/` | Engine-specific bindings, guards, and probes (`engine_guard`, actors, asset loader, avatar, free camera, gateway, kinematics, lights, Meridian, resolution, script calls, shaders, sky, startup, and game profile detection). |
 | `hooking/` | Memory manipulation, inline hooking primitives, MinHook backend, hook registry, code caves, entry-point hooks, window message hooks, and the test fake backend header. |
 | `scripting/` | Lua 5.1 symbol resolution and invocation helpers alongside engine script VM calls and native registration. |
 | `vfs/` | Virtual filesystem override manager and file-loading hooks. |
