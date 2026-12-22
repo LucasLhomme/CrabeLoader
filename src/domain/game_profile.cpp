@@ -146,6 +146,7 @@ namespace {
         { "Renderer::Light::SetIntensity",          0x0023CA30 },
         { "Renderer::Light::SetFalloffRadius",      0x0023CC90 },
         { "LightingMgr::s_Revision",                0x01C16CF0 },
+        { "g_LightingMgr",                          0x01E035B0 },
         { "g_RealmManager",                         0x01E035B4 },
         { "RealmManager::GetRealmCrc",              0x002F32F0 },
         { "RealmManager::SetBlendAmountAll",        0x002F3440 },

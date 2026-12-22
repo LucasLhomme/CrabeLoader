@@ -9,6 +9,7 @@
 */
 
 #include <array>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -300,6 +301,44 @@ namespace {
             lua.pushNumber(L, v);
         }
         return 6;
+    }
+
+    // Crabe._lightSetGroupIntensity(pattern, intensity) -> number of lights changed.
+    int __cdecl nativeLightSetGroupIntensity(void* L)
+    {
+        return pushNum(L, crabe::infrastructure::EngineLights::get().setGroupIntensity(
+                              argStrOrEmpty(L, 1), static_cast<float>(LuaCall::get().argToNumber(L, 2, 0.0))));
+    }
+
+    // Crabe._lightSetGroupColor(pattern, r, g, b, isLinear) -> number of lights changed.
+    int __cdecl nativeLightSetGroupColor(void* L)
+    {
+        LuaCall& lua = LuaCall::get();
+        return pushNum(L, crabe::infrastructure::EngineLights::get().setGroupColor(
+                              argStrOrEmpty(L, 1),
+                              static_cast<float>(lua.argToNumber(L, 2, 1.0)),
+                              static_cast<float>(lua.argToNumber(L, 3, 1.0)),
+                              static_cast<float>(lua.argToNumber(L, 4, 1.0)),
+                              lua.argToBoolean(L, 5, false)));
+    }
+
+    // Crabe._lightSetGroupFalloffRadius(pattern, radius) -> number of lights changed.
+    int __cdecl nativeLightSetGroupFalloffRadius(void* L)
+    {
+        return pushNum(L, crabe::infrastructure::EngineLights::get().setGroupFalloffRadius(
+                              argStrOrEmpty(L, 1), static_cast<float>(LuaCall::get().argToNumber(L, 2, 0.0))));
+    }
+
+    // Crabe._lightSetBehaviorLevel(behaviorIndex, level) -> true when updated.
+    int __cdecl nativeLightSetBehaviorLevel(void* L)
+    {
+        LuaCall& lua = LuaCall::get();
+        const double rawIndex = lua.argToNumber(L, 1, -1.0);
+        if (!std::isfinite(rawIndex) || rawIndex < 0.0)
+            return pushBool(L, false);
+        return pushBool(L, crabe::infrastructure::EngineLights::get().setBehaviorLevel(
+                               static_cast<std::uint32_t>(rawIndex),
+                               static_cast<int>(lua.argToNumber(L, 2, 0.0))));
     }
 
     // Crabe._engineFreeCameraActive(playerId) -> true/false, or nil.
@@ -990,6 +1029,10 @@ bool crabe::lua_runtime::registerNatives(void* L)
         { "_lightSetColor",         &nativeLightSetColor },
         { "_lightSetFalloffRadius", &nativeLightSetFalloffRadius },
         { "_lightGetInfo",          &nativeLightGetInfo },
+        { "_lightSetGroupIntensity",     &nativeLightSetGroupIntensity },
+        { "_lightSetGroupColor",         &nativeLightSetGroupColor },
+        { "_lightSetGroupFalloffRadius", &nativeLightSetGroupFalloffRadius },
+        { "_lightSetBehaviorLevel",      &nativeLightSetBehaviorLevel },
         { "_callNative",            &nativeCallNative },
         { "_callNativeForActor",    &nativeCallNativeForActor },
         { "_engineFreeCameraActive", &nativeEngineFreeCameraActive },

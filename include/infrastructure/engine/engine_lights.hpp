@@ -15,6 +15,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace crabe::infrastructure {
 
@@ -57,6 +58,40 @@ namespace crabe::infrastructure {
             return false;
         }
 
+        /**
+         * @brief Validated contiguous range within LightingMgr::m_behaviorTable.
+         */
+        struct BehaviorSlice {
+            std::uint32_t offset{0};
+            std::uint32_t size{0};
+        };
+
+        /**
+         * @brief Returns true if lightName starts with pattern (with optional trailing '*').
+         */
+        [[nodiscard]] bool matchesLightPrefix(std::string_view lightName, std::string_view pattern) noexcept;
+
+        /**
+         * @brief Clamps a light behavior level to the engine's [0, 100] percentage range.
+         */
+        [[nodiscard]] constexpr std::uint8_t clampBehaviorLevel(int level) noexcept
+        {
+            if (level <= 0)
+                return 0;
+            if (level >= 100)
+                return 100;
+            return static_cast<std::uint8_t>(level);
+        }
+
+        /**
+         * @brief Validates a 0-based behavior index against the behavior offset, size, and value arrays.
+         */
+        [[nodiscard]] std::optional<BehaviorSlice> resolveBehaviorSlice(
+            std::uint32_t behaviorIndex,
+            const std::uint32_t* starts, std::uint32_t startsCount,
+            const std::uint32_t* sizes, std::uint32_t sizesCount,
+            std::uint32_t valuesCount) noexcept;
+
         // Converts an sRGB colour channel (clamped >= 0) to linear space.
         [[nodiscard]] float srgbToLinear(float channel) noexcept;
 
@@ -87,6 +122,19 @@ namespace crabe::infrastructure {
         // Reads intensity, colour (sRGB by default), falloff radius, and vtable RVA of a world light node.
         [[nodiscard]] std::optional<LightInfo> getLightInfo(const std::string& nodeName, bool asLinear = false);
 
+        // Sets the intensity of every active world light matching pattern (prefix, optional trailing '*').
+        [[nodiscard]] std::uint32_t setGroupIntensity(const std::string& pattern, float intensity);
+
+        // Sets the diffuse RGB colour of every active world light matching pattern (sRGB by default).
+        [[nodiscard]] std::uint32_t setGroupColor(const std::string& pattern, float r, float g, float b,
+                                                  bool isLinear = false);
+
+        // Sets the falloff radius of every active world light matching pattern.
+        [[nodiscard]] std::uint32_t setGroupFalloffRadius(const std::string& pattern, float radius);
+
+        // Writes a constant level (0 = off, 100 = full) across every sample of a 0-based light behavior.
+        [[nodiscard]] bool setBehaviorLevel(std::uint32_t behaviorIndex, int level);
+
     private:
         EngineLights() = default;
 
@@ -95,11 +143,15 @@ namespace crabe::infrastructure {
                                                  void** outSlotToRelease) const;
         template <typename Fn>
         [[nodiscard]] bool withLightNode(const std::string& nodeName, const char* context, Fn&& fn) const;
+        template <typename Fn>
+        [[nodiscard]] std::uint32_t forEachMatchingLight(const std::string& pattern, const char* context,
+                                                         Fn&& fn) const;
         void bumpLightingRevision() const;
 
         bool _attempted{false};
         std::uintptr_t _base{0};
         std::uintptr_t _zoneMgrGlobal{0};
+        std::uintptr_t _lightingMgrGlobal{0};
         std::uintptr_t _findWorldNodeByName{0};
         std::uintptr_t _releaseRefCounted{0};
         std::uintptr_t _setIntensity{0};
