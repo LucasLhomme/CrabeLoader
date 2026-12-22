@@ -49,6 +49,11 @@ public:
     // Returns std::nullopt if the actor has no movement data or the read faults.
     [[nodiscard]] std::optional<float> moveSpeedScale(std::uint32_t actorHandle);
 
+    // Force-dismounts an actor carrying AiAvatarDriver from its current vehicle/mount.
+    // Clears LockedToMount and triggers ForceDismountHash (0x5D6) with param 0xFC = 1,
+    // matching ForceMountNode::DismountHandler. Script thread only.
+    [[nodiscard]] bool dismountActor(std::uint32_t actorHandle);
+
 private:
     EngineActors() = default;
 
@@ -57,6 +62,7 @@ private:
     bool resolveStates(std::uintptr_t base);
     bool resolveDamage(std::uintptr_t base);
     bool resolveMovement(std::uintptr_t base);
+    bool resolveDismount(std::uintptr_t base);
     [[nodiscard]] const void* bitMask(const std::string& state) const;
     [[nodiscard]] void* stateData(std::uint32_t actorHandle) const;
 
@@ -79,6 +85,14 @@ private:
 
     std::uintptr_t _damageRadius{0};
     std::uintptr_t _actorFromHandle{0};
+
+    std::uintptr_t _getActiveComponent{0};
+    std::uintptr_t _triggerLocalAction{0};
+    std::uintptr_t _actionEventPool{0};
+    std::uintptr_t _actionEventAlloc{0};
+    std::uintptr_t _eventParamWriterInstance{0};
+    std::uintptr_t _eventParamWriterSetInt{0};
+    std::uintptr_t _genieStringCtor{0};
 };
 
 } // namespace crabe::infrastructure

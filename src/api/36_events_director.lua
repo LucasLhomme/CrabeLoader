@@ -337,6 +337,20 @@ local function installInspector()
                     local p = ev.pos
                     Crabe.Debug.DrawSphereWireframe(p.x, p.y, p.z, ev.triggerRadius, col, 16,
                         string.format("%s [%s]", ev.name, ev.state))
+                    if ev.cleanupDistance and ev.cleanupDistance > ev.triggerRadius then
+                        Crabe.Debug.DrawSphereWireframe(p.x, p.y, p.z, ev.cleanupDistance, 0x558888AA, 12)
+                    end
+                    if #ev.spawned > 0 and type(Game.ActorPosition) == "function"
+                       and type(Crabe.Debug.DrawLine) == "function" then
+                        for i, handle in ipairs(ev.spawned) do
+                            local okP, ax, ay, az = pcall(Game.ActorPosition, handle)
+                            if okP and ax then
+                                Crabe.Debug.DrawLine(p.x, p.y, p.z, ax, ay + 1.0, az, 0xFF5555FF, 1.2)
+                                Crabe.Debug.DrawMarker(ax, ay + 2.0, az,
+                                    string.format("%s#%d", ev.name, i), 0xFF5555FF)
+                            end
+                        end
+                    end
                 end
             end
         end,
@@ -344,10 +358,12 @@ local function installInspector()
             local imgui = Crabe.ImGui
             if not imgui then return end
             imgui.Text(string.format("World Events: %d", #Director._state.order))
+            local toRemove = nil
             for _, name in ipairs(Director._state.order) do
                 local ev = Director._state.events[name]
                 if ev then
-                    imgui.Text(string.format("%s [%s] (%d spawned)", ev.name, ev.state, #ev.spawned))
+                    imgui.Text(string.format("%s [%s] (%d spawned, r=%.0f/%.0f)",
+                        ev.name, ev.state, #ev.spawned, ev.triggerRadius, ev.cleanupDistance or 0))
                     imgui.SameLine()
                     if imgui.Button("TP##ev_" .. ev.name) then
                         local _, _, _, h = playerPosAndHandle()
@@ -360,14 +376,21 @@ local function installInspector()
                         Game.StartWorldEvent(ev.name)
                     end
                     imgui.SameLine()
-                    if imgui.Button("Complete##ev_" .. ev.name) then
+                    if imgui.Button("Done##ev_" .. ev.name) then
                         Game.CompleteWorldEvent(ev.name)
                     end
                     imgui.SameLine()
                     if imgui.Button("Reset##ev_" .. ev.name) then
                         Game.ResetWorldEvent(ev.name)
                     end
+                    imgui.SameLine()
+                    if imgui.Button("Del##ev_" .. ev.name) then
+                        toRemove = ev.name
+                    end
                 end
+            end
+            if toRemove then
+                Game.UnregisterWorldEvent(toRemove)
             end
         end,
     })

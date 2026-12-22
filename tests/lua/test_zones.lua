@@ -152,4 +152,92 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "zones inspector draws TP link line and supports Add Here, Edit, Lua export, and Del",
+    function(state)
+        local lines, markers, written = {}, {}, {}
+        local clickLabel = nil
+        local inspector = nil
+        local sliderOverrides = {}
+
+        state.Game.GetAvatarHandle = function() return 5 end
+        state.Game.ActorPosition = function() return 10, 2, 30 end
+        state.Crabe.write = function(s) written[#written + 1] = s end
+        state.Crabe.Debug = {
+            RegisterInspector = function(id, provider)
+                if id == "zones" then inspector = provider end
+            end,
+            DrawBoxWireframe = function() end,
+            DrawSphereWireframe = function() end,
+            DrawLine = function(x1, y1, z1, x2, y2, z2, col)
+                lines[#lines + 1] = { x1, y1, z1, x2, y2, z2, col }
+                return true
+            end,
+            DrawMarker = function(_, _, _, label, col)
+                markers[#markers + 1] = { label = label, col = col }
+            end,
+        }
+        state.Crabe.ImGui = {
+            Text = function() end,
+            TextDisabled = function() end,
+            Separator = function() end,
+            SameLine = function() end,
+            Checkbox = function(_, v) return v end,
+            Button = function(label) return label == clickLabel end,
+            InputText = function(label, v)
+                if label == "Zone Name" then return "HeroDoor", true end
+                return v, false
+            end,
+            SliderFloat = function(label, v)
+                if sliderOverrides[label] ~= nil then return sliderOverrides[label] end
+                return v
+            end,
+        }
+
+        state.Game.AddZoneTrigger({
+            name = "PortalA",
+            pos = { 1, 2, 3 },
+            radius = 4.0,
+            onEnter = { teleport = { 20, 5, 40 } },
+        })
+        assertTrue(inspector ~= nil, "zones inspector registered")
+
+        inspector.drawOverlay()
+        assertEquals(#lines, 1, "draws TP link line")
+        assertEquals(lines[1][4], 20)
+        assertEquals(lines[1][6], 40)
+        assertEquals(markers[1].label, "TP -> PortalA")
+
+        -- Add Here creates a box trigger at player pos and saves Lua snippet.
+        clickLabel = "Add Here##zn_add"
+        inspector.drawPanel()
+        assertTrue(state.Crabe.Zones._state.triggers["HeroDoor"] ~= nil, "Add Here creates trigger")
+        assertEquals(state.Crabe.Zones._state.triggers["HeroDoor"].pos.x, 10)
+        assertTrue(state.Crabe.Zones._state.editor.lastExport:find("HeroDoor", 1, true) ~= nil)
+
+        -- Edit opens resize sliders for PortalA.
+        clickLabel = "Edit##zn_PortalA"
+        inspector.drawPanel()
+        assertEquals(state.Crabe.Zones._state.editor.selected, "PortalA")
+        clickLabel = nil
+        sliderOverrides["R##zn_PortalA"] = 12.5
+        inspector.drawPanel()
+        assertEquals(state.Crabe.Zones._state.triggers["PortalA"].radius, 12.5)
+
+        -- Lua exports snippet via Crabe.write.
+        sliderOverrides = {}
+        clickLabel = "Lua##zn_PortalA"
+        inspector.drawPanel()
+        assertEquals(#written, 1)
+        assertTrue(written[1]:find("Game.AddZoneTrigger", 1, true) ~= nil)
+        assertTrue(written[1]:find("radius = 12.50", 1, true) ~= nil)
+
+        -- Del removes trigger and clears selection.
+        clickLabel = "Del##zn_PortalA"
+        inspector.drawPanel()
+        assertEquals(state.Crabe.Zones._state.triggers["PortalA"], nil)
+        assertEquals(state.Crabe.Zones._state.editor.selected, nil)
+    end,
+}
+
 return suite

@@ -220,4 +220,64 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "events inspector draws cleanupDistance sphere, spawned link lines, and supports Del",
+    function(state)
+        state._G = state
+        local spheres, lines, markers = {}, {}, {}
+        local clickLabel = nil
+        local inspector = nil
+
+        state.Crabe.Debug = {
+            RegisterInspector = function(id, provider)
+                if id == "events" then inspector = provider end
+            end,
+            DrawSphereWireframe = function(_, _, _, r, col)
+                spheres[#spheres + 1] = { r = r, col = col }
+            end,
+            DrawLine = function(_, _, _, x2, _, z2, col)
+                lines[#lines + 1] = { x2 = x2, z2 = z2, col = col }
+                return true
+            end,
+            DrawMarker = function(_, _, _, label)
+                markers[#markers + 1] = label
+            end,
+        }
+        state.Crabe.ImGui = {
+            Text = function() end,
+            SameLine = function() end,
+            Button = function(label) return label == clickLabel end,
+        }
+        state.Game.GetAvatarHandle = function() return 1 end
+        state.Game.ActorPosition = function(h)
+            if h == 4001 then return 8, 1, 9 end
+            return 0, 0, 0
+        end
+        state.Game.CreateActor = function() return 4001 end
+        state.Crabe._callNative = function() return true end
+
+        state.Game.RegisterWorldEvent({
+            name = "Mugging",
+            pos = { 0, 0, 0 },
+            triggerRadius = 10,
+            cleanupDistance = 35,
+            onStart = function(ctx) ctx.spawn("thug", 8, 1, 9) end,
+        })
+        assertTrue(inspector ~= nil, "events inspector registered")
+        assertTrue(state.Game.StartWorldEvent("Mugging"))
+
+        inspector.drawOverlay()
+        assertEquals(#spheres, 2, "draws inner trigger and outer cleanup spheres")
+        assertEquals(spheres[1].r, 10)
+        assertEquals(spheres[2].r, 35)
+        assertEquals(#lines, 1, "draws link line to spawned actor")
+        assertEquals(lines[1].x2, 8)
+        assertEquals(markers[1], "Mugging#1")
+
+        clickLabel = "Del##ev_Mugging"
+        inspector.drawPanel()
+        assertEquals(#state.Game.ListWorldEvents(), 0, "Del unregisters world event")
+    end,
+}
+
 return suite

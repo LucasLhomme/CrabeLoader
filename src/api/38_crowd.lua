@@ -263,6 +263,12 @@ local function installInspector()
             for _, name in ipairs(Crowd._state.order) do
                 local g = Crowd._state.groups[name]
                 if g and g.enabled ~= false then
+                    if type(Crabe.Debug.DrawPath3D) == "function" then
+                        for ri, route in ipairs(g.routes) do
+                            Crabe.Debug.DrawPath3D(route, 0xAAFFBB33, g.loop ~= false,
+                                ri == 1 and (g.name .. " route") or nil)
+                        end
+                    end
                     for _, agent in ipairs(g.agents) do
                         local x, y, z = agent.pos.x, agent.pos.y, agent.pos.z
                         if agent.active and agent.handle and type(Game.ActorPosition) == "function" then
@@ -272,6 +278,12 @@ local function installInspector()
                             end
                         end
                         local col = agent.active and 0xFF44FF88 or 0xAA888888
+                        if agent.active and agent.route and agent.wpIndex and type(Crabe.Debug.DrawLine) == "function" then
+                            local wp = agent.route[agent.wpIndex]
+                            if wp then
+                                Crabe.Debug.DrawLine(x, y + 1.0, z, wp.x, wp.y + 0.3, wp.z, 0xAA44FF88, 1.0)
+                            end
+                        end
                         Crabe.Debug.DrawMarker(
                             x, y + 2.1, z,
                             string.format("%s#%d%s", g.name, agent.id, agent.active and "" or " [virt]"), col
@@ -292,18 +304,47 @@ local function installInspector()
                 "Spawned: %d | Recycled: %d",
                 stats.spawned, stats.recycled
             ))
+            local toRemove = nil
             for _, name in ipairs(Crowd._state.order) do
                 local g = Crowd._state.groups[name]
                 if g then
+                    local stateTag = g.enabled == false and "PAUSED" or "ON"
                     imgui.Text(string.format(
-                        "%s: %d/%d active (max %d, r=%.0f/%.0f)",
-                        g.name, g.activeCount, #g.agents, g.maxActive, g.spawnRadius, g.despawnRadius
+                        "%s [%s]: %d/%d active",
+                        g.name, stateTag, g.activeCount, #g.agents
                     ))
                     imgui.SameLine()
-                    if imgui.Button("Del##crowd_" .. g.name) then
-                        Game.RemoveCrowdGroup(g.name)
+                    if imgui.Button((g.enabled == false and "Resume" or "Pause") .. "##crowd_tgl_" .. g.name) then
+                        g.enabled = not (g.enabled ~= false)
                     end
+                    imgui.SameLine()
+                    if imgui.Button("TP##crowd_tp_" .. g.name) and g.agents[1] then
+                        local okH, h = pcall(Game.GetAvatarHandle)
+                        if okH and h and h ~= 0 and type(Game.PlaceActor) == "function" then
+                            local p = g.agents[1].pos
+                            pcall(Game.PlaceActor, h, p.x, p.y, p.z)
+                        end
+                    end
+                    imgui.SameLine()
+                    if imgui.Button("Recycle##crowd_rec_" .. g.name) then
+                        for _, ag in ipairs(g.agents) do
+                            if ag.active then
+                                releaseHandle(g, ag, true)
+                            end
+                        end
+                    end
+                    imgui.SameLine()
+                    if imgui.Button("Del##crowd_" .. g.name) then
+                        toRemove = g.name
+                    end
+                    g.speed = imgui.SliderFloat("Spd##crowd_" .. g.name, g.speed, 0.5, 12.0)
+                    g.maxActive = math.floor(imgui.SliderFloat("Max##crowd_" .. g.name, g.maxActive, 0, 60))
+                    g.spawnRadius = imgui.SliderFloat("SpawnR##crowd_" .. g.name, g.spawnRadius, 10.0, 200.0)
+                    g.despawnRadius = imgui.SliderFloat("DespR##crowd_" .. g.name, g.despawnRadius, g.spawnRadius, 250.0)
                 end
+            end
+            if toRemove then
+                Game.RemoveCrowdGroup(toRemove)
             end
         end,
     })

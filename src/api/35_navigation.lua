@@ -16,6 +16,9 @@ Nav._state = Nav._state or {
     patrols = {},
     order = {},
     tickRegistered = false,
+    inspectorInstalled = false,
+    lastProbe = nil,
+    probeStatus = "",
 }
 
 -- Calls a Script VM native via Crabe._callNative; returns ok, ... or false, nil on absence.
@@ -304,7 +307,103 @@ function Nav._update(nowOverride)
     end
 end
 
+local function installInspector()
+    if Nav._state.inspectorInstalled then return end
+    if not Crabe.Debug or type(Crabe.Debug.RegisterInspector) ~= "function" then return end
+    Nav._state.inspectorInstalled = true
+
+    Crabe.Debug.RegisterInspector("nav", {
+        title = "Nav",
+        drawOverlay = function()
+            for _, handle in ipairs(Nav._state.order) do
+                local p = Nav._state.patrols[handle]
+                if p and #p.waypoints > 0 then
+                    if type(Crabe.Debug.DrawPath3D) == "function" then
+                        Crabe.Debug.DrawPath3D(p.waypoints, 0xFFDDFF66, p.loop == true,
+                            string.format("Patrol#%d", handle))
+                    end
+                    local wp = p.waypoints[p.index]
+                    if wp and type(Game.ActorPosition) == "function" and type(Crabe.Debug.DrawLine) == "function" then
+                        local okP, ax, ay, az = pcall(Game.ActorPosition, handle)
+                        if okP and ax then
+                            Crabe.Debug.DrawLine(ax, ay + 1.0, az, wp.x, wp.y + 0.3, wp.z, 0xFF00FFFF, 1.4)
+                        end
+                    end
+                end
+            end
+            local probe = Nav._state.lastProbe
+            if probe then
+                Crabe.Debug.DrawMarker(probe.x, probe.y + 0.5, probe.z, probe.label, 0xFF44FF88)
+            end
+        end,
+        drawPanel = function()
+            local imgui = Crabe.ImGui
+            if not imgui then return end
+            local handle = nil
+            local px, py, pz = nil, nil, nil
+            if type(Game.GetAvatarHandle) == "function" then
+                local okH, h = pcall(Game.GetAvatarHandle)
+                if okH and type(h) == "number" and h ~= 0 then
+                    handle = h
+                    if type(Game.ActorPosition) == "function" then
+                        local okP, x, y, z = pcall(Game.ActorPosition, h)
+                        if okP and x then px, py, pz = x, y, z end
+                    end
+                end
+            end
+            local hasMesh = handle and Game.HasNavMesh(handle) or false
+            imgui.Text(string.format("Player NavMesh: %s | Patrols: %d",
+                hasMesh and "YES" or "NO", #Nav._state.order))
+            if imgui.Button("Test SafePos##nav") and handle and px then
+                local rx, ry, rz = Game.NavMeshFindNearestSafePos(handle, px, py, pz, 15.0, 0)
+                if rx then
+                    Nav._state.lastProbe = { x = rx, y = ry, z = rz, label = "SafePos" }
+                    Nav._state.probeStatus = string.format("SafePos: (%.2f, %.2f, %.2f)", rx, ry, rz)
+                else
+                    Nav._state.probeStatus = "SafePos: nil"
+                end
+            end
+            imgui.SameLine()
+            if imgui.Button("Test MeshY##nav") and handle and px then
+                local rx, ry, rz = Game.NavMeshGetPointOnMeshY(handle, px, py, pz, py)
+                if rx then
+                    Nav._state.lastProbe = { x = rx, y = ry, z = rz, label = "MeshY" }
+                    Nav._state.probeStatus = string.format("MeshY: (%.2f, %.2f, %.2f)", rx, ry, rz)
+                else
+                    Nav._state.probeStatus = "MeshY: nil"
+                end
+            end
+            if Nav._state.probeStatus ~= "" then
+                imgui.TextDisabled(Nav._state.probeStatus)
+            end
+            imgui.Separator()
+            local toStop = nil
+            for _, h in ipairs(Nav._state.order) do
+                local p = Nav._state.patrols[h]
+                if p then
+                    imgui.Text(string.format("Actor#%d wp %d/%d (%s)",
+                        h, p.index, #p.waypoints, p.active and "active" or "done"))
+                    imgui.SameLine()
+                    if imgui.Button("TP##nav_" .. h) and handle and type(Game.ActorPosition) == "function"
+                       and type(Game.PlaceActor) == "function" then
+                        local okP, ax, ay, az = pcall(Game.ActorPosition, h)
+                        if okP and ax then pcall(Game.PlaceActor, handle, ax, ay, az) end
+                    end
+                    imgui.SameLine()
+                    if imgui.Button("Stop##nav_" .. h) then
+                        toStop = h
+                    end
+                end
+            end
+            if toStop then
+                Game.StopPatrol(toStop)
+            end
+        end,
+    })
+end
+
 function Nav._ensureTick()
+    installInspector()
     if Crabe.Mod and type(Crabe.Mod.dispatchUpdate) == "function" then return end
     if Nav._state.tickRegistered then return end
     if type(Game.onTick) == "function" then

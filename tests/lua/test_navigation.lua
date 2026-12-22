@@ -132,4 +132,72 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "Nav inspector registers, draws patrol paths, and probes SafePos/MeshY",
+    function(state)
+        state._G = state
+        local paths, lines, markers = 0, 0, {}
+        local clickLabel = nil
+        local inspector = nil
+
+        state.Crabe.Debug = {
+            RegisterInspector = function(id, provider)
+                if id == "nav" then inspector = provider end
+            end,
+            DrawPath3D = function()
+                paths = paths + 1
+                return 1
+            end,
+            DrawLine = function()
+                lines = lines + 1
+                return true
+            end,
+            DrawMarker = function(_, _, _, label)
+                markers[#markers + 1] = label
+            end,
+        }
+        state.Crabe.ImGui = {
+            Text = function() end,
+            TextDisabled = function() end,
+            Separator = function() end,
+            SameLine = function() end,
+            Button = function(label) return label == clickLabel end,
+        }
+        state.Crabe._callNative = function(name)
+            if name == "UseNavMesh_HasNavMesh" then
+                return true, true
+            elseif name == "UseNavMesh_FindNearestSafeNavMeshPos" then
+                return true, 1, 12, 3, 14
+            elseif name == "UseNavMesh_GetPointOnMesh_Y" then
+                return true, 1, 15, 2, 16
+            end
+            return true
+        end
+        state.Game.GetAvatarHandle = function() return 7 end
+        state.Game.ActorPosition = function() return 0, 0, 0 end
+
+        state.Game.StartPatrol(55, { { 5, 0, 0 }, { 10, 0, 0 } }, { useNavMesh = false })
+        assertTrue(inspector ~= nil, "Nav inspector registered")
+
+        clickLabel = "Test SafePos##nav"
+        inspector.drawPanel()
+        assertEquals(state.Crabe.Navigation._state.lastProbe.label, "SafePos")
+        assertTrue(state.Crabe.Navigation._state.probeStatus:find("12.00, 3.00, 14.00", 1, true) ~= nil)
+
+        clickLabel = "Test MeshY##nav"
+        inspector.drawPanel()
+        assertEquals(state.Crabe.Navigation._state.lastProbe.label, "MeshY")
+        assertTrue(state.Crabe.Navigation._state.probeStatus:find("15.00, 2.00, 16.00", 1, true) ~= nil)
+
+        inspector.drawOverlay()
+        assertEquals(paths, 1, "draws patrol polyline")
+        assertEquals(lines, 1, "draws line to current waypoint")
+        assertEquals(markers[1], "MeshY")
+
+        clickLabel = "Stop##nav_55"
+        inspector.drawPanel()
+        assertEquals(#state.Game.ListPatrols(), 0)
+    end,
+}
+
 return suite

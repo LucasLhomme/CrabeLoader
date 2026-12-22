@@ -235,6 +235,40 @@ local function drawLine3D(x1, y1, z1, x2, y2, z2, color, thickness)
     return true
 end
 
+-- Draws a 3D world-space line segment, projected in Present when supported.
+function Debug.DrawLine(x1, y1, z1, x2, y2, z2, color, thickness)
+    return drawLine3D(x1, y1, z1, x2, y2, z2, color, thickness)
+end
+
+-- Draws a 3D polyline through an ordered list of {x, y, z} points.
+function Debug.DrawPath3D(points, color, loop, label)
+    if type(points) ~= "table" or #points < 2 then return 0 end
+    local col = color or 0xFF00CCFF
+    local drawn = 0
+    local n = #points
+    for i = 1, n - 1 do
+        local a, b = points[i], points[i + 1]
+        if a and b and drawLine3D(a.x or a[1], a.y or a[2], a.z or a[3],
+                                  b.x or b[1], b.y or b[2], b.z or b[3], col, 1.4) then
+            drawn = drawn + 1
+        end
+    end
+    if loop and n > 2 then
+        local a, b = points[n], points[1]
+        if a and b and drawLine3D(a.x or a[1], a.y or a[2], a.z or a[3],
+                                  b.x or b[1], b.y or b[2], b.z or b[3], col, 1.4) then
+            drawn = drawn + 1
+        end
+    end
+    if label and label ~= "" then
+        local first = points[1]
+        if first then
+            Debug.DrawMarker(first.x or first[1], (first.y or first[2]) + 0.5, first.z or first[3], label, col)
+        end
+    end
+    return drawn
+end
+
 -- Draws a 3D world-space label and small crosshair marker.
 function Debug.DrawMarker(x, y, z, label, color)
     local imgui = Crabe.ImGui
@@ -341,7 +375,7 @@ local function drawPanel()
     if not st.panelOpen or not imgui or type(imgui.Begin) ~= "function" then return end
 
     if type(imgui.SetNextWindowSize) == "function" then
-        imgui.SetNextWindowSize(420, 520, 2) -- FirstUseEver = 2
+        imgui.SetNextWindowSize(560, 540, 2) -- FirstUseEver = 2
     end
     local visible, open = imgui.Begin("Crabe Map Debug", st.panelOpen)
     st.panelOpen = open ~= false
@@ -469,12 +503,19 @@ local function drawPanel()
                         end
                         local okPreset, applied, failed = pcall(Game.ApplyLightPreset, batch)
                         if okPreset then
-                            local failCount = type(failed) == "table" and #failed or 0
+                            local failedSet = {}
+                            local failCount = 0
+                            if type(failed) == "table" then
+                                failCount = #failed
+                                for _, fname in ipairs(failed) do
+                                    failedSet[fname] = true
+                                end
+                            end
                             st.lightStatus = string.format("%s: %d applied, %d failed",
                                 presetDef[1], tonumber(applied) or 0, failCount)
                             for _, name in ipairs(st.lightOrder) do
                                 local w = st.lightWatches[name]
-                                if w then
+                                if w and not failedSet[name] then
                                     w.intensity = spec.intensity
                                     w.falloff = spec.falloff
                                     w.r = spec.color[1]

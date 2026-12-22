@@ -112,6 +112,9 @@ function Crabe.Mod.dispatchUpdate(dt)
     if Crabe.Crowd and type(Crabe.Crowd._update) == "function" then
         pcall(Crabe.Crowd._update)
     end
+    if Crabe.Traffic and type(Crabe.Traffic._update) == "function" then
+        pcall(Crabe.Traffic._update)
+    end
     local mods = Crabe.Mod._registered
     for i = 1, #mods do
         local mod = mods[i]

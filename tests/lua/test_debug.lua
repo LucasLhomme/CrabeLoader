@@ -232,4 +232,73 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "Debug.DrawLine and Debug.DrawPath3D draw open and closed polylines with label",
+    function(state)
+        local lines, markers = 0, 0
+        state.Crabe.ImGui = {
+            GetDisplaySize = function() return 1280, 720 end,
+            DrawLine = function() lines = lines + 1 end,
+            DrawCircle = function() end,
+            DrawText = function() markers = markers + 1 end,
+        }
+        state.Crabe._worldToScreen = function(x, y, z)
+            return 640 + x * 10, 360 - y * 10, true, 10.0 + z
+        end
+
+        assertTrue(state.Crabe.Debug.DrawLine(0, 0, 0, 1, 1, 1, 0xFFFFFFFF, 1.5))
+        assertEquals(lines, 1)
+
+        local pts = { { 0, 0, 0 }, { x = 5, y = 0, z = 0 }, { 5, 0, 5 } }
+        local openCount = state.Crabe.Debug.DrawPath3D(pts, 0xFF00FF00, false, "Open")
+        assertEquals(openCount, 2)
+        local closedCount = state.Crabe.Debug.DrawPath3D(pts, 0xFF00FF00, true, "Closed")
+        assertEquals(closedCount, 3)
+        assertEquals(lines, 6)
+        assertEquals(markers, 2)
+        assertEquals(state.Crabe.Debug.DrawPath3D({ { 0, 0, 0 } }), 0)
+    end,
+}
+
+suite.cases[#suite.cases + 1] = {
+    "Sky & Lights preset only updates sliders for lights that succeeded",
+    function(state)
+        local clickLabel = nil
+        state.Game.ApplyLightPreset = function()
+            return 1, { "BadLight" }
+        end
+        state.Crabe.ImGui = {
+            Begin = function() return true, true end,
+            End = function() end,
+            Text = function() end,
+            TextDisabled = function() end,
+            Checkbox = function(_, v) return v end,
+            Button = function(label) return label == clickLabel end,
+            Separator = function() end,
+            SameLine = function() end,
+            BeginTabBar = function() return true end,
+            EndTabBar = function() end,
+            BeginTabItem = function(label) return label == "Sky & Lights" end,
+            EndTabItem = function() end,
+            SliderFloat = function(_, v) return v end,
+            InputText = function(_, v) return v, false end,
+        }
+
+        state.Crabe.Debug.AddLightWatch("GoodLight")
+        state.Crabe.Debug.AddLightWatch("BadLight")
+        state.Crabe.Debug._state.lightWatches["GoodLight"].intensity = 1.0
+        state.Crabe.Debug._state.lightWatches["BadLight"].intensity = 7.5
+        state.Crabe.Debug.SetPanelOpen(true)
+
+        clickLabel = "Dusk##lightpreset"
+        state.Crabe.Debug.Draw()
+
+        assertEquals(state.Crabe.Debug._state.lightStatus, "Dusk: 1 applied, 1 failed")
+        assertEquals(state.Crabe.Debug._state.lightWatches["BadLight"].intensity, 7.5,
+            "failed light slider must stay unchanged")
+        assertTrue(state.Crabe.Debug._state.lightWatches["GoodLight"].intensity ~= 1.0,
+            "succeeded light slider updates to preset")
+    end,
+}
+
 return suite

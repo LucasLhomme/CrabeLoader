@@ -149,6 +149,13 @@ namespace {
         { "g_RealmManager",                         0x01E035B4 },
         { "RealmManager::GetRealmCrc",              0x002F32F0 },
         { "RealmManager::SetBlendAmountAll",        0x002F3440 },
+        { "Actor::GetActiveComponentInClass",       0x00347410 },
+        { "AiAvatarDriver::TriggerLocalAction",     0x0089D510 },
+        { "g_ActionEventPool",                      0x01E5F7E8 },
+        { "ActionEventPool::Alloc",                 0x01134050 },
+        { "EventParamWriter::Instance",             0x00F3C310 },
+        { "EventParamWriter::SetInt",               0x00F47FE0 },
+        { "GenieString::Ctor",                      0x00018310 },
     };
 
     constexpr crabe::domain::GameProfile kKnownProfiles[] = {

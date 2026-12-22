@@ -229,4 +229,66 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "crowd inspector draws routes, target lines, and supports Pause/Resume and Recycle",
+    function(state)
+        state._G = state
+        local paths, lines = 0, 0
+        local clickLabel = nil
+        local inspector = nil
+
+        state.Crabe.Debug = {
+            RegisterInspector = function(id, provider)
+                if id == "crowd" then inspector = provider end
+            end,
+            DrawPath3D = function()
+                paths = paths + 1
+                return 1
+            end,
+            DrawLine = function()
+                lines = lines + 1
+                return true
+            end,
+            DrawMarker = function() end,
+        }
+        state.Crabe.ImGui = {
+            Text = function() end,
+            SameLine = function() end,
+            Button = function(label) return label == clickLabel end,
+            SliderFloat = function(_, v) return v end,
+        }
+        state.Crabe._actorPosition = function() return 0, 0, 0 end
+        state.Crabe._actorCreate = function() return 801 end
+        state.Crabe._callNative = function() return true end
+
+        local g = state.Game.RegisterCrowdGroup({
+            name = "Market",
+            model = "civilian_m",
+            waypoints = { { 0, 0, 0 }, { 12, 0, 0 } },
+            count = 2,
+            maxActive = 1,
+            spawnRadius = 30,
+            despawnRadius = 50,
+            updatesPerTick = 2,
+        })
+        state.Crabe.Crowd._update(0.0, { 0, 0, 0 })
+        inspector.drawOverlay()
+        assertEquals(paths, 1, "draws crowd route polyline")
+        assertEquals(lines, 1, "draws line from active agent to target waypoint")
+
+        clickLabel = "Pause##crowd_tgl_Market"
+        inspector.drawPanel()
+        assertFalse(g.enabled, "Pause disables crowd group")
+
+        clickLabel = "Recycle##crowd_rec_Market"
+        inspector.drawPanel()
+        assertEquals(g.activeCount, 0, "Recycle releases active handles")
+        assertEquals(state.Game.GetCrowdStats().recycled, 1)
+
+        clickLabel = "Resume##crowd_tgl_Market"
+        inspector.drawPanel()
+        assertTrue(g.enabled, "Resume re-enables crowd group")
+    end,
+}
+
 return suite

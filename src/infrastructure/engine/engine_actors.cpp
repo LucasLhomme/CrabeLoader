@@ -12,6 +12,7 @@
 
 #include <windows.h>
 
+#include "domain/game_profile.hpp"
 #include "infrastructure/diagnostics/crash_handler.hpp"
 #include "infrastructure/hooking/memory.hpp"
 #include "infrastructure/scripting/script_natives.hpp"
@@ -77,6 +78,17 @@ namespace {
     };
     constexpr float kCylinderHeight = 1.0f;
 
+    constexpr const char* kAiAvatarDriverComponent = "AiAvatarDriver";
+    constexpr const char* kForceDismountTag = "ForceDismountHash";
+    constexpr const char* kLockedToMountState = "LockedToMount";
+    constexpr std::int32_t kForceDismountActionId = 0x5D6;
+    constexpr std::uint32_t kForceDismountFlagKey = 0xFCu;
+
+    struct GenieStringArg final {
+        const char* data{nullptr};
+    };
+    static_assert(sizeof(GenieStringArg) == 4);
+
     using ConstructFn = void*(__thiscall*)(void* self, const char* initString);
     using DestructFn = void(__thiscall*)(void* self);
     using CreateActorFn = void*(__cdecl*)(void* parameters, const float* position, float heading,
@@ -92,6 +104,13 @@ namespace {
     using DamageRadiusFn = void(__cdecl*)(const float* center, float radius, float damage, const char* damageType,
                                           void* source, void* owner, void* invincible, void* callback,
                                           void* callbackData, std::int32_t useCylinder, float cylinderHeight);
+    using GetActiveComponentFn = void*(__thiscall*)(void* actor, const char* componentName, bool checkInactive);
+    using GenieStringCtorFn = void*(__thiscall*)(GenieStringArg* self, const char* text);
+    using ActionEventAllocFn = void*(__thiscall*)(void* pool, GenieStringArg tag);
+    using EventParamWriterInstanceFn = void*(__cdecl*)();
+    using EventParamWriterSetIntFn = bool(__thiscall*)(void* writer, void* eventData, std::uint32_t key,
+                                                       std::uint32_t flags, std::int32_t value);
+    using TriggerLocalActionFn = void(__thiscall*)(void* driver, std::int32_t actionId, void* eventData);
 
 } // namespace
 
@@ -114,10 +133,12 @@ void EngineActors::resolveOnce()
     const bool states = resolveStates(base);
     const bool damage = resolveDamage(base);
     const bool movement = resolveMovement(base);
+    const bool dismount = resolveDismount(base);
     crabe::shared::Logger::getInstance().info(
-        "EngineActors: actor creation {}, actor states {}, area damage {}, move speed {}.",
+        "EngineActors: actor creation {}, actor states {}, area damage {}, move speed {}, dismount {}.",
         create ? "resolved" : "unavailable", states ? "resolved" : "unavailable",
-        damage ? "resolved" : "unavailable", movement ? "resolved" : "unavailable");
+        damage ? "resolved" : "unavailable", movement ? "resolved" : "unavailable",
+        dismount ? "resolved" : "unavailable");
 }
 
 bool EngineActors::resolveCreate(std::uintptr_t base)
@@ -408,6 +429,84 @@ bool EngineActors::damageRadius(const Position& center, float radius, float dama
         crabe::shared::Logger::getInstance().error("EngineActors: DamageRadius faulted (radius {}, damage {}).",
                                                    radius, damage);
     return completed;
+}
+
+bool EngineActors::resolveDismount(std::uintptr_t base)
+{
+    const crabe::domain::GameProfile* profile = crabe::domain::activeProfile();
+    if (!profile || !_actorFromHandle)
+        return false;
+
+    const std::uint32_t getCompRva = profile->engineSymbolRva("Actor::GetActiveComponentInClass");
+    const std::uint32_t triggerRva = profile->engineSymbolRva("AiAvatarDriver::TriggerLocalAction");
+    const std::uint32_t poolRva = profile->engineSymbolRva("g_ActionEventPool");
+    const std::uint32_t allocRva = profile->engineSymbolRva("ActionEventPool::Alloc");
+    const std::uint32_t writerInstRva = profile->engineSymbolRva("EventParamWriter::Instance");
+    const std::uint32_t writerSetIntRva = profile->engineSymbolRva("EventParamWriter::SetInt");
+    const std::uint32_t stringCtorRva = profile->engineSymbolRva("GenieString::Ctor");
+
+    if (getCompRva == crabe::domain::kUnmeasured
+        || triggerRva == crabe::domain::kUnmeasured
+        || poolRva == crabe::domain::kUnmeasured
+        || allocRva == crabe::domain::kUnmeasured
+        || writerInstRva == crabe::domain::kUnmeasured
+        || writerSetIntRva == crabe::domain::kUnmeasured
+        || stringCtorRva == crabe::domain::kUnmeasured) {
+        return false;
+    }
+
+    _getActiveComponent = base + getCompRva;
+    _triggerLocalAction = base + triggerRva;
+    _actionEventPool = base + poolRva;
+    _actionEventAlloc = base + allocRva;
+    _eventParamWriterInstance = base + writerInstRva;
+    _eventParamWriterSetInt = base + writerSetIntRva;
+    _genieStringCtor = base + stringCtorRva;
+    return true;
+}
+
+bool EngineActors::dismountActor(std::uint32_t actorHandle)
+{
+    resolveOnce();
+    if (!actorHandle || !_actorFromHandle || !_getActiveComponent || !_triggerLocalAction
+        || !_actionEventPool || !_actionEventAlloc || !_eventParamWriterInstance
+        || !_eventParamWriterSetInt || !_genieStringCtor) {
+        return false;
+    }
+
+    // Clear LockedToMount before dispatching ForceDismountHash (mirrors ForceMountNode::DismountHandler).
+    (void)setActorState(actorHandle, kLockedToMountState, false);
+
+    bool triggered = false;
+    const bool completed = CrashHandler::runGuarded(
+        [&] {
+            void* actor = reinterpret_cast<FromHandleFn>(_actorFromHandle)(static_cast<std::int32_t>(actorHandle));
+            if (!actor)
+                return;
+            void* driver = reinterpret_cast<GetActiveComponentFn>(_getActiveComponent)(
+                actor, kAiAvatarDriverComponent, false);
+            if (!driver)
+                return;
+
+            GenieStringArg tag{};
+            reinterpret_cast<GenieStringCtorFn>(_genieStringCtor)(&tag, kForceDismountTag);
+            void* eventData = reinterpret_cast<ActionEventAllocFn>(_actionEventAlloc)(
+                reinterpret_cast<void*>(_actionEventPool), tag);
+            if (eventData) {
+                void* writer = reinterpret_cast<EventParamWriterInstanceFn>(_eventParamWriterInstance)();
+                if (writer) {
+                    reinterpret_cast<EventParamWriterSetIntFn>(_eventParamWriterSetInt)(
+                        writer, eventData, kForceDismountFlagKey, 0u, 1);
+                }
+            }
+            reinterpret_cast<TriggerLocalActionFn>(_triggerLocalAction)(driver, kForceDismountActionId, eventData);
+            triggered = true;
+        },
+        "EngineActors::dismountActor");
+
+    if (!completed)
+        crabe::shared::Logger::getInstance().error("EngineActors: dismountActor faulted for handle {}.", actorHandle);
+    return completed && triggered;
 }
 
 } // namespace crabe::infrastructure

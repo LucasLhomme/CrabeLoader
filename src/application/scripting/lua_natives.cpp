@@ -425,6 +425,19 @@ namespace {
         return 1;
     }
 
+    // Crabe._actorDismount(actorHandle) -> bool. Force-dismounts an AiAvatarDriver actor
+    // from its current vehicle/mount (clears LockedToMount + triggers ForceDismountHash 0x5D6).
+    int __cdecl nativeActorDismount(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        const auto handle = static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0));
+        const bool ok = crabe::infrastructure::EngineActors::get().dismountActor(handle);
+        if (!lua.hasReturnSupport()) return 0;
+
+        lua.pushBoolean(L, ok);
+        return 1;
+    }
+
     // Crabe._avatarSetLevel(playerId, characterId, level) -> the level the game reports after
     // setting the avatar to that absolute level (0 to 20), or nothing when it could not be set.
     int __cdecl nativeAvatarSetLevel(void* L)
@@ -1254,6 +1267,7 @@ bool crabe::lua_runtime::registerNatives(void* L)
         { "_actorCreate",           &nativeActorCreate },
         { "_actorSetState",         &nativeActorSetState },
         { "_actorTestState",        &nativeActorTestState },
+        { "_actorDismount",         &nativeActorDismount },
         { "_avatarSetLevel",        &nativeAvatarSetLevel },
         { "_actorSetSpeedScale",    &nativeActorSetSpeedScale },
         { "_actorSpeedScale",       &nativeActorSpeedScale },

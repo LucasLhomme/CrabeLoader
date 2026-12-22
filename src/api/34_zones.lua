@@ -18,6 +18,16 @@ Zones._state = Zones._state or {
     order = {},
     tickRegistered = false,
     inspectorInstalled = false,
+    editor = {
+        name = "Zone_1",
+        isBox = true,
+        radius = 3.0,
+        hx = 2.5,
+        hy = 2.0,
+        hz = 2.5,
+        selected = nil,
+        lastExport = "",
+    },
     fade = {
         active = false,
         phase = "idle", -- "out", "in", "idle"
@@ -233,6 +243,20 @@ local function executeAction(action, trigger, x, y, z)
     end
 end
 
+local function formatTriggerLua(tr)
+    local p = tr.pos
+    if tr.box then
+        return string.format(
+            'Game.AddZoneTrigger({ name = %q, pos = { %.2f, %.2f, %.2f }, box = { hx = %.2f, hy = %.2f, hz = %.2f } })',
+            tr.name, p.x, p.y, p.z, tr.box.hx, tr.box.hy, tr.box.hz
+        )
+    end
+    return string.format(
+        'Game.AddZoneTrigger({ name = %q, pos = { %.2f, %.2f, %.2f }, radius = %.2f })',
+        tr.name, p.x, p.y, p.z, tr.radius or 3.0
+    )
+end
+
 local function installInspector()
     if Zones._state.inspectorInstalled then return end
     if not Crabe.Debug or type(Crabe.Debug.RegisterInspector) ~= "function" then return end
@@ -252,18 +276,58 @@ local function installInspector()
                     else
                         Crabe.Debug.DrawSphereWireframe(p.x, p.y, p.z, tr.radius or 3.0, col, 16, tr.name)
                     end
+                    -- Draw 3D link line to teleport destination when configured on enter.
+                    if type(tr.onEnter) == "table" and type(tr.onEnter.teleport) == "table"
+                       and type(Crabe.Debug.DrawLine) == "function" then
+                        local tp = tr.onEnter.teleport
+                        local tx = tonumber(tp.x or tp[1]) or 0
+                        local ty = tonumber(tp.y or tp[2]) or 0
+                        local tz = tonumber(tp.z or tp[3]) or 0
+                        Crabe.Debug.DrawLine(p.x, p.y, p.z, tx, ty, tz, 0xFFFF88FF, 1.4)
+                        Crabe.Debug.DrawMarker(tx, ty + 0.5, tz, "TP -> " .. tr.name, 0xFFFF88FF)
+                    end
                 end
             end
         end,
         drawPanel = function()
             local imgui = Crabe.ImGui
             if not imgui then return end
+            local ed = Zones._state.editor
             imgui.Text(string.format("Triggers: %d", #Zones._state.order))
+
+            local nm, nmChanged = imgui.InputText("Zone Name", ed.name, 64)
+            if nmChanged then ed.name = nm end
+            ed.isBox = imgui.Checkbox("Box Volume", ed.isBox)
+            if ed.isBox then
+                ed.hx = imgui.SliderFloat("New HX", ed.hx, 0.5, 40.0)
+                ed.hy = imgui.SliderFloat("New HY", ed.hy, 0.5, 25.0)
+                ed.hz = imgui.SliderFloat("New HZ", ed.hz, 0.5, 40.0)
+            else
+                ed.radius = imgui.SliderFloat("New Radius", ed.radius, 0.5, 40.0)
+            end
+            if imgui.Button("Add Here##zn_add") and ed.name ~= "" then
+                local px, py, pz = playerPosAndHandle()
+                if px then
+                    local def = { name = ed.name, pos = { px, py, pz } }
+                    if ed.isBox then
+                        def.box = { hx = ed.hx, hy = ed.hy, hz = ed.hz }
+                    else
+                        def.radius = ed.radius
+                    end
+                    Game.AddZoneTrigger(def)
+                    ed.selected = ed.name
+                    ed.lastExport = formatTriggerLua(Zones._state.triggers[ed.name])
+                end
+            end
+            imgui.Separator()
+
+            local toRemove = nil
             for _, name in ipairs(Zones._state.order) do
                 local tr = Zones._state.triggers[name]
                 if tr then
                     local status = tr.enabled == false and "OFF" or (tr.inside and "INSIDE" or "OUT")
-                    imgui.Text(string.format("%s [%s]", tr.name, status))
+                    local kind = tr.box and "box" or "sph"
+                    imgui.Text(string.format("%s [%s|%s]", tr.name, kind, status))
                     imgui.SameLine()
                     if imgui.Button("TP##zn_" .. tr.name) then
                         local _, _, _, h = playerPosAndHandle()
@@ -274,11 +338,42 @@ local function installInspector()
                         executeAction(tr.onEnter, tr, tr.pos.x, tr.pos.y, tr.pos.z)
                     end
                     imgui.SameLine()
-                    local toggleLabel = (tr.enabled == false and "Enable" or "Disable") .. "##zn_" .. tr.name
+                    local toggleLabel = (tr.enabled == false and "On" or "Off") .. "##zn_" .. tr.name
                     if imgui.Button(toggleLabel) then
                         tr.enabled = not (tr.enabled ~= false)
                     end
+                    imgui.SameLine()
+                    if imgui.Button("Edit##zn_" .. tr.name) then
+                        ed.selected = (ed.selected == tr.name) and nil or tr.name
+                    end
+                    imgui.SameLine()
+                    if imgui.Button("Lua##zn_" .. tr.name) then
+                        local snippet = formatTriggerLua(tr)
+                        ed.lastExport = snippet
+                        if Crabe.write then pcall(Crabe.write, snippet) end
+                    end
+                    imgui.SameLine()
+                    if imgui.Button("Del##zn_" .. tr.name) then
+                        toRemove = tr.name
+                    end
+                    if ed.selected == tr.name then
+                        if tr.box then
+                            tr.box.hx = imgui.SliderFloat("HX##zn_" .. tr.name, tr.box.hx, 0.5, 50.0)
+                            tr.box.hy = imgui.SliderFloat("HY##zn_" .. tr.name, tr.box.hy, 0.5, 30.0)
+                            tr.box.hz = imgui.SliderFloat("HZ##zn_" .. tr.name, tr.box.hz, 0.5, 50.0)
+                        else
+                            tr.radius = imgui.SliderFloat("R##zn_" .. tr.name, tr.radius or 3.0, 0.5, 50.0)
+                        end
+                    end
                 end
+            end
+            if toRemove then
+                Game.RemoveZoneTrigger(toRemove)
+                if ed.selected == toRemove then ed.selected = nil end
+            end
+            if ed.lastExport ~= "" then
+                imgui.Separator()
+                imgui.TextDisabled(ed.lastExport)
             end
         end,
     })
