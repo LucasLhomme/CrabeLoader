@@ -1047,6 +1047,42 @@ function Game.AddSettingsMenuButton(spec) end
 ---@return boolean removed
 function Game.RemoveMenuButton(screenName, id) end
 
+---@class StoreItemSpec
+---@field public id string Item id, unique within its page.
+---@field public name string Label shown on the store button (raw text).
+---@field public cost? number Spark cost, >= 0 (default 0 = free).
+---@field public icon? string Game icon name resolved as "ui/icons/<name>" (default "TS_Crate_Decoration").
+---@field public description? string Text shown in the details panel.
+---@field public onBuy? fun(playerId: integer, itemId: string) Called once after a successful purchase.
+---@field public owned? fun(playerId: integer): boolean Ownership source; without it purchases only last for the session.
+---@field public locked? fun(playerId: integer): boolean Shows the item as locked (cannot be bought).
+
+---@class StorePageSpec
+---@field public id string Page id (prefix it with your mod name).
+---@field public title string Label of the page button.
+---@field public icon? string Game icon name of the page button.
+---@field public description? string Text shown for the page button.
+---@field public parent? string "IN3_ToyStore_Top" (default, store root) or another store page id.
+---@field public items? StoreItemSpec[]
+
+--- Adds (or replaces) a page in the Toy Box store (Game.OpenToyTree). Buying charges
+--- sparks, marks the item owned and calls onBuy. Revoked on hot reload.
+---@param spec StorePageSpec
+---@return boolean accepted
+function Game.AddStorePage(spec) end
+
+--- Removes a store page added with Game.AddStorePage.
+---@param id string
+---@return boolean removed
+function Game.RemoveStorePage(id) end
+
+--- True when this player bought the item this session, or when its owned() callback says so.
+---@param pageId string
+---@param itemId string
+---@param playerId? integer
+---@return boolean
+function Game.IsStoreItemOwned(pageId, itemId, playerId) end
+
 --- Sets the blend weight (0..1) of a sky realm without clearing other realms.
 ---@param realmName string Realm name under realms/.
 ---@param weight number Blend weight clamped to [0..1].

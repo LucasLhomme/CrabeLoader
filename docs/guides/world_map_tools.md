@@ -340,7 +340,7 @@ Crabe.Debug.AddLightWatch("StreetLamp_01", 6.0, 22.0)
 
 ---
 
-## 7. Play Menu Custom Worlds (`src/api/40_playmenu.lua`)
+## 8. Play Menu Custom Worlds (`src/api/40_playmenu.lua`)
 
 `Crabe.Settings` cannot extend `PlaysetListWin32` because that screen uses `PopulateWorldCatagoryList` (game typo) instead of `BuildList`. `src/api/40_playmenu.lua` wraps `PopulateWorldCatagoryList` and `SelectItem` cleanly, requiring `PlaysetListWin32` as soon as `LevelSelectMenu` exists (plus chunk-patch and tick fallbacks).
 
@@ -358,7 +358,7 @@ Game.AddPlayMenuWorld("LMH_City_Test001", "Manhattan")
 
 ---
 
-## 8. Pause / Options Menu Buttons and Submenus (`src/api/41_menus.lua`)
+## 9. Pause / Options Menu Buttons and Submenus (`src/api/41_menus.lua`)
 
 Works on any game list screen with a `BuildList` (`PauseMenu`, `InGameSettingsMenu`, `SettingsVideo`, ...). Rows go through `Crabe.Settings`, which also wraps the screen's `SelectItem` and `onKeyDown`: mod rows never reach the game's own handler. A submenu replaces the list in place (`listData` + `Rebuild`) and gets a Back row; cancel goes back one level, and the next `BuildList` drops any open page.
 
@@ -377,6 +377,31 @@ Game.AddPauseMenuButton({
         { id = "MyMod_Speed", text = "Speed", choices = { "Normal", "Fast" },
           get = function() return speed end, set = function(_, _, i) speed = i end },
         { id = "MyMod_Close", text = "Close", onSelect = function(screen) screen:CleanupOnCancel() end },
+    },
+})
+```
+
+---
+
+## 10. Toy Box Store Pages (`src/api/42_store.lua`)
+
+The Toy Box store (`Game.OpenToyTree`, the `ToyStore` screen) reads every page through `UI_GetToyTreeGridData(name)` and asks lock state and purchases through `UI_GetItemArgumentsForPlayer`. `42_store.lua` wraps both natives once: mod pages and items are answered in Lua, every other page and lock goes to the game untouched. A page button is added to its parent page (the store root `IN3_ToyStore_Top` by default, or another mod page).
+
+| Function | Description |
+| --- | --- |
+| `Game.AddStorePage(spec)` | Adds or replaces a page: `{ id, title, icon?, description?, parent?, items = { { id, name, cost?, icon?, description?, onBuy?, owned?, locked? } } }`. |
+| `Game.RemoveStorePage(id)` | Removes a page; shown the next time the store is opened. |
+| `Game.IsStoreItemOwned(pageId, itemId, playerId?)` | True once bought (or when `owned(playerId)` returns true). |
+
+Buying checks and charges sparks (`UI_GetSparks` / `UI_IncrementSparks`), then calls `onBuy(playerId, itemId)`. Without an `owned` callback, ownership is per player and only lasts for the session: persist it yourself and return it from `owned`. A page with no items and no non-empty child page gets no button (the store cannot open an empty grid). Page and item ids are joined with `_`, so an id pair that collides with another page's lock name is rejected. Icons must be existing game icon names.
+
+```lua
+Game.AddStorePage({
+    id = "MyMod_Shop", title = "My mod",
+    items = {
+        { id = "Jetpack", name = "Jetpack", cost = 500, description = "Unlocks the jetpack.",
+          onBuy = function(playerId) Crabe.write("jetpack bought") end },
+        { id = "Free", name = "Free gift" },
     },
 })
 ```
