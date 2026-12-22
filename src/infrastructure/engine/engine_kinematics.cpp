@@ -203,16 +203,23 @@ std::optional<EngineKinematics::Position> EngineKinematics::cameraEye(int player
 EngineKinematics::ScreenPoint EngineKinematics::projectWorldToScreen(const Matrix4x4& viewProj,
                                                                      const Position& world,
                                                                      float screenWidth,
-                                                                     float screenHeight) noexcept
+                                                                     float screenHeight,
+                                                                     float aspectX) noexcept
 {
     const float x = world[0];
     const float y = world[1];
     const float z = world[2];
 
-    const float clipX = x * viewProj[0] + y * viewProj[4] + z * viewProj[8] + viewProj[12];
+    float clipX = x * viewProj[0] + y * viewProj[4] + z * viewProj[8] + viewProj[12];
     const float clipY = x * viewProj[1] + y * viewProj[5] + z * viewProj[9] + viewProj[13];
     const float clipZ = x * viewProj[2] + y * viewProj[6] + z * viewProj[10] + viewProj[14];
     const float clipW = x * viewProj[3] + y * viewProj[7] + z * viewProj[11] + viewProj[15];
+
+    // Match Camera::ToScreen (RVA 0x14B02A0): m_worldToScreen omits viewport.aspectX (h / w).
+    const float effectiveAspect = (aspectX > 0.0f)
+        ? aspectX
+        : ((screenWidth > 0.0f && screenHeight > 0.0f) ? (screenHeight / screenWidth) : 1.0f);
+    clipX *= effectiveAspect;
 
     if (clipW <= 0.001f)
         return ScreenPoint{ 0.0f, 0.0f, clipW, false };
@@ -264,12 +271,13 @@ std::optional<EngineKinematics::Matrix4x4> EngineKinematics::cameraViewProj(int 
 std::optional<EngineKinematics::ScreenPoint> EngineKinematics::worldToScreen(const Position& world,
                                                                              float screenWidth,
                                                                              float screenHeight,
-                                                                             int playerId)
+                                                                             int playerId,
+                                                                             float aspectX)
 {
     const auto viewProj = cameraViewProj(playerId);
     if (!viewProj)
         return std::nullopt;
-    return projectWorldToScreen(*viewProj, world, screenWidth, screenHeight);
+    return projectWorldToScreen(*viewProj, world, screenWidth, screenHeight, aspectX);
 }
 
 std::optional<EngineKinematics::Position> EngineKinematics::actorPosition(std::uint32_t actorHandle)

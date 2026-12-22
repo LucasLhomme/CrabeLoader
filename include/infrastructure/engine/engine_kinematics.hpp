@@ -33,8 +33,11 @@ public:
     };
 
     // Pure projection of a world position through a row-major vector*matrix ViewProj matrix.
+    // DI3's Camera::m_worldToScreen (+0x120) omits viewport aspect ratio, so clipX is multiplied
+    // by aspectX (viewport.h / viewport.w). Passing aspectX <= 0 derives screenHeight / screenWidth.
     [[nodiscard]] ScreenPoint projectWorldToScreen(const Matrix4x4& viewProj, const Position& world,
-                                                   float screenWidth, float screenHeight) noexcept;
+                                                   float screenWidth, float screenHeight,
+                                                   float aspectX = 0.0f) noexcept;
 
     static EngineKinematics& get();
 
@@ -46,7 +49,8 @@ public:
 
     // Projects a 3D world coordinate to screen coordinates for the specified player viewport.
     [[nodiscard]] std::optional<ScreenPoint> worldToScreen(const Position& world, float screenWidth,
-                                                           float screenHeight, int playerId);
+                                                           float screenHeight, int playerId,
+                                                           float aspectX = 0.0f);
 
     // Returns world position of the actor behind the given handle.
     [[nodiscard]] std::optional<Position> actorPosition(std::uint32_t actorHandle);

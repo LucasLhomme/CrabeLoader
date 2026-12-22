@@ -179,6 +179,7 @@ set(CRABELOADER_CORE_SOURCES
     src/presentation/render/imgui_bindings.cpp
     src/presentation/render/draw_buffer.cpp
     src/presentation/render/texture_cache.cpp
+    src/presentation/render/world_renderer_3d.cpp
 
     # Application Layer
     src/application/loader/loader.cpp
@@ -609,6 +610,27 @@ crabe_add_test_target(test_lights
     SOURCES
         tests/cpp/test_lights.cpp
         src/infrastructure/engine/engine_lights.cpp
+        src/infrastructure/engine/game_profile_detect.cpp
+        src/domain/game_profile.cpp
+        src/infrastructure/hooking/memory.cpp
+        src/infrastructure/diagnostics/crash_handler.cpp
+        src/infrastructure/diagnostics/crash_sink.cpp
+        src/infrastructure/diagnostics/crash_stackwalk.cpp
+        src/infrastructure/diagnostics/crash_reporter.cpp
+        src/infrastructure/hooking/hook_registry.cpp
+        src/shared/logger.cpp
+        src/shared/version.cpp
+        "${CRABE_BUILD_STAMP_DIR}/build_stamp.cpp"
+    DEPENDS crabe_build_stamp
+    INCLUDES include include/domain include/infrastructure include/shared src "${CRABE_BUILD_STAMP_DIR}"
+    LIBS dbghelp nlohmann_json::nlohmann_json
+)
+
+crabe_add_test_target(test_kinematics
+    SOURCES
+        tests/cpp/test_kinematics.cpp
+        src/infrastructure/engine/engine_kinematics.cpp
+        src/infrastructure/scripting/script_natives.cpp
         src/infrastructure/engine/game_profile_detect.cpp
         src/domain/game_profile.cpp
         src/infrastructure/hooking/memory.cpp

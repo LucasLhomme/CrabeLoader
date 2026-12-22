@@ -23,6 +23,7 @@
 
 #include "shared/build_info.hpp"
 #include "shared/version.hpp"
+#include "presentation/render/draw_buffer.hpp"
 #include "presentation/render/imgui_bindings.hpp"
 #include "presentation/input/dinput_hook.hpp"
 #include "presentation/input/input_hook.hpp"
@@ -335,8 +336,15 @@ namespace {
         const auto height = static_cast<float>(lua.argToNumber(L, 5, 1.0));
         const int playerId = static_cast<int>(lua.argToNumber(L, 6, 0.0));
 
+        float displayWidth = 0.0f;
+        float displayHeight = 0.0f;
+        crabe::presentation::DrawBuffer::get().displaySize(displayWidth, displayHeight);
+        const float aspectX = (displayWidth > 0.0f && displayHeight > 0.0f)
+            ? (displayHeight / displayWidth)
+            : ((width > 0.0f && height > 0.0f) ? (height / width) : 1.0f);
+
         const auto projected =
-            crabe::infrastructure::EngineKinematics::get().worldToScreen(world, width, height, playerId);
+            crabe::infrastructure::EngineKinematics::get().worldToScreen(world, width, height, playerId, aspectX);
         if (!projected) return 0;
 
         lua.pushNumber(L, static_cast<double>(projected->x));
