@@ -19,53 +19,32 @@ Director._state = Director._state or {
     inspectorInstalled = false,
 }
 
-local function callScriptNative(name, ...)
-    if type(Crabe._callNative) ~= "function" then
-        return false, nil
-    end
-    local results = { pcall(Crabe._callNative, name, ...) }
-    if not results[1] or results[2] ~= true then
-        return false, nil
-    end
-    return true, unpack(results, 3)
-end
+local Util = Crabe._util
+local callScriptNative = Util.callScriptNative
+local normalizePoint = Util.normalizePoint
+local requireName = Util.requireName
+local isValidHandle = Util.isValidHandle
+local actorPos = Util.actorPos
+local distSq3 = Util.distSq3
+local function currentTime() return Util.currentTime(0) end
+local playerPosAndHandle = Util.playerPos
 
 local function callActorNative(handle, name, ...)
-    if type(handle) == "number" and handle ~= 0 and type(Crabe._callNativeForActor) == "function" then
-        local results = { pcall(Crabe._callNativeForActor, handle, name, ...) }
-        if not results[1] or results[2] ~= true then
-            return false, nil
-        end
-        return true, unpack(results, 3)
+    if isValidHandle(handle) then
+        return Util.callActorNative(handle, name, ...)
     end
     return callScriptNative(name, ...)
 end
 
-local function normalizePoint(pos, y, z)
-    if type(pos) == "table" then
-        return tonumber(pos.x or pos[1]) or 0,
-               tonumber(pos.y or pos[2]) or 0,
-               tonumber(pos.z or pos[3]) or 0
+local function resolveParticleSpawn(effectName, caller, x, y, z, ownerHandle)
+    requireName(effectName, caller, "effectName")
+    local px, py, pz = normalizePoint(x, y, z)
+    local owner = ownerHandle
+    if owner == nil and type(Game.GetAvatarHandle) == "function" then
+        local okH, h = pcall(Game.GetAvatarHandle)
+        if okH and type(h) == "number" then owner = h end
     end
-    return tonumber(pos) or 0, tonumber(y) or 0, tonumber(z) or 0
-end
-
-local function currentTime()
-    if type(os) == "table" and type(os.clock) == "function" then
-        return os.clock()
-    end
-    return 0
-end
-
-local function playerPosAndHandle(playerId)
-    if type(Game.GetAvatarHandle) ~= "function" or type(Game.ActorPosition) ~= "function" then
-        return nil
-    end
-    local okH, handle = pcall(Game.GetAvatarHandle, playerId)
-    if not okH or type(handle) ~= "number" or handle == 0 then return nil end
-    local okP, x, y, z = pcall(Game.ActorPosition, handle)
-    if not okP or not x then return nil end
-    return x, y, z, handle
+    return owner, px, py, pz
 end
 
 --------------------------------------------------------------------------------
@@ -73,15 +52,7 @@ end
 --------------------------------------------------------------------------------
 
 function Game.SpawnParticle(effectName, x, y, z, ownerHandle)
-    if type(effectName) ~= "string" or effectName == "" then
-        error("Game.SpawnParticle: effectName must be a non-empty string", 2)
-    end
-    local px, py, pz = normalizePoint(x, y, z)
-    local owner = ownerHandle
-    if owner == nil and type(Game.GetAvatarHandle) == "function" then
-        local okH, h = pcall(Game.GetAvatarHandle)
-        if okH and type(h) == "number" then owner = h end
-    end
+    local owner, px, py, pz = resolveParticleSpawn(effectName, "Game.SpawnParticle", x, y, z, ownerHandle)
     -- ParticleEffect_Create (0x2F6590) is fire-and-forget and pushes no handle;
     -- use Game.SpawnParticleEmitter when you need a handle for Game.DestroyParticle.
     local ok, handle = callActorNative(owner, "ParticleEffect_Create", effectName, px, py, pz)
@@ -94,22 +65,12 @@ end
 -- Disassembly-verified ABI: ParticleEmitter_Create (0x2F68F0) pushes (effectName, x, y, z),
 -- reads ownerHandle from [frame+0x34], and returns the destroyable emitter handle.
 function Game.SpawnParticleEmitter(effectName, x, y, z, ownerHandle)
-    if type(effectName) ~= "string" or effectName == "" then
-        error("Game.SpawnParticleEmitter: effectName must be a non-empty string", 2)
-    end
-    local px, py, pz = normalizePoint(x, y, z)
-    local owner = ownerHandle
-    if owner == nil and type(Game.GetAvatarHandle) == "function" then
-        local okH, h = pcall(Game.GetAvatarHandle)
-        if okH and type(h) == "number" then owner = h end
-    end
+    local owner, px, py, pz = resolveParticleSpawn(effectName, "Game.SpawnParticleEmitter", x, y, z, ownerHandle)
     return callActorNative(owner, "ParticleEmitter_Create", effectName, px, py, pz)
 end
 
 function Game.SpawnParticleOnActor(effectName, handle)
-    if type(effectName) ~= "string" or effectName == "" then
-        error("Game.SpawnParticleOnActor: effectName must be a non-empty string", 2)
-    end
+    requireName(effectName, "Game.SpawnParticleOnActor", "effectName")
     if type(handle) ~= "number" then return false, nil end
     local ok, res = callActorNative(handle, "ParticleEffect_CreateFromActor", effectName, handle)
     if not ok then
@@ -124,53 +85,49 @@ function Game.DestroyParticle(emitterHandle)
 end
 
 function Game.TriggerUIParticle(effectName, ...)
-    if type(effectName) ~= "string" or effectName == "" then
-        error("Game.TriggerUIParticle: effectName must be a non-empty string", 2)
-    end
+    requireName(effectName, "Game.TriggerUIParticle", "effectName")
     local fn = Crabe.native and Crabe.native("UI_TriggerParticleEffect")
     if type(fn) ~= "function" then return false end
-    local ok = pcall(fn, effectName, ...)
-    return ok
+    return (pcall(fn, effectName, ...))
 end
 
 --------------------------------------------------------------------------------
 -- Combat / EnvInfo / Spline helpers
 --------------------------------------------------------------------------------
 
+local function isValidPtr(p)
+    return type(p) == "number" and p >= 0x10000
+end
+
 -- Disassembly-verified ABI: Combat_AddGlobalEnemy (0xABA040) pops (flagsUint32, weightFloat, handle).
 function Game.AddGlobalEnemy(handle, weight, flags)
-    if type(handle) ~= "number" or handle == 0 then return false end
+    if not isValidHandle(handle) then return false end
     return (callScriptNative("Combat_AddGlobalEnemy", handle, tonumber(weight) or 1.0, tonumber(flags) or 0))
 end
 
 -- Disassembly-verified ABI: Combat_RemoveGlobalEnemy (0xABA0E0) pops (handle).
 function Game.RemoveGlobalEnemy(handle)
-    if type(handle) ~= "number" or handle == 0 then return false end
+    if not isValidHandle(handle) then return false end
     return (callScriptNative("Combat_RemoveGlobalEnemy", handle))
 end
 
 -- Disassembly-verified ABI: Combat_SendMessageToTeam (0xAB4580) pops (extra, messageString, actorHandle).
 -- Dereferences the resolved actor without a null check, so actorHandle must be a valid non-zero handle.
 function Game.SendMessageToTeam(actorHandle, message, extra)
-    if type(actorHandle) ~= "number" or actorHandle == 0 or message == nil then return false end
+    if not isValidHandle(actorHandle) or message == nil then return false end
     return (callScriptNative("Combat_SendMessageToTeam", actorHandle, tostring(message), extra or 0))
 end
 
 -- Disassembly-verified ABI: EnvInfo_AddActorToGroup (0xF7C2F0) pops (durationFloat, tokenPtr, handle).
 -- Note: tokenPtr is an engine pointer whose first dword holds a 26-bit ID (& 0x3FFFFFF); bare small ints fault.
 function Game.AddActorToGroup(handle, groupTokenPtr, duration)
-    if type(handle) ~= "number" or handle == 0
-       or type(groupTokenPtr) ~= "number" or groupTokenPtr < 0x10000 then
-        return false
-    end
+    if not isValidHandle(handle) or not isValidPtr(groupTokenPtr) then return false end
     return (callScriptNative("EnvInfo_AddActorToGroup", handle, groupTokenPtr, tonumber(duration) or 0.0))
 end
 
 -- Disassembly-verified ABI: EnvInfo_FindClosestMatchingActor (0xF7C340) pops (excludeHandle, Vector3, tokenPtr).
 function Game.FindClosestMatchingActor(groupTokenPtr, x, y, z, excludeHandle)
-    if type(groupTokenPtr) ~= "number" or groupTokenPtr < 0x10000 then
-        return nil
-    end
+    if not isValidPtr(groupTokenPtr) then return nil end
     local px, py, pz = normalizePoint(x, y, z)
     local ok, found = callScriptNative("EnvInfo_FindClosestMatchingActor", groupTokenPtr, px, py, pz, tonumber(excludeHandle) or 0)
     if not ok or found == 0 then return nil end
@@ -179,9 +136,7 @@ end
 
 -- Disassembly-verified ABI: EnvInfo_FindRandomActorInGroup (0xF7C3C0) pops (tokenPtr).
 function Game.FindRandomActorInGroup(groupTokenPtr)
-    if type(groupTokenPtr) ~= "number" or groupTokenPtr < 0x10000 then
-        return nil
-    end
+    if not isValidPtr(groupTokenPtr) then return nil end
     local ok, found = callScriptNative("EnvInfo_FindRandomActorInGroup", groupTokenPtr)
     if not ok or found == 0 then return nil end
     return found
@@ -251,12 +206,7 @@ local function destroyTrackedEmitters(ev)
 end
 
 local function despawnActor(handle)
-    if type(handle) ~= "number" or handle == 0 then return false end
-    if type(Game.KillActor) == "function" then
-        local ok, res = pcall(Game.KillActor, handle, 15)
-        return ok and res == true
-    end
-    return (callScriptNative("Kill", handle, 15))
+    return Util.despawnActor(handle, true)
 end
 
 local function cleanupEvent(ev, reason)
@@ -316,11 +266,7 @@ function Game.ResetWorldEvent(name)
 end
 
 local function installInspector()
-    if Director._state.inspectorInstalled then return end
-    if not Crabe.Debug or type(Crabe.Debug.RegisterInspector) ~= "function" then return end
-    Director._state.inspectorInstalled = true
-
-    Crabe.Debug.RegisterInspector("events", {
+    Util.registerInspector(Director._state, "events", {
         title = "Events",
         drawOverlay = function()
             for _, name in ipairs(Director._state.order) do
@@ -340,11 +286,10 @@ local function installInspector()
                     if ev.cleanupDistance and ev.cleanupDistance > ev.triggerRadius then
                         Crabe.Debug.DrawSphereWireframe(p.x, p.y, p.z, ev.cleanupDistance, 0x558888AA, 12)
                     end
-                    if #ev.spawned > 0 and type(Game.ActorPosition) == "function"
-                       and type(Crabe.Debug.DrawLine) == "function" then
+                    if #ev.spawned > 0 and type(Crabe.Debug.DrawLine) == "function" then
                         for i, handle in ipairs(ev.spawned) do
-                            local okP, ax, ay, az = pcall(Game.ActorPosition, handle)
-                            if okP and ax then
+                            local ax, ay, az = actorPos(handle)
+                            if ax then
                                 Crabe.Debug.DrawLine(p.x, p.y, p.z, ax, ay + 1.0, az, 0xFF5555FF, 1.2)
                                 Crabe.Debug.DrawMarker(ax, ay + 2.0, az,
                                     string.format("%s#%d", ev.name, i), 0xFF5555FF)
@@ -366,10 +311,7 @@ local function installInspector()
                         ev.name, ev.state, #ev.spawned, ev.triggerRadius, ev.cleanupDistance or 0))
                     imgui.SameLine()
                     if imgui.Button("TP##ev_" .. ev.name) then
-                        local _, _, _, h = playerPosAndHandle()
-                        if h and type(Game.PlaceActor) == "function" then
-                            pcall(Game.PlaceActor, h, ev.pos.x, ev.pos.y, ev.pos.z)
-                        end
+                        Util.teleportPlayerTo(ev.pos.x, ev.pos.y, ev.pos.z)
                     end
                     imgui.SameLine()
                     if imgui.Button("Start##ev_" .. ev.name) then
@@ -405,8 +347,7 @@ function Director._update(nowOverride)
     for _, name in ipairs(st.order) do
         local ev = st.events[name]
         if ev and ev.enabled ~= false then
-            local dx, dy, dz = px - ev.pos.x, py - ev.pos.y, pz - ev.pos.z
-            local distSq = dx * dx + dy * dy + dz * dz
+            local distSq = distSq3(px, py, pz, ev.pos.x, ev.pos.y, ev.pos.z)
 
             if ev.state == "idle" then
                 if now >= (ev.cooldownUntil or 0) then
@@ -435,14 +376,7 @@ function Director._update(nowOverride)
 end
 
 function Director._ensureTick()
-    if Crabe.Mod and type(Crabe.Mod.dispatchUpdate) == "function" then return end
-    if Director._state.tickRegistered then return end
-    if type(Game.onTick) == "function" then
-        Director._state.tickRegistered = true
-        Game.onTick(function()
-            Director._update()
-        end)
-    end
+    Util.ensureTick(Director._state, function() Director._update() end)
 end
 
 --- Registers a declarative world event definition.
@@ -450,9 +384,7 @@ function Game.RegisterWorldEvent(def)
     if type(def) ~= "table" then
         error("Game.RegisterWorldEvent: def must be a table", 2)
     end
-    if type(def.name) ~= "string" or def.name == "" then
-        error("Game.RegisterWorldEvent: def.name must be a non-empty string", 2)
-    end
+    requireName(def.name, "Game.RegisterWorldEvent", "def.name")
     if type(def.pos) ~= "table" then
         error("Game.RegisterWorldEvent: def.pos must be a table {x, y, z}", 2)
     end
@@ -481,11 +413,7 @@ function Game.RegisterWorldEvent(def)
     }
 
     local st = Director._state
-    if not st.events[ev.name] then
-        st.order[#st.order + 1] = ev.name
-    end
-    st.events[ev.name] = ev
-
+    Util.upsertOrdered(st.events, st.order, ev.name, ev)
     Director._ensureTick()
     installInspector()
     return ev
@@ -497,12 +425,7 @@ function Game.UnregisterWorldEvent(name)
     local ev = st.events[name]
     if not ev then return false end
     cleanupEvent(ev, "unregister")
-    st.events[name] = nil
-    for i = #st.order, 1, -1 do
-        if st.order[i] == name then
-            table.remove(st.order, i)
-        end
-    end
+    Util.removeOrdered(st.events, st.order, name)
     return true
 end
 
@@ -511,9 +434,7 @@ function Game.ClearWorldEvents()
     local st = Director._state
     for _, name in ipairs(st.order) do
         local ev = st.events[name]
-        if ev then
-            cleanupEvent(ev, "clear")
-        end
+        if ev then cleanupEvent(ev, "clear") end
     end
     st.events = {}
     st.order = {}
@@ -521,12 +442,5 @@ end
 
 --- Returns an ordered list of registered world events.
 function Game.ListWorldEvents()
-    local st = Director._state
-    local out = {}
-    for _, name in ipairs(st.order) do
-        if st.events[name] then
-            out[#out + 1] = st.events[name]
-        end
-    end
-    return out
+    return Util.orderedValues(Director._state.events, Director._state.order)
 end

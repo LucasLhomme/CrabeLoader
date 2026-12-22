@@ -112,6 +112,32 @@ namespace {
                                                        std::uint32_t flags, std::int32_t value);
     using TriggerLocalActionFn = void(__thiscall*)(void* driver, std::int32_t actionId, void* eventData);
 
+    // RAII guard constructing and destroying an engine ParameterSet inside aligned stack storage.
+    class ParameterSetGuard final {
+    public:
+        ParameterSetGuard(void* storage, ConstructFn construct, DestructFn destruct, const char* initString)
+            : _storage(storage)
+            , _destruct(destruct)
+        {
+            construct(_storage, initString);
+        }
+
+        ~ParameterSetGuard()
+        {
+            if (_storage && _destruct)
+                _destruct(_storage);
+        }
+
+        ParameterSetGuard(const ParameterSetGuard&) = delete;
+        ParameterSetGuard& operator=(const ParameterSetGuard&) = delete;
+
+        [[nodiscard]] void* get() const noexcept { return _storage; }
+
+    private:
+        void* _storage{nullptr};
+        DestructFn _destruct{nullptr};
+    };
+
 } // namespace
 
 namespace crabe::infrastructure {
@@ -305,14 +331,17 @@ std::uint32_t EngineActors::createActor(const std::string& parameters, const Pos
     std::uint32_t handle = 0;
     const bool completed = CrashHandler::runGuarded(
         [&] {
-            alignas(16) std::uint8_t parameterSet[kParameterSetStorage] = {};
+            alignas(16) std::uint8_t parameterSetStorage[kParameterSetStorage] = {};
             alignas(16) const float padded[4] = { position[0], position[1], position[2], 0.0f };
 
-            reinterpret_cast<ConstructFn>(_parameterSetConstruct)(parameterSet, parameters.c_str());
+            ParameterSetGuard paramGuard(
+                parameterSetStorage,
+                reinterpret_cast<ConstructFn>(_parameterSetConstruct),
+                reinterpret_cast<DestructFn>(_parameterSetDestruct),
+                parameters.c_str());
             void* actor = reinterpret_cast<CreateActorFn>(_createActor)(
-                parameterSet, padded, heading, kPositionSourceValues, nullptr, nullptr, nullptr,
+                paramGuard.get(), padded, heading, kPositionSourceValues, nullptr, nullptr, nullptr,
                 kCreatorFlags, 0, nullptr, nullptr, nullptr);
-            reinterpret_cast<DestructFn>(_parameterSetDestruct)(parameterSet);
 
             if (actor)
                 handle = readAt<std::uint32_t>(reinterpret_cast<std::uintptr_t>(actor) + kActorHandle);

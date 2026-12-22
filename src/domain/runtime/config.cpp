@@ -98,6 +98,22 @@ namespace crabe::domain {
             }
         }
 
+        template <typename T>
+        void parseScalarSection(const toml::table& root, std::string_view section,
+                                std::span<const std::string_view> known,
+                                std::initializer_list<std::pair<std::string_view, T*>> bindings,
+                                std::vector<std::string>& ignored)
+        {
+            const auto* tbl = root[section].as_table();
+            if (!tbl)
+                return;
+            for (const auto& [key, dst] : bindings) {
+                if (auto value = (*tbl)[key].value<T>())
+                    *dst = *value;
+            }
+            collectIgnored(*tbl, known, section, ignored);
+        }
+
         // Escapes special characters for standard TOML basic strings.
         [[nodiscard]] std::string escapeTomlBasicString(std::string_view text)
         {
@@ -321,15 +337,11 @@ namespace crabe::domain {
 
         Config config;
 
-        if (const auto* general = root["general"].as_table()) {
-            if (auto value = (*general)["language"].value<std::string>())
-                config._language = *value;
-            if (auto value = (*general)["logLevel"].value<std::string>())
-                config._logLevel = *value;
-            if (auto value = (*general)["profile"].value<std::string>())
-                config._activeProfile = *value;
-            collectIgnored(*general, kKnownGeneralKeys, "general", config._ignoredKeys);
-        }
+        parseScalarSection<std::string>(root, "general", kKnownGeneralKeys,
+                                        {{"language", &config._language},
+                                         {"logLevel", &config._logLevel},
+                                         {"profile", &config._activeProfile}},
+                                        config._ignoredKeys);
 
         if (const auto* display = root["display"].as_table()) {
             if (auto value = (*display)["windowMode"].value<std::string>()) {
@@ -349,51 +361,24 @@ namespace crabe::domain {
             collectIgnored(*display, kKnownDisplayKeys, "display", config._ignoredKeys);
         }
 
-        if (const auto* keybinds = root["keybinds"].as_table()) {
-            if (auto value = (*keybinds)["hotReload"].value<std::string>())
-                config._hotReloadKeybind = *value;
-            if (auto value = (*keybinds)["devOverlay"].value<std::string>())
-                config._devOverlayKeybind = *value;
-            collectIgnored(*keybinds, kKnownKeybindKeys, "keybinds", config._ignoredKeys);
-        }
-
-        if (const auto* updates = root["updates"].as_table()) {
-            if (auto value = (*updates)["check"].value<bool>())
-                config._updateCheckEnabled = *value;
-            collectIgnored(*updates, kKnownUpdatesKeys, "updates", config._ignoredKeys);
-        }
-
-        if (const auto* startup = root["startup"].as_table()) {
-            if (auto value = (*startup)["skipLogos"].value<bool>())
-                config._skipStartupLogos = *value;
-            collectIgnored(*startup, kKnownStartupKeys, "startup", config._ignoredKeys);
-        }
-
-        if (const auto* fixes = root["fixes"].as_table()) {
-            if (auto value = (*fixes)["igp_custom_skus"].value<bool>())
-                config._igpCustomSkus = *value;
-            if (auto value = (*fixes)["watch_purecall"].value<bool>())
-                config._watchPureCall = *value;
-            collectIgnored(*fixes, kKnownFixesKeys, "fixes", config._ignoredKeys);
-        }
-
-        if (const auto* vfs = root["vfs"].as_table()) {
-            if (auto value = (*vfs)["loose_over_packed"].value<bool>())
-                config._looseOverPacked = *value;
-            collectIgnored(*vfs, kKnownVfsKeys, "vfs", config._ignoredKeys);
-        }
-
-        if (const auto* audio = root["audio"].as_table()) {
-            if (auto value = (*audio)["fix_music_streams"].value<bool>())
-                config._fixMusicStreams = *value;
-            collectIgnored(*audio, kKnownAudioKeys, "audio", config._ignoredKeys);
-        }
-
-        if (const auto* render = root["render"].as_table()) {
-            if (auto value = (*render)["fix_bone_palette"].value<bool>())
-                config._fixBonePalette = *value;
-            collectIgnored(*render, kKnownRenderKeys, "render", config._ignoredKeys);
-        }
+        parseScalarSection<std::string>(root, "keybinds", kKnownKeybindKeys,
+                                        {{"hotReload", &config._hotReloadKeybind},
+                                         {"devOverlay", &config._devOverlayKeybind}},
+                                        config._ignoredKeys);
+        parseScalarSection<bool>(root, "updates", kKnownUpdatesKeys,
+                                 {{"check", &config._updateCheckEnabled}}, config._ignoredKeys);
+        parseScalarSection<bool>(root, "startup", kKnownStartupKeys,
+                                 {{"skipLogos", &config._skipStartupLogos}}, config._ignoredKeys);
+        parseScalarSection<bool>(root, "fixes", kKnownFixesKeys,
+                                 {{"igp_custom_skus", &config._igpCustomSkus},
+                                  {"watch_purecall", &config._watchPureCall}},
+                                 config._ignoredKeys);
+        parseScalarSection<bool>(root, "vfs", kKnownVfsKeys,
+                                 {{"loose_over_packed", &config._looseOverPacked}}, config._ignoredKeys);
+        parseScalarSection<bool>(root, "audio", kKnownAudioKeys,
+                                 {{"fix_music_streams", &config._fixMusicStreams}}, config._ignoredKeys);
+        parseScalarSection<bool>(root, "render", kKnownRenderKeys,
+                                 {{"fix_bone_palette", &config._fixBonePalette}}, config._ignoredKeys);
 
         if (const auto* plugins = root["plugins"].as_table()) {
             if (auto value = (*plugins)["asi"].value<bool>())

@@ -56,6 +56,123 @@ std::string argText(void* L, int idx)
     return value ? std::string(value) : std::string();
 }
 
+// Reads argument `idx` as a packed 0xAABBGGRR colour, the layout ImGui uses.
+std::uint32_t argColor(void* L, int idx)
+{
+    const double value = crabe::infrastructure::LuaCall::get().argToNumber(L, idx, 0.0);
+    if (value <= 0.0)
+        return 0;
+    if (value >= 4294967295.0)
+        return 0xFFFFFFFFu;
+    return static_cast<std::uint32_t>(static_cast<std::int64_t>(value));
+}
+
+// Reads argument `idx` as a float number, or returns fallback.
+float argFloat(void* L, int idx, double fallback = 0.0)
+{
+    return static_cast<float>(crabe::infrastructure::LuaCall::get().argToNumber(L, idx, fallback));
+}
+
+// Reads argument `idx` as an int number, or returns fallback.
+int argInt(void* L, int idx, double fallback = 0.0)
+{
+    return static_cast<int>(crabe::infrastructure::LuaCall::get().argToNumber(L, idx, fallback));
+}
+
+// Queues a zero-argument DrawOp with no return value.
+template <DrawOp Op>
+int __cdecl luaSimpleOp(void* L)
+{
+    (void)L;
+    DrawCommand command;
+    command.op = Op;
+    recordOnly(std::move(command));
+    return 0;
+}
+
+// Queues a single-text-argument DrawOp (`Text` / `TextDisabled`).
+template <DrawOp Op>
+int __cdecl luaTextOp(void* L)
+{
+    DrawCommand command;
+    command.op = Op;
+    command.text = argText(L, 1);
+    recordOnly(std::move(command));
+    return 0;
+}
+
+// Queues a tab bar or tab item scope and pushes its previous-frame open/selected state.
+template <DrawOp Op, bool Fallback>
+int __cdecl luaTabScopeOp(void* L)
+{
+    DrawCommand command;
+    command.op = Op;
+    command.label = argText(L, 1);
+    command.i0 = argInt(L, 2, 0.0);
+    crabe::infrastructure::LuaCall::get().pushBoolean(
+        L, DrawBuffer::get().recordScope(std::move(command), Fallback));
+    return 1;
+}
+
+// Queues a `(x, y [, cond])` window placement command (`SetNextWindowPos` / `SetNextWindowSize`).
+template <DrawOp Op>
+int __cdecl luaVec2CondOp(void* L)
+{
+    DrawCommand command;
+    command.op = Op;
+    command.f0 = argFloat(L, 1, 0.0);
+    command.f1 = argFloat(L, 2, 0.0);
+    command.i0 = argInt(L, 3, 0.0);
+    recordOnly(std::move(command));
+    return 0;
+}
+
+// Queues a float or integer slider and pushes its current value.
+template <DrawOp Op, bool AsInt>
+int __cdecl luaSliderOp(void* L)
+{
+    crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+    const double value = lua.argToNumber(L, 2, 0.0);
+
+    DrawCommand command;
+    command.op = Op;
+    command.label = argText(L, 1);
+    if constexpr (AsInt)
+        command.i0 = static_cast<int>(value);
+    else
+        command.f0 = static_cast<float>(value);
+    command.f1 = argFloat(L, 3, 0.0);
+    command.f2 = argFloat(L, 4, AsInt ? 100.0 : 1.0);
+
+    WidgetResult result;
+    result.number = value;
+    recordAndRead(std::move(command), result);
+    lua.pushNumber(L, result.number);
+    return 1;
+}
+
+DrawCommand makeQuadShapeCmd(DrawOp op, void* L)
+{
+    DrawCommand command;
+    command.op = op;
+    command.f0 = argFloat(L, 1);
+    command.f1 = argFloat(L, 2);
+    command.f2 = argFloat(L, 3);
+    command.f3 = argFloat(L, 4);
+    command.c0 = argColor(L, 5);
+    return command;
+}
+
+DrawCommand makeWorld3DCmd(DrawOp op, void* L)
+{
+    DrawCommand command;
+    command.op = op;
+    command.f0 = argFloat(L, 1);
+    command.f1 = argFloat(L, 2);
+    command.f2 = argFloat(L, 3);
+    return command;
+}
+
 // Queues an ImGui window and pushes its visibility and close-button state.
 int __cdecl luaBegin(void* L)
 {
@@ -64,16 +181,15 @@ int __cdecl luaBegin(void* L)
     command.op = DrawOp::Begin;
     command.label = argText(L, 1);
 
-    int top = lua.getTop(L);
+    const int top = lua.getTop(L);
     if (top >= 3) {
         command.b0 = lua.argToBoolean(L, 2, true);
-        command.i0 = static_cast<int>(lua.argToNumber(L, 3, 0.0));
+        command.i0 = argInt(L, 3, 0.0);
     } else if (top == 2) {
-        if (lua.isNumber(L, 2)) {
-            command.i0 = static_cast<int>(lua.argToNumber(L, 2, 0.0));
-        } else {
+        if (lua.isNumber(L, 2))
+            command.i0 = argInt(L, 2, 0.0);
+        else
             command.b0 = lua.argToBoolean(L, 2, true);
-        }
     }
 
     WidgetResult result;
@@ -84,47 +200,16 @@ int __cdecl luaBegin(void* L)
     return 2;
 }
 
-// Queues the end of the current ImGui window.
-int __cdecl luaEnd(void* L)
-{
-    (void)L;
-    DrawCommand command;
-    command.op = DrawOp::End;
-    recordOnly(std::move(command));
-    return 0;
-}
-
-// Queues unformatted text in the current ImGui window.
-int __cdecl luaText(void* L)
-{
-    DrawCommand command;
-    command.op = DrawOp::Text;
-    command.text = argText(L, 1);
-    recordOnly(std::move(command));
-    return 0;
-}
-
 // Queues colored text using RGBA float components.
 int __cdecl luaTextColored(void* L)
 {
-    crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
     DrawCommand command;
     command.op = DrawOp::TextColored;
-    command.f0 = static_cast<float>(lua.argToNumber(L, 1, 1.0));
-    command.f1 = static_cast<float>(lua.argToNumber(L, 2, 1.0));
-    command.f2 = static_cast<float>(lua.argToNumber(L, 3, 1.0));
-    command.f3 = static_cast<float>(lua.argToNumber(L, 4, 1.0));
+    command.f0 = argFloat(L, 1, 1.0);
+    command.f1 = argFloat(L, 2, 1.0);
+    command.f2 = argFloat(L, 3, 1.0);
+    command.f3 = argFloat(L, 4, 1.0);
     command.text = argText(L, 5);
-    recordOnly(std::move(command));
-    return 0;
-}
-
-// Queues greyed-out text, used for hints and empty-state messages.
-int __cdecl luaTextDisabled(void* L)
-{
-    DrawCommand command;
-    command.op = DrawOp::TextDisabled;
-    command.text = argText(L, 1);
     recordOnly(std::move(command));
     return 0;
 }
@@ -137,7 +222,7 @@ int __cdecl luaSelectable(void* L)
     command.op = DrawOp::Selectable;
     command.label = argText(L, 1);
     command.b0 = lua.argToBoolean(L, 2, false);
-    command.i0 = static_cast<int>(lua.argToNumber(L, 3, 0.0));
+    command.i0 = argInt(L, 3, 0.0);
 
     WidgetResult result;
     recordAndConsumeFlag(std::move(command), result);
@@ -148,10 +233,9 @@ int __cdecl luaSelectable(void* L)
 // Queues a scroll so that the previous row is brought into view.
 int __cdecl luaSetScrollHereY(void* L)
 {
-    crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
     DrawCommand command;
     command.op = DrawOp::SetScrollHereY;
-    command.f0 = static_cast<float>(lua.argToNumber(L, 1, 0.5));
+    command.f0 = argFloat(L, 1, 0.5);
     recordOnly(std::move(command));
     return 0;
 }
@@ -163,8 +247,8 @@ int __cdecl luaButton(void* L)
     DrawCommand command;
     command.op = DrawOp::Button;
     command.label = argText(L, 1);
-    command.f0 = static_cast<float>(lua.argToNumber(L, 2, 0.0));
-    command.f1 = static_cast<float>(lua.argToNumber(L, 3, 0.0));
+    command.f0 = argFloat(L, 2, 0.0);
+    command.f1 = argFloat(L, 3, 0.0);
 
     WidgetResult result;
     recordAndConsumeFlag(std::move(command), result);
@@ -176,7 +260,7 @@ int __cdecl luaButton(void* L)
 int __cdecl luaCheckbox(void* L)
 {
     crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-    bool value = lua.argToBoolean(L, 2, false);
+    const bool value = lua.argToBoolean(L, 2, false);
 
     DrawCommand command;
     command.op = DrawOp::Checkbox;
@@ -190,51 +274,11 @@ int __cdecl luaCheckbox(void* L)
     return 1;
 }
 
-// Queues a float slider and pushes its value, defaulting to the supplied one.
-int __cdecl luaSliderFloat(void* L)
-{
-    crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-    double value = lua.argToNumber(L, 2, 0.0);
-
-    DrawCommand command;
-    command.op = DrawOp::SliderFloat;
-    command.label = argText(L, 1);
-    command.f0 = static_cast<float>(value);
-    command.f1 = static_cast<float>(lua.argToNumber(L, 3, 0.0));
-    command.f2 = static_cast<float>(lua.argToNumber(L, 4, 1.0));
-
-    WidgetResult result;
-    result.number = value;
-    recordAndRead(std::move(command), result);
-    lua.pushNumber(L, result.number);
-    return 1;
-}
-
-// Queues an integer slider and pushes its value, defaulting to the supplied one.
-int __cdecl luaSliderInt(void* L)
-{
-    crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-    double value = lua.argToNumber(L, 2, 0.0);
-
-    DrawCommand command;
-    command.op = DrawOp::SliderInt;
-    command.label = argText(L, 1);
-    command.i0 = static_cast<int>(value);
-    command.f1 = static_cast<float>(lua.argToNumber(L, 3, 0.0));
-    command.f2 = static_cast<float>(lua.argToNumber(L, 4, 100.0));
-
-    WidgetResult result;
-    result.number = value;
-    recordAndRead(std::move(command), result);
-    lua.pushNumber(L, result.number);
-    return 1;
-}
-
 // Queues a text input and pushes its buffer plus a changed flag.
 int __cdecl luaInputText(void* L)
 {
     crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-    std::string value = argText(L, 2);
+    const std::string value = argText(L, 2);
 
     auto maxLen = static_cast<std::size_t>(lua.argToNumber(L, 3, 256.0));
     if (maxLen < 1)
@@ -259,31 +303,10 @@ int __cdecl luaInputText(void* L)
 // Queues placement of the next widget on the current line.
 int __cdecl luaSameLine(void* L)
 {
-    crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
     DrawCommand command;
     command.op = DrawOp::SameLine;
-    command.f0 = static_cast<float>(lua.argToNumber(L, 1, 0.0));
-    command.f1 = static_cast<float>(lua.argToNumber(L, 2, -1.0));
-    recordOnly(std::move(command));
-    return 0;
-}
-
-// Queues a horizontal separator line.
-int __cdecl luaSeparator(void* L)
-{
-    (void)L;
-    DrawCommand command;
-    command.op = DrawOp::Separator;
-    recordOnly(std::move(command));
-    return 0;
-}
-
-// Queues vertical spacing before the next widget.
-int __cdecl luaSpacing(void* L)
-{
-    (void)L;
-    DrawCommand command;
-    command.op = DrawOp::Spacing;
+    command.f0 = argFloat(L, 1, 0.0);
+    command.f1 = argFloat(L, 2, -1.0);
     recordOnly(std::move(command));
     return 0;
 }
@@ -295,10 +318,10 @@ int __cdecl luaBeginChild(void* L)
     DrawCommand command;
     command.op = DrawOp::BeginChild;
     command.label = argText(L, 1);
-    command.f0 = static_cast<float>(lua.argToNumber(L, 2, 0.0));
-    command.f1 = static_cast<float>(lua.argToNumber(L, 3, 0.0));
+    command.f0 = argFloat(L, 2, 0.0);
+    command.f1 = argFloat(L, 3, 0.0);
     command.b0 = lua.argToBoolean(L, 4, false);
-    command.i0 = static_cast<int>(lua.argToNumber(L, 5, 0.0));
+    command.i0 = argInt(L, 5, 0.0);
 
     WidgetResult result;
     result.flag = true;
@@ -307,97 +330,13 @@ int __cdecl luaBeginChild(void* L)
     return 1;
 }
 
-// Queues the end of the current scrolling child region.
-int __cdecl luaEndChild(void* L)
-{
-    (void)L;
-    DrawCommand command;
-    command.op = DrawOp::EndChild;
-    recordOnly(std::move(command));
-    return 0;
-}
-
-// Queues a tab bar and pushes whether it was opened.
-int __cdecl luaBeginTabBar(void* L)
-{
-    crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-    DrawCommand command;
-    command.op = DrawOp::BeginTabBar;
-    command.label = argText(L, 1);
-    command.i0 = static_cast<int>(lua.argToNumber(L, 2, 0.0));
-
-    bool opened = DrawBuffer::get().recordScope(std::move(command), true);
-    lua.pushBoolean(L, opened);
-    return 1;
-}
-
-// Queues the end of the current tab bar.
-int __cdecl luaEndTabBar(void* L)
-{
-    (void)L;
-    DrawCommand command;
-    command.op = DrawOp::EndTabBar;
-    recordOnly(std::move(command));
-    return 0;
-}
-
-// Queues a tab and pushes whether it is the selected one.
-int __cdecl luaBeginTabItem(void* L)
-{
-    crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-    DrawCommand command;
-    command.op = DrawOp::BeginTabItem;
-    command.label = argText(L, 1);
-    command.i0 = static_cast<int>(lua.argToNumber(L, 2, 0.0));
-
-    bool selected = DrawBuffer::get().recordScope(std::move(command), false);
-    lua.pushBoolean(L, selected);
-    return 1;
-}
-
-// Queues the end of the current tab.
-int __cdecl luaEndTabItem(void* L)
-{
-    (void)L;
-    DrawCommand command;
-    command.op = DrawOp::EndTabItem;
-    recordOnly(std::move(command));
-    return 0;
-}
-
-// Queues the position of the next created window.
-int __cdecl luaSetNextWindowPos(void* L)
-{
-    crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-    DrawCommand command;
-    command.op = DrawOp::SetNextWindowPos;
-    command.f0 = static_cast<float>(lua.argToNumber(L, 1, 0.0));
-    command.f1 = static_cast<float>(lua.argToNumber(L, 2, 0.0));
-    command.i0 = static_cast<int>(lua.argToNumber(L, 3, 0.0));
-    recordOnly(std::move(command));
-    return 0;
-}
-
-// Queues the size of the next created window.
-int __cdecl luaSetNextWindowSize(void* L)
-{
-    crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-    DrawCommand command;
-    command.op = DrawOp::SetNextWindowSize;
-    command.f0 = static_cast<float>(lua.argToNumber(L, 1, 0.0));
-    command.f1 = static_cast<float>(lua.argToNumber(L, 2, 0.0));
-    command.i0 = static_cast<int>(lua.argToNumber(L, 3, 0.0));
-    recordOnly(std::move(command));
-    return 0;
-}
-
 // Queues a click test against the previously queued widget.
 int __cdecl luaIsItemClicked(void* L)
 {
     crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
     DrawCommand command;
     command.op = DrawOp::IsItemClicked;
-    command.i0 = static_cast<int>(lua.argToNumber(L, 1, 0.0));
+    command.i0 = argInt(L, 1, 0.0);
 
     WidgetResult result;
     recordAndConsumeFlag(std::move(command), result);
@@ -405,61 +344,30 @@ int __cdecl luaIsItemClicked(void* L)
     return 1;
 }
 
-// Reads argument `idx` as a packed 0xAABBGGRR colour, the layout ImGui uses.
-std::uint32_t argColor(void* L, int idx)
-{
-    double value = crabe::infrastructure::LuaCall::get().argToNumber(L, idx, 0.0);
-    if (value <= 0.0)
-        return 0;
-    if (value >= 4294967295.0)
-        return 0xFFFFFFFFu;
-    return static_cast<std::uint32_t>(static_cast<std::int64_t>(value));
-}
-
-// Reads argument `idx` as a float number, or returns fallback.
-float argFloat(void* L, int idx, double fallback = 0.0)
-{
-    return static_cast<float>(crabe::infrastructure::LuaCall::get().argToNumber(L, idx, fallback));
-}
-
 // Queues keyboard focus for the next widget, or `offset` widgets further on.
 int __cdecl luaSetKeyboardFocusHere(void* L)
 {
     DrawCommand command;
     command.op = DrawOp::SetKeyboardFocusHere;
-    command.i0 = static_cast<int>(argFloat(L, 1));
+    command.i0 = argInt(L, 1);
     recordOnly(std::move(command));
     return 0;
 }
 
-// DrawRect(x, y, w, h, color [, rounding [, thickness]]): filled, or an
-// outline when thickness is above zero. Drawn behind every ImGui window.
+// DrawRect(x, y, w, h, color [, rounding [, thickness]]).
 int __cdecl luaDrawRect(void* L)
 {
-    DrawCommand command;
-    command.op = DrawOp::ShapeRect;
-    command.f0 = argFloat(L, 1);
-    command.f1 = argFloat(L, 2);
-    command.f2 = argFloat(L, 3);
-    command.f3 = argFloat(L, 4);
-    command.c0 = argColor(L, 5);
+    DrawCommand command = makeQuadShapeCmd(DrawOp::ShapeRect, L);
     command.f4 = argFloat(L, 6);
-    command.i0 = static_cast<int>(argFloat(L, 7));
+    command.i0 = argInt(L, 7);
     recordOnly(std::move(command));
     return 0;
 }
 
-// DrawGradient(x, y, w, h, colorA, colorB [, horizontal]): colorA at the top
-// (or the left edge when horizontal) fading into colorB.
+// DrawGradient(x, y, w, h, colorA, colorB [, horizontal]).
 int __cdecl luaDrawGradient(void* L)
 {
-    DrawCommand command;
-    command.op = DrawOp::ShapeGradient;
-    command.f0 = argFloat(L, 1);
-    command.f1 = argFloat(L, 2);
-    command.f2 = argFloat(L, 3);
-    command.f3 = argFloat(L, 4);
-    command.c0 = argColor(L, 5);
+    DrawCommand command = makeQuadShapeCmd(DrawOp::ShapeGradient, L);
     command.c1 = argColor(L, 6);
     command.b0 = crabe::infrastructure::LuaCall::get().argToBoolean(L, 7, false);
     recordOnly(std::move(command));
@@ -469,13 +377,7 @@ int __cdecl luaDrawGradient(void* L)
 // DrawLine(x1, y1, x2, y2, color [, thickness]).
 int __cdecl luaDrawLine(void* L)
 {
-    DrawCommand command;
-    command.op = DrawOp::ShapeLine;
-    command.f0 = argFloat(L, 1);
-    command.f1 = argFloat(L, 2);
-    command.f2 = argFloat(L, 3);
-    command.f3 = argFloat(L, 4);
-    command.c0 = argColor(L, 5);
+    DrawCommand command = makeQuadShapeCmd(DrawOp::ShapeLine, L);
     command.f4 = argFloat(L, 6, 1.0);
     recordOnly(std::move(command));
     return 0;
@@ -484,11 +386,7 @@ int __cdecl luaDrawLine(void* L)
 // DrawCircle(x, y, radius, color [, thickness]): filled unless thickness > 0.
 int __cdecl luaDrawCircle(void* L)
 {
-    DrawCommand command;
-    command.op = DrawOp::ShapeCircle;
-    command.f0 = argFloat(L, 1);
-    command.f1 = argFloat(L, 2);
-    command.f2 = argFloat(L, 3);
+    DrawCommand command = makeWorld3DCmd(DrawOp::ShapeCircle, L);
     command.c0 = argColor(L, 4);
     command.f4 = argFloat(L, 5);
     recordOnly(std::move(command));
@@ -496,7 +394,6 @@ int __cdecl luaDrawCircle(void* L)
 }
 
 // DrawText(x, y, text, color [, size [, font [, align [, width [, shadow]]]]]).
-// font: 0 default, 1 body, 2 display. align: 0 left, 1 centre, 2 right inside width.
 int __cdecl luaDrawText(void* L)
 {
     DrawCommand command;
@@ -506,17 +403,15 @@ int __cdecl luaDrawText(void* L)
     command.text = argText(L, 3);
     command.c0 = argColor(L, 4);
     command.f3 = argFloat(L, 5);
-    command.i1 = static_cast<int>(argFloat(L, 6));
-    command.i0 = static_cast<int>(argFloat(L, 7));
+    command.i1 = argInt(L, 6);
+    command.i0 = argInt(L, 7);
     command.f2 = argFloat(L, 8);
     command.c1 = argColor(L, 9);
     recordOnly(std::move(command));
     return 0;
 }
 
-// DrawImage(path, x, y, w, h [, tint]): an image file (PNG, JPEG, BMP...) read
-// from a path relative to the game folder, stretched over the box. The tint is
-// a packed colour multiplied into every pixel; white, the default, leaves it as is.
+// DrawImage(path, x, y, w, h [, tint]).
 int __cdecl luaDrawImage(void* L)
 {
     crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
@@ -532,41 +427,31 @@ int __cdecl luaDrawImage(void* L)
     return 0;
 }
 
-// DrawLine3D(x1, y1, z1, x2, y2, z2, color [, thickness [, playerId]]):
-// projected inside Present using the active camera ViewProjection matrix.
+// DrawLine3D(x1, y1, z1, x2, y2, z2, color [, thickness [, playerId]]).
 int __cdecl luaDrawLine3D(void* L)
 {
-    DrawCommand command;
-    command.op = DrawOp::ShapeLine3D;
-    command.f0 = argFloat(L, 1);
-    command.f1 = argFloat(L, 2);
-    command.f2 = argFloat(L, 3);
+    DrawCommand command = makeWorld3DCmd(DrawOp::ShapeLine3D, L);
     command.f3 = argFloat(L, 4);
     command.f4 = argFloat(L, 5);
     command.f5 = argFloat(L, 6);
     command.c0 = argColor(L, 7);
     command.f6 = argFloat(L, 8, 1.5);
-    command.i0 = static_cast<int>(argFloat(L, 9, 0.0));
+    command.i0 = argInt(L, 9, 0.0);
     recordOnly(std::move(command));
     return 0;
 }
 
-// DrawMarker3D(x, y, z, label, color [, size [, font [, shadow [, playerId]]]]):
-// world-space crosshair + pill-backed label projected inside Present.
+// DrawMarker3D(x, y, z, label, color [, size [, font [, shadow [, playerId]]]]).
 int __cdecl luaDrawMarker3D(void* L)
 {
     crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-    DrawCommand command;
-    command.op = DrawOp::ShapeMarker3D;
-    command.f0 = argFloat(L, 1);
-    command.f1 = argFloat(L, 2);
-    command.f2 = argFloat(L, 3);
+    DrawCommand command = makeWorld3DCmd(DrawOp::ShapeMarker3D, L);
     command.text = argText(L, 4);
     command.c0 = argColor(L, 5);
     command.f3 = argFloat(L, 6, 16.0);
-    command.i1 = static_cast<int>(argFloat(L, 7, 1.0));
+    command.i1 = argInt(L, 7, 1.0);
     command.c1 = lua.getTop(L) >= 8 ? argColor(L, 8) : 0xEE000000u;
-    command.i0 = static_cast<int>(argFloat(L, 9, 0.0));
+    command.i0 = argInt(L, 9, 0.0);
     recordOnly(std::move(command));
     return 0;
 }
@@ -574,17 +459,13 @@ int __cdecl luaDrawMarker3D(void* L)
 // DrawSphere3D(cx, cy, cz, radius, color [, segments [, label [, thickness [, playerId]]]]).
 int __cdecl luaDrawSphere3D(void* L)
 {
-    DrawCommand command;
-    command.op = DrawOp::ShapeSphere3D;
-    command.f0 = argFloat(L, 1);
-    command.f1 = argFloat(L, 2);
-    command.f2 = argFloat(L, 3);
+    DrawCommand command = makeWorld3DCmd(DrawOp::ShapeSphere3D, L);
     command.f3 = argFloat(L, 4, 1.0);
     command.c0 = argColor(L, 5);
-    command.i1 = static_cast<int>(argFloat(L, 6, 16.0));
+    command.i1 = argInt(L, 6, 16.0);
     command.text = argText(L, 7);
     command.f4 = argFloat(L, 8, 1.2);
-    command.i0 = static_cast<int>(argFloat(L, 9, 0.0));
+    command.i0 = argInt(L, 9, 0.0);
     recordOnly(std::move(command));
     return 0;
 }
@@ -592,18 +473,14 @@ int __cdecl luaDrawSphere3D(void* L)
 // DrawBox3D(cx, cy, cz, hx, hy, hz, color [, label [, thickness [, playerId]]]).
 int __cdecl luaDrawBox3D(void* L)
 {
-    DrawCommand command;
-    command.op = DrawOp::ShapeBox3D;
-    command.f0 = argFloat(L, 1);
-    command.f1 = argFloat(L, 2);
-    command.f2 = argFloat(L, 3);
+    DrawCommand command = makeWorld3DCmd(DrawOp::ShapeBox3D, L);
     command.f3 = argFloat(L, 4);
     command.f4 = argFloat(L, 5);
     command.f5 = argFloat(L, 6);
     command.c0 = argColor(L, 7);
     command.text = argText(L, 8);
     command.f6 = argFloat(L, 9, 1.2);
-    command.i0 = static_cast<int>(argFloat(L, 10, 0.0));
+    command.i0 = argInt(L, 10, 0.0);
     recordOnly(std::move(command));
     return 0;
 }
@@ -625,9 +502,8 @@ int __cdecl luaGetDisplaySize(void* L)
 // Registers all ImGui bindings to global ImGui and Crabe.ImGui tables.
 void ImGuiBindings::registerBindings(void* L)
 {
-    if (!L) {
+    if (!L)
         return;
-    }
     crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
     lua.runSnippet(L, "ImGui = ImGui or {}; Crabe = Crabe or {}; Crabe.ImGui = ImGui;");
 
@@ -638,28 +514,28 @@ void ImGuiBindings::registerBindings(void* L)
 
     static constexpr Entry kEntries[] = {
         { "Begin", &luaBegin },
-        { "End", &luaEnd },
-        { "Text", &luaText },
+        { "End", &luaSimpleOp<DrawOp::End> },
+        { "Text", &luaTextOp<DrawOp::Text> },
         { "TextColored", &luaTextColored },
-        { "TextDisabled", &luaTextDisabled },
+        { "TextDisabled", &luaTextOp<DrawOp::TextDisabled> },
         { "Button", &luaButton },
         { "Selectable", &luaSelectable },
         { "SetScrollHereY", &luaSetScrollHereY },
         { "Checkbox", &luaCheckbox },
-        { "SliderFloat", &luaSliderFloat },
-        { "SliderInt", &luaSliderInt },
+        { "SliderFloat", &luaSliderOp<DrawOp::SliderFloat, false> },
+        { "SliderInt", &luaSliderOp<DrawOp::SliderInt, true> },
         { "InputText", &luaInputText },
         { "SameLine", &luaSameLine },
-        { "Separator", &luaSeparator },
-        { "Spacing", &luaSpacing },
+        { "Separator", &luaSimpleOp<DrawOp::Separator> },
+        { "Spacing", &luaSimpleOp<DrawOp::Spacing> },
         { "BeginChild", &luaBeginChild },
-        { "EndChild", &luaEndChild },
-        { "BeginTabBar", &luaBeginTabBar },
-        { "EndTabBar", &luaEndTabBar },
-        { "BeginTabItem", &luaBeginTabItem },
-        { "EndTabItem", &luaEndTabItem },
-        { "SetNextWindowPos", &luaSetNextWindowPos },
-        { "SetNextWindowSize", &luaSetNextWindowSize },
+        { "EndChild", &luaSimpleOp<DrawOp::EndChild> },
+        { "BeginTabBar", &luaTabScopeOp<DrawOp::BeginTabBar, true> },
+        { "EndTabBar", &luaSimpleOp<DrawOp::EndTabBar> },
+        { "BeginTabItem", &luaTabScopeOp<DrawOp::BeginTabItem, false> },
+        { "EndTabItem", &luaSimpleOp<DrawOp::EndTabItem> },
+        { "SetNextWindowPos", &luaVec2CondOp<DrawOp::SetNextWindowPos> },
+        { "SetNextWindowSize", &luaVec2CondOp<DrawOp::SetNextWindowSize> },
         { "IsItemClicked", &luaIsItemClicked },
         { "SetKeyboardFocusHere", &luaSetKeyboardFocusHere },
         { "DrawRect", &luaDrawRect },

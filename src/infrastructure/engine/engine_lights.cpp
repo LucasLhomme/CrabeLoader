@@ -175,26 +175,33 @@ void EngineLights::bumpLightingRevision() const
     }
 }
 
-bool EngineLights::setIntensity(const std::string& nodeName, float intensity)
+template <typename Fn>
+bool EngineLights::withLightNode(const std::string& nodeName, const char* context, Fn&& fn) const
 {
-    resolveOnce();
-    if (!_setIntensity || nodeName.empty() || !std::isfinite(intensity))
-        return false;
-
     bool ok = false;
     const bool completed = CrashHandler::runGuarded(
         [&] {
             void* nodeSlot = nullptr;
             std::uintptr_t vtableRva = 0;
             SceneNodeRefGuard guard(&nodeSlot, reinterpret_cast<ReleaseRefCountedFn>(_releaseRefCounted));
-            void* light = findAndValidateLight(nodeName, vtableRva, &nodeSlot);
-            if (!light)
-                return;
-            reinterpret_cast<SetFloatFn>(_setIntensity)(light, intensity);
-            ok = true;
+            if (void* light = findAndValidateLight(nodeName, vtableRva, &nodeSlot)) {
+                fn(light, static_cast<std::uint32_t>(vtableRva));
+                ok = true;
+            }
         },
-        "EngineLights::setIntensity");
+        context);
     return completed && ok;
+}
+
+bool EngineLights::setIntensity(const std::string& nodeName, float intensity)
+{
+    resolveOnce();
+    if (!_setIntensity || nodeName.empty() || !std::isfinite(intensity))
+        return false;
+
+    return withLightNode(nodeName, "EngineLights::setIntensity", [&](void* light, std::uint32_t) {
+        reinterpret_cast<SetFloatFn>(_setIntensity)(light, intensity);
+    });
 }
 
 bool EngineLights::setColor(const std::string& nodeName, float r, float g, float b, bool isLinear)
@@ -205,24 +212,13 @@ bool EngineLights::setColor(const std::string& nodeName, float r, float g, float
         return false;
     }
 
-    bool ok = false;
-    const bool completed = CrashHandler::runGuarded(
-        [&] {
-            void* nodeSlot = nullptr;
-            std::uintptr_t vtableRva = 0;
-            SceneNodeRefGuard guard(&nodeSlot, reinterpret_cast<ReleaseRefCountedFn>(_releaseRefCounted));
-            void* light = findAndValidateLight(nodeName, vtableRva, &nodeSlot);
-            if (!light)
-                return;
-            const auto lightAddr = reinterpret_cast<std::uintptr_t>(light);
-            *reinterpret_cast<float*>(lightAddr + kOffsetColorR) = isLinear ? r : lights_detail::srgbToLinear(r);
-            *reinterpret_cast<float*>(lightAddr + kOffsetColorG) = isLinear ? g : lights_detail::srgbToLinear(g);
-            *reinterpret_cast<float*>(lightAddr + kOffsetColorB) = isLinear ? b : lights_detail::srgbToLinear(b);
-            bumpLightingRevision();
-            ok = true;
-        },
-        "EngineLights::setColor");
-    return completed && ok;
+    return withLightNode(nodeName, "EngineLights::setColor", [&](void* light, std::uint32_t) {
+        const auto lightAddr = reinterpret_cast<std::uintptr_t>(light);
+        *reinterpret_cast<float*>(lightAddr + kOffsetColorR) = isLinear ? r : lights_detail::srgbToLinear(r);
+        *reinterpret_cast<float*>(lightAddr + kOffsetColorG) = isLinear ? g : lights_detail::srgbToLinear(g);
+        *reinterpret_cast<float*>(lightAddr + kOffsetColorB) = isLinear ? b : lights_detail::srgbToLinear(b);
+        bumpLightingRevision();
+    });
 }
 
 bool EngineLights::setFalloffRadius(const std::string& nodeName, float radius)
@@ -231,21 +227,10 @@ bool EngineLights::setFalloffRadius(const std::string& nodeName, float radius)
     if (!_setFalloffRadius || nodeName.empty() || !std::isfinite(radius) || radius < 0.0f)
         return false;
 
-    bool ok = false;
-    const bool completed = CrashHandler::runGuarded(
-        [&] {
-            void* nodeSlot = nullptr;
-            std::uintptr_t vtableRva = 0;
-            SceneNodeRefGuard guard(&nodeSlot, reinterpret_cast<ReleaseRefCountedFn>(_releaseRefCounted));
-            void* light = findAndValidateLight(nodeName, vtableRva, &nodeSlot);
-            if (!light)
-                return;
-            reinterpret_cast<SetFloatFn>(_setFalloffRadius)(light, radius);
-            bumpLightingRevision();
-            ok = true;
-        },
-        "EngineLights::setFalloffRadius");
-    return completed && ok;
+    return withLightNode(nodeName, "EngineLights::setFalloffRadius", [&](void* light, std::uint32_t) {
+        reinterpret_cast<SetFloatFn>(_setFalloffRadius)(light, radius);
+        bumpLightingRevision();
+    });
 }
 
 std::optional<LightInfo> EngineLights::getLightInfo(const std::string& nodeName, bool asLinear)
@@ -255,29 +240,23 @@ std::optional<LightInfo> EngineLights::getLightInfo(const std::string& nodeName,
         return std::nullopt;
 
     std::optional<LightInfo> result;
-    const bool completed = CrashHandler::runGuarded(
-        [&] {
-            void* nodeSlot = nullptr;
-            std::uintptr_t vtableRva = 0;
-            SceneNodeRefGuard guard(&nodeSlot, reinterpret_cast<ReleaseRefCountedFn>(_releaseRefCounted));
-            void* light = findAndValidateLight(nodeName, vtableRva, &nodeSlot);
-            if (!light)
-                return;
+    if (!withLightNode(nodeName, "EngineLights::getLightInfo", [&](void* light, std::uint32_t vtableRva) {
             const auto lightAddr = reinterpret_cast<std::uintptr_t>(light);
             const float linR = *reinterpret_cast<const float*>(lightAddr + kOffsetColorR);
             const float linG = *reinterpret_cast<const float*>(lightAddr + kOffsetColorG);
             const float linB = *reinterpret_cast<const float*>(lightAddr + kOffsetColorB);
-            LightInfo info;
-            info.intensity = *reinterpret_cast<const float*>(lightAddr + kOffsetIntensity);
-            info.r = asLinear ? linR : lights_detail::linearToSrgb(linR);
-            info.g = asLinear ? linG : lights_detail::linearToSrgb(linG);
-            info.b = asLinear ? linB : lights_detail::linearToSrgb(linB);
-            info.falloffRadius = *reinterpret_cast<const float*>(lightAddr + kOffsetFalloffRadius);
-            info.vtableRva = static_cast<std::uint32_t>(vtableRva);
-            result = info;
-        },
-        "EngineLights::getLightInfo");
-    return completed ? result : std::nullopt;
+            result = LightInfo{
+                .intensity = *reinterpret_cast<const float*>(lightAddr + kOffsetIntensity),
+                .r = asLinear ? linR : lights_detail::linearToSrgb(linR),
+                .g = asLinear ? linG : lights_detail::linearToSrgb(linG),
+                .b = asLinear ? linB : lights_detail::linearToSrgb(linB),
+                .falloffRadius = *reinterpret_cast<const float*>(lightAddr + kOffsetFalloffRadius),
+                .vtableRva = vtableRva,
+            };
+        })) {
+        return std::nullopt;
+    }
+    return result;
 }
 
 } // namespace crabe::infrastructure

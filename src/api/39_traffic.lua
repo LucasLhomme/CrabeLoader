@@ -22,86 +22,17 @@ Traffic._state = Traffic._state or {
     inspectorInstalled = false,
 }
 
-local function callScriptNative(name, ...)
-    if type(Crabe._callNative) ~= "function" then
-        return false, nil
-    end
-    local results = { pcall(Crabe._callNative, name, ...) }
-    if not results[1] or results[2] ~= true then
-        return false, nil
-    end
-    return true, unpack(results, 3)
-end
-
-local function normalizePoint(pos, y, z)
-    if type(pos) == "table" then
-        return tonumber(pos.x or pos[1]) or 0,
-               tonumber(pos.y or pos[2]) or 0,
-               tonumber(pos.z or pos[3]) or 0
-    end
-    return tonumber(pos) or 0, tonumber(y) or 0, tonumber(z) or 0
-end
-
-local function normalizeLanes(def)
-    local raw = {}
-    if type(def.lanes) == "table" and #def.lanes > 0 then
-        for _, lane in ipairs(def.lanes) do
-            if type(lane) == "table" and #lane > 0 then
-                raw[#raw + 1] = lane
-            end
-        end
-    elseif type(def.waypoints) == "table" and #def.waypoints > 0 then
-        raw[1] = def.waypoints
-    end
-
-    local out = {}
-    for li, lane in ipairs(raw) do
-        local norm = {}
-        for wi, wp in ipairs(lane) do
-            local x, y, z = normalizePoint(wp)
-            norm[wi] = { x = x, y = y, z = z }
-        end
-        out[li] = norm
-    end
-    return out
-end
-
-local function normalizeModels(def)
-    local out = {}
-    if type(def.models) == "table" and #def.models > 0 then
-        for _, m in ipairs(def.models) do
-            if type(m) == "string" and m ~= "" then
-                out[#out + 1] = m
-            end
-        end
-    elseif type(def.model) == "string" and def.model ~= "" then
-        out[1] = def.model
-    end
-    return out
-end
-
-local function currentTime()
-    if type(os) == "table" and type(os.clock) == "function" then
-        return os.clock()
-    end
-    return 0
-end
-
-local function playerPos()
-    if type(Game.GetAvatarHandle) ~= "function" or type(Game.ActorPosition) ~= "function" then
-        return nil
-    end
-    local okH, handle = pcall(Game.GetAvatarHandle)
-    if not okH or type(handle) ~= "number" or handle == 0 then return nil end
-    local okP, x, y, z = pcall(Game.ActorPosition, handle)
-    if not okP or not x then return nil end
-    return x, y, z, handle
-end
-
-local function distSq3(ax, ay, az, bx, by, bz)
-    local dx, dy, dz = ax - bx, ay - by, az - bz
-    return dx * dx + dy * dy + dz * dz
-end
+local Util = Crabe._util
+local callScriptNative = Util.callScriptNative
+local normalizeModels = Util.normalizeModels
+local isValidHandle = Util.isValidHandle
+local requireName = Util.requireName
+local actorPos = Util.actorPos
+local function normalizeLanes(def) return Util.normalizePointLists(def.lanes, def.waypoints) end
+local function currentTime() return Util.currentTime(0) end
+local playerPos = Util.playerPos
+local distSq3 = Util.distSq3
+local advanceVehicleIndex = Util.advanceWaypoint
 
 local function wrapAngle(a)
     local twoPi = math.pi * 2
@@ -292,73 +223,66 @@ local function sampleSmoothRoute(sRoute, dist, dir)
 end
 
 local function countGlobalActive()
-    local total = 0
-    for _, name in ipairs(Traffic._state.order) do
-        local lane = Traffic._state.lanes[name]
-        if lane then
-            total = total + lane.activeCount
-        end
-    end
-    return total
+    return Util.countActive(Traffic._state.order, Traffic._state.lanes)
 end
 
 --------------------------------------------------------------------------------
 -- Verified Script VM Native Wrappers (TrafficActor_Recycle / Vehicle_*)
 --------------------------------------------------------------------------------
 
--- Recycles a native TrafficQuarterback actor (0x67b2f0 -> TrafficActorBase).
-function Game.TrafficRecycleActor(handle)
-    if type(handle) ~= "number" or handle == 0 then return false end
-    return (callScriptNative("TrafficActor_Recycle", handle))
+local function wrapHandleAction(nativeName)
+    return function(handle)
+        if not isValidHandle(handle) then return false end
+        return (callScriptNative(nativeName, handle))
+    end
 end
+
+local function wrapHandleIdQuery(nativeName)
+    return function(handle)
+        if not isValidHandle(handle) then return nil end
+        local ok, res = callScriptNative(nativeName, handle)
+        if not ok or not isValidHandle(res) then return nil end
+        return res
+    end
+end
+
+local function wrapHandleVec3Query(nativeName)
+    return function(handle)
+        if not isValidHandle(handle) then return nil end
+        local ok, x, y, z = callScriptNative(nativeName, handle)
+        if not ok or x == nil then return nil end
+        return x, y, z
+    end
+end
+
+-- Recycles a native TrafficQuarterback actor (0x67b2f0 -> TrafficActorBase).
+Game.TrafficRecycleActor = wrapHandleAction("TrafficActor_Recycle")
 
 -- Returns the vehicle actor handle currently driven by driverHandle, or nil.
-function Game.GetVehicleFromDriver(driverHandle)
-    if type(driverHandle) ~= "number" or driverHandle == 0 then return nil end
-    local ok, veh = callScriptNative("GetVehicleFromDriver", driverHandle)
-    if not ok or type(veh) ~= "number" or veh == 0 then return nil end
-    return veh
-end
+Game.GetVehicleFromDriver = wrapHandleIdQuery("GetVehicleFromDriver")
 
 -- Returns the driver actor handle of vehicleHandle, or nil.
-function Game.GetVehicleDriver(vehicleHandle)
-    if type(vehicleHandle) ~= "number" or vehicleHandle == 0 then return nil end
-    local ok, drv = callScriptNative("BulletVehicle_GetDriver", vehicleHandle)
-    if not ok or type(drv) ~= "number" or drv == 0 then return nil end
-    return drv
-end
+Game.GetVehicleDriver = wrapHandleIdQuery("BulletVehicle_GetDriver")
 
 -- Enables or disables a BulletVehicle actor.
 function Game.SetVehicleEnabled(vehicleHandle, enabled)
-    if type(vehicleHandle) ~= "number" or vehicleHandle == 0 then return false end
+    if not isValidHandle(vehicleHandle) then return false end
     return (callScriptNative("BulletVehicle_EnableVehicle", vehicleHandle, enabled == true))
 end
 
 -- Applies BulletVehicle_ForcePull impulse/factor to a vehicle actor.
 function Game.VehicleForcePull(vehicleHandle, force)
-    if type(vehicleHandle) ~= "number" or vehicleHandle == 0 then return false end
+    if not isValidHandle(vehicleHandle) then return false end
     return (callScriptNative("BulletVehicle_ForcePull", vehicleHandle, tonumber(force) or 1.0))
 end
 
--- Returns forward direction vector (fx, fy, fz) of a vehicle, or nil.
-function Game.GetVehicleFwdDirection(vehicleHandle)
-    if type(vehicleHandle) ~= "number" or vehicleHandle == 0 then return nil end
-    local ok, fx, fy, fz = callScriptNative("Vehicle_GetFwdDirection", vehicleHandle)
-    if not ok or fx == nil then return nil end
-    return fx, fy, fz
-end
-
--- Returns up direction vector (ux, uy, uz) of a vehicle, or nil.
-function Game.GetVehicleUpDirection(vehicleHandle)
-    if type(vehicleHandle) ~= "number" or vehicleHandle == 0 then return nil end
-    local ok, ux, uy, uz = callScriptNative("Vehicle_GetUpDirection", vehicleHandle)
-    if not ok or ux == nil then return nil end
-    return ux, uy, uz
-end
+-- Returns forward or up direction vector of a vehicle, or nil.
+Game.GetVehicleFwdDirection = wrapHandleVec3Query("Vehicle_GetFwdDirection")
+Game.GetVehicleUpDirection = wrapHandleVec3Query("Vehicle_GetUpDirection")
 
 -- Returns passenger count for a vehicle, or 0.
 function Game.GetVehicleNumPassengers(vehicleHandle)
-    if type(vehicleHandle) ~= "number" or vehicleHandle == 0 then return 0 end
+    if not isValidHandle(vehicleHandle) then return 0 end
     local ok, count = callScriptNative("Vehicle_GetNumPassengers", vehicleHandle)
     if not ok or type(count) ~= "number" then return 0 end
     return count
@@ -366,36 +290,28 @@ end
 
 -- Returns whether a vehicle is currently drifting.
 function Game.IsVehicleDrifting(vehicleHandle)
-    if type(vehicleHandle) ~= "number" or vehicleHandle == 0 then return false end
+    if not isValidHandle(vehicleHandle) then return false end
     local ok, res = callScriptNative("Vehicle_IsDrifting", vehicleHandle)
     return ok and (res == true or res == 1)
 end
 
 -- Plays or stops vehicle radio/music cues.
-function Game.PlayVehicleMusic(vehicleHandle)
-    if type(vehicleHandle) ~= "number" or vehicleHandle == 0 then return false end
-    return (callScriptNative("PlayVehicleMusic", vehicleHandle))
-end
-
-function Game.StopVehicleMusic(vehicleHandle)
-    if type(vehicleHandle) ~= "number" or vehicleHandle == 0 then return false end
-    return (callScriptNative("StopVehicleMusic", vehicleHandle))
-end
+Game.PlayVehicleMusic = wrapHandleAction("PlayVehicleMusic")
+Game.StopVehicleMusic = wrapHandleAction("StopVehicleMusic")
 
 -- Sends a named actor message via Script VM SendMessageToActor (0x28DFA0).
 -- Note: LIFO pop order in the engine expects (msgName, dataInt32, toHandle).
 function Game.SendMessageToActor(msgName, toHandle, data)
-    if type(msgName) ~= "string" or msgName == "" then return false end
-    if type(toHandle) ~= "number" or toHandle == 0 then return false end
+    if type(msgName) ~= "string" or msgName == "" or not isValidHandle(toHandle) then return false end
     return (callScriptNative("SendMessageToActor", msgName, tonumber(data) or 0, toHandle))
 end
 
 -- Sends a named actor message with a source actor via SendMessageToActorFromActor (0x28DFF0).
 -- Note: LIFO pop order in the engine expects (msgName, dataInt32, toHandle, fromHandle).
 function Game.SendMessageToActorFromActor(msgName, toHandle, fromHandle, data)
-    if type(msgName) ~= "string" or msgName == "" then return false end
-    if type(toHandle) ~= "number" or toHandle == 0 then return false end
-    if type(fromHandle) ~= "number" or fromHandle == 0 then return false end
+    if type(msgName) ~= "string" or msgName == "" or not isValidHandle(toHandle) or not isValidHandle(fromHandle) then
+        return false
+    end
     return (callScriptNative("SendMessageToActorFromActor", msgName, tonumber(data) or 0, toHandle, fromHandle))
 end
 
@@ -403,21 +319,15 @@ end
 -- Requires driverHandle to carry an AiAvatarDriver component (playable avatars);
 -- townspeople/grunts without it are silently skipped by the engine.
 function Game.MountDriverToVehicle(vehicleHandle, driverHandle)
-    if type(vehicleHandle) ~= "number" or vehicleHandle == 0 then return false end
-    if type(driverHandle) ~= "number" or driverHandle == 0 then return false end
     return Game.SendMessageToActorFromActor("MountDriverToVehicle", vehicleHandle, driverHandle, 0)
 end
 
 -- Force-dismounts driverHandle (or the current driver of vehicleHandle when omitted)
 -- by clearing LockedToMount and dispatching AiAvatarDriver ForceDismountHash (0x5D6).
 function Game.DismountDriverFromVehicle(vehicleHandle, driverHandle)
-    local target = driverHandle
-    if type(target) ~= "number" or target == 0 then
-        if type(vehicleHandle) ~= "number" or vehicleHandle == 0 then return false end
-        target = Game.GetVehicleDriver(vehicleHandle)
-    end
-    if type(target) ~= "number" or target == 0 then return false end
-    if type(Crabe._actorDismount) ~= "function" then return false end
+    local target = isValidHandle(driverHandle) and driverHandle
+        or (isValidHandle(vehicleHandle) and Game.GetVehicleDriver(vehicleHandle))
+    if not isValidHandle(target) or type(Crabe._actorDismount) ~= "function" then return false end
     local ok, res = pcall(Crabe._actorDismount, target)
     return ok and res == true
 end
@@ -426,43 +336,21 @@ end
 -- Distance-streamed City Vehicle Lane Pool
 --------------------------------------------------------------------------------
 
-local function advanceVehicleIndex(v)
-    local n = #v.route
-    if n <= 1 then return end
-    if v.loop then
-        v.wpIndex = (v.wpIndex % n) + 1
-    else
-        local nextIdx = v.wpIndex + v.dir
-        if nextIdx > n then
-            v.dir = -1
-            nextIdx = n - 1
-        elseif nextIdx < 1 then
-            v.dir = 1
-            nextIdx = 2
-        end
-        v.wpIndex = nextIdx
-    end
-end
-
 local function despawnActor(handle)
-    if type(handle) ~= "number" or handle == 0 then return false end
+    if not isValidHandle(handle) then return false end
     local recycled = Game.TrafficRecycleActor(handle)
     -- TrafficActor_Recycle is a no-op for CreateActor handles without a TrafficActorBase component,
     -- so always fall through to KillActor to guarantee cleanup on Toy Box and custom maps.
-    if type(Game.KillActor) == "function" then
-        local ok, res = pcall(Game.KillActor, handle, 15)
-        if ok and res == true then return true end
-    end
-    return recycled
+    return Util.despawnActor(handle, false) or recycled
 end
 
 local function setVehicleRotationY(handle, yawRad)
-    if type(handle) ~= "number" or handle == 0 then return false end
+    if not isValidHandle(handle) then return false end
     return (callScriptNative("ActorSetRotationY", handle, yawRad))
 end
 
 local function placeVehicle(handle, x, y, z, yawRad)
-    if type(handle) ~= "number" or handle == 0 then return false end
+    if not isValidHandle(handle) then return false end
     local yaw = yawRad or 0
     local half = -yaw * 0.5
     if callScriptNative("KinematicStatePlaceWithPositionAndOrientation",
@@ -480,7 +368,7 @@ local function placeVehicle(handle, x, y, z, yawRad)
 end
 
 local function setVehicleVelocity(handle, vx, vy, vz)
-    if type(handle) ~= "number" or handle == 0 then return false end
+    if not isValidHandle(handle) then return false end
     if callScriptNative("ActorSetVelocityWithoutGravityOverride", handle, vx, vy, vz) then
         return true
     end
@@ -488,59 +376,13 @@ local function setVehicleVelocity(handle, vx, vy, vz)
 end
 
 local function releaseHandle(lane, v, recycle)
-    local handle = v.handle
-    if not handle then return end
-
-    setVehicleVelocity(handle, 0, 0, 0)
-    if type(Game.PathFollowingStopMoveTo) == "function" then
-        pcall(Game.PathFollowingStopMoveTo, handle)
-    end
-    if recycle then
-        local bucket = lane.freeHandles[v.model]
-        if not bucket then
-            bucket = {}
-            lane.freeHandles[v.model] = bucket
-        end
-        bucket[#bucket + 1] = handle
-        Traffic._state.totalRecycled = Traffic._state.totalRecycled + 1
-    end
-
-    v.handle = nil
-    v.active = false
-    v.dispatched = false
-    lane.activeCount = math.max(0, lane.activeCount - 1)
+    Util.releasePooledHandle(Traffic._state, lane, v, recycle, function(h)
+        setVehicleVelocity(h, 0, 0, 0)
+    end)
 end
 
 local function acquireHandle(lane, v)
-    local bucket = lane.freeHandles[v.model]
-    while bucket and #bucket > 0 do
-        local reused = table.remove(bucket)
-        local alive = true
-        if type(Crabe._actorPosition) == "function" then
-            local okPos, ax = pcall(Crabe._actorPosition, reused)
-            alive = okPos and ax ~= nil
-        end
-        if alive and placeVehicle(reused, v.pos.x, v.pos.y, v.pos.z, v.heading or 0) then
-            v.handle = reused
-            v.active = true
-            v.dispatched = false
-            lane.activeCount = lane.activeCount + 1
-            return reused
-        end
-    end
-
-    if type(Game.CreateActor) ~= "function" then return nil end
-    local okC, created = pcall(Game.CreateActor, v.model, v.pos.x, v.pos.y, v.pos.z, v.heading or 0)
-    if okC and type(created) == "number" and created ~= 0 then
-        v.handle = created
-        v.active = true
-        v.dispatched = false
-        lane.activeCount = lane.activeCount + 1
-        Traffic._state.totalSpawned = Traffic._state.totalSpawned + 1
-        placeVehicle(created, v.pos.x, v.pos.y, v.pos.z, v.heading or 0)
-        return created
-    end
-    return nil
+    return Util.acquirePooledHandle(Traffic._state, lane, v, placeVehicle, v.heading or 0, placeVehicle)
 end
 
 local function advanceVehicleDist(lane, v, dt)
@@ -610,8 +452,8 @@ local function updateActiveVehicle(lane, v, dt)
     if not handle then return end
 
     if type(Game.ActorPosition) == "function" then
-        local okP, ax, ay, az = pcall(Game.ActorPosition, handle)
-        if not okP or ax == nil then
+        local ax, ay, az = actorPos(handle)
+        if not ax then
             releaseHandle(lane, v, false)
             return
         end
@@ -693,11 +535,7 @@ local function updateActiveVehicle(lane, v, dt)
 end
 
 local function installInspector()
-    if Traffic._state.inspectorInstalled then return end
-    if not Crabe.Debug or type(Crabe.Debug.RegisterInspector) ~= "function" then return end
-    Traffic._state.inspectorInstalled = true
-
-    Crabe.Debug.RegisterInspector("traffic", {
+    Util.registerInspector(Traffic._state, "traffic", {
         title = "Traffic",
         drawOverlay = function()
             for _, name in ipairs(Traffic._state.order) do
@@ -716,10 +554,8 @@ local function installInspector()
                         local x, y, z = v.pos.x, v.pos.y, v.pos.z
                         local fx, fy, fz = v.dirVec.x, v.dirVec.y, v.dirVec.z
                         if v.active and v.handle then
-                            if type(Game.ActorPosition) == "function" then
-                                local okP, ax, ay, az = pcall(Game.ActorPosition, v.handle)
-                                if okP and ax then x, y, z = ax, ay, az end
-                            end
+                            local ax, ay, az = actorPos(v.handle)
+                            if ax then x, y, z = ax, ay, az end
                             local nfx, nfy, nfz = Game.GetVehicleFwdDirection(v.handle)
                             if nfx then fx, fy, fz = nfx, nfy, nfz end
                             if type(Crabe.Debug.DrawBoxWireframe) == "function" then
@@ -812,12 +648,7 @@ end
 function Traffic._update(nowOverride, playerPosOverride)
     local st = Traffic._state
     local now = nowOverride or currentTime()
-    local px, py, pz
-    if type(playerPosOverride) == "table" then
-        px, py, pz = normalizePoint(playerPosOverride)
-    else
-        px, py, pz = playerPos()
-    end
+    local px, py, pz = Util.resolvePlayerPos(playerPosOverride)
     if not px then return end
 
     local globalActive = countGlobalActive()
@@ -866,14 +697,7 @@ function Traffic._update(nowOverride, playerPosOverride)
 end
 
 function Traffic._ensureTick()
-    if Crabe.Mod and type(Crabe.Mod.dispatchUpdate) == "function" then return end
-    if Traffic._state.tickRegistered then return end
-    if type(Game.onTick) == "function" then
-        Traffic._state.tickRegistered = true
-        Game.onTick(function()
-            Traffic._update()
-        end)
-    end
+    Util.ensureTick(Traffic._state, function() Traffic._update() end)
 end
 
 -- Registers a distance-streamed vehicle traffic lane group.
@@ -881,9 +705,7 @@ function Game.RegisterTrafficLane(def)
     if type(def) ~= "table" then
         error("Game.RegisterTrafficLane: def must be a table", 2)
     end
-    if type(def.name) ~= "string" or def.name == "" then
-        error("Game.RegisterTrafficLane: def.name must be a non-empty string", 2)
-    end
+    requireName(def.name, "Game.RegisterTrafficLane", "def.name")
     local models = normalizeModels(def)
     if #models == 0 then
         error("Game.RegisterTrafficLane: def.model or def.models must be non-empty", 2)
@@ -984,8 +806,6 @@ function Game.RegisterTrafficLane(def)
         cornerSegments = cornerSegments,
         cornerSlowdown = cornerSlowdown,
         turnRate = turnRate,
-        useNavMesh = def.useNavMesh == true,
-        mode = def.mode or "moveToPoint",
         updatesPerTick = math.max(1, math.floor(tonumber(def.updatesPerTick) or 8)),
         enabled = def.enabled ~= false,
         cursor = 0,
@@ -1001,29 +821,7 @@ end
 
 -- Removes a traffic lane and despawns/recycles its active and pooled actors.
 function Game.RemoveTrafficLane(name)
-    local st = Traffic._state
-    local lane = st.lanes[name]
-    if not lane then return false end
-    for _, v in ipairs(lane.vehicles) do
-        if v.active then
-            local h = v.handle
-            releaseHandle(lane, v, false)
-            despawnActor(h)
-        end
-    end
-    for _, bucket in pairs(lane.freeHandles) do
-        for _, h in ipairs(bucket) do
-            despawnActor(h)
-        end
-    end
-    lane.freeHandles = {}
-    st.lanes[name] = nil
-    for i = #st.order, 1, -1 do
-        if st.order[i] == name then
-            table.remove(st.order, i)
-        end
-    end
-    return true
+    return Util.drainPoolEntry(Traffic._state.lanes, Traffic._state.order, name, "vehicles", releaseHandle, despawnActor)
 end
 
 function Game.SetTrafficLaneEnabled(name, enabled)
@@ -1058,23 +856,13 @@ function Game.RecycleAllTraffic()
 end
 
 function Game.ClearTrafficLanes()
-    local names = {}
-    for _, name in ipairs(Traffic._state.order) do
-        names[#names + 1] = name
-    end
-    for _, name in ipairs(names) do
-        Game.RemoveTrafficLane(name)
+    while Traffic._state.order[1] do
+        Game.RemoveTrafficLane(Traffic._state.order[1])
     end
 end
 
 function Game.ListTrafficLanes()
-    local out = {}
-    for _, name in ipairs(Traffic._state.order) do
-        if Traffic._state.lanes[name] then
-            out[#out + 1] = Traffic._state.lanes[name]
-        end
-    end
-    return out
+    return Util.orderedValues(Traffic._state.lanes, Traffic._state.order)
 end
 
 function Game.SetTrafficMaxActive(limit)
@@ -1084,21 +872,5 @@ function Game.SetTrafficMaxActive(limit)
 end
 
 function Game.GetTrafficStats()
-    local st = Traffic._state
-    local virtual, active = 0, 0
-    for _, name in ipairs(st.order) do
-        local lane = st.lanes[name]
-        if lane then
-            virtual = virtual + #lane.vehicles
-            active = active + lane.activeCount
-        end
-    end
-    return {
-        lanes = #st.order,
-        virtual = virtual,
-        active = active,
-        spawned = st.totalSpawned,
-        recycled = st.totalRecycled,
-        maxGlobalActive = st.maxGlobalActive,
-    }
+    return Util.poolStats(Traffic._state, Traffic._state.lanes, Traffic._state.order, "vehicles", "lanes")
 end

@@ -84,93 +84,82 @@ namespace crabe::application {
         /// Returns the host of the instance an entry belongs to.
         static PluginHost& host(const PluginApi::Entry& entry) { return entry.api->_host; }
 
+        template <typename Fn>
+        static void setCallbackSlot(PluginApi::Entry& entry, Fn PluginApi::Entry::* fnField,
+                                    void* PluginApi::Entry::* userField,
+                                    void (PluginApi::* publish)(), Fn callback, void* user)
+        {
+            const std::lock_guard lock(entry.api->_mutex);
+            if (entry.*fnField == callback && entry.*userField == user)
+                return;
+            entry.*fnField = callback;
+            entry.*userField = user;
+            (entry.api->*publish)();
+        }
+
+        template <typename Sub, std::string Sub::* KeyField, typename CallbackFn>
+        static void upsertSubscription(PluginApi::Entry& entry,
+                                       std::vector<std::unique_ptr<Sub>>& list,
+                                       std::string_view key, CallbackFn callback, void* user)
+        {
+            const std::lock_guard lock(entry.api->_mutex);
+            auto it = std::ranges::find_if(list, [&](const std::unique_ptr<Sub>& item) {
+                return item->entry == &entry && item.get()->*KeyField == key;
+            });
+            if (!callback) {
+                if (it != list.end())
+                    list.erase(it);
+                return;
+            }
+            if (it != list.end()) {
+                (*it)->callback = callback;
+                (*it)->user = user;
+                (*it)->disabled.store(false, std::memory_order_relaxed);
+                return;
+            }
+            auto item = std::make_unique<Sub>();
+            item->entry = &entry;
+            item.get()->*KeyField = std::string(key);
+            item->callback = callback;
+            item->user = user;
+            list.push_back(std::move(item));
+        }
+
         /// Stores a plugin's Present callback and republishes the list the render thread reads.
         static void setPresent(PluginApi::Entry& entry, CrabePresentFn callback, void* user)
         {
-            const std::lock_guard lock(entry.api->_mutex);
-            if (entry.present == callback && entry.presentUser == user)
-                return;
-            entry.present = callback;
-            entry.presentUser = user;
-            entry.api->publishRenderCallbacks();
+            setCallbackSlot(entry, &PluginApi::Entry::present, &PluginApi::Entry::presentUser,
+                            &PluginApi::publishRenderCallbacks, callback, user);
         }
 
         /// Stores a plugin's ResizeBuffers callback and republishes the list the render thread reads.
         static void setResize(PluginApi::Entry& entry, CrabeResizeFn callback, void* user)
         {
-            const std::lock_guard lock(entry.api->_mutex);
-            if (entry.resize == callback && entry.resizeUser == user)
-                return;
-            entry.resize = callback;
-            entry.resizeUser = user;
-            entry.api->publishRenderCallbacks();
+            setCallbackSlot(entry, &PluginApi::Entry::resize, &PluginApi::Entry::resizeUser,
+                            &PluginApi::publishRenderCallbacks, callback, user);
         }
 
         /// Stores a plugin's per-frame callback and republishes the frame callback snapshot.
         static void setFrame(PluginApi::Entry& entry, CrabeFrameFn callback, void* user)
         {
-            const std::lock_guard lock(entry.api->_mutex);
-            if (entry.frame == callback && entry.frameUser == user)
-                return;
-            entry.frame = callback;
-            entry.frameUser = user;
-            entry.api->publishFrameCallbacks();
+            setCallbackSlot(entry, &PluginApi::Entry::frame, &PluginApi::Entry::frameUser,
+                            &PluginApi::publishFrameCallbacks, callback, user);
         }
 
         /// Adds, replaces, or removes a plugin's subscription for `eventName`.
         static void setEventSub(PluginApi::Entry& entry, std::string_view eventName,
                                 CrabeEventFn callback, void* user)
         {
-            const std::lock_guard lock(entry.api->_mutex);
-            auto& subs = entry.api->_eventSubs;
-            auto it = std::ranges::find_if(subs, [&](const std::unique_ptr<PluginApi::EventSub>& sub) {
-                return sub->entry == &entry && sub->eventName == eventName;
-            });
-            if (!callback) {
-                if (it != subs.end())
-                    subs.erase(it);
-                return;
-            }
-            if (it != subs.end()) {
-                (*it)->callback = callback;
-                (*it)->user = user;
-                (*it)->disabled.store(false, std::memory_order_relaxed);
-                return;
-            }
-            auto sub = std::make_unique<PluginApi::EventSub>();
-            sub->entry = &entry;
-            sub->eventName = std::string(eventName);
-            sub->callback = callback;
-            sub->user = user;
-            subs.push_back(std::move(sub));
+            upsertSubscription<PluginApi::EventSub, &PluginApi::EventSub::eventName>(
+                entry, entry.api->_eventSubs, eventName, callback, user);
         }
 
         /// Adds, replaces, or removes a plugin's shared value watcher for `prefix`.
         static void setValueWatcher(PluginApi::Entry& entry, std::string_view prefix,
                                     CrabeValueChangedFn callback, void* user)
         {
-            const std::lock_guard lock(entry.api->_mutex);
-            auto& watchers = entry.api->_valueWatchers;
-            auto it = std::ranges::find_if(watchers, [&](const std::unique_ptr<PluginApi::ValueWatcher>& w) {
-                return w->entry == &entry && w->prefix == prefix;
-            });
-            if (!callback) {
-                if (it != watchers.end())
-                    watchers.erase(it);
-                return;
-            }
-            if (it != watchers.end()) {
-                (*it)->callback = callback;
-                (*it)->user = user;
-                (*it)->disabled.store(false, std::memory_order_relaxed);
-                return;
-            }
-            auto watcher = std::make_unique<PluginApi::ValueWatcher>();
-            watcher->entry = &entry;
-            watcher->prefix = std::string(prefix);
-            watcher->callback = callback;
-            watcher->user = user;
-            watchers.push_back(std::move(watcher));
+            upsertSubscription<PluginApi::ValueWatcher, &PluginApi::ValueWatcher::prefix>(
+                entry, entry.api->_valueWatchers, prefix, callback, user);
         }
 
         /// Returns cached environment info strings with stable addresses for the lifetime of PluginApi.
@@ -227,329 +216,223 @@ namespace crabe::application {
             return it == index.entries.end() ? nullptr : it->second;
         }
 
-        /// Calls a plugin's Present callback under SEH; returns the exception code it raised, or 0.
-        DWORD callPresentGuarded(CrabePresentFn callback, void* swapChain, uint32_t flags, void* user) noexcept
+        /// Calls a plain C plugin callback under SEH; returns the exception code it raised, or 0.
+        template <typename Fn, typename... Args>
+        DWORD callCallbackGuarded(Fn callback, Args... args) noexcept
         {
             __try {
-                callback(swapChain, flags, user);
+                callback(args...);
             } __except (EXCEPTION_EXECUTE_HANDLER) {
                 return GetExceptionCode();
             }
             return 0;
         }
 
-        /// Calls a plugin's ResizeBuffers callback under SEH; returns the exception code it raised, or 0.
-        DWORD callResizeGuarded(CrabeResizeFn callback, void* swapChain, void* user) noexcept
+        template <auto Fallback, typename Fn>
+        auto withEntry(const CrabePluginApi* self, Fn&& fn) noexcept -> decltype(Fallback)
         {
-            __try {
-                callback(swapChain, user);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                return GetExceptionCode();
+            try {
+                if (PluginApi::Entry* entry = entryOf(self))
+                    return fn(*entry);
+            } catch (...) {
             }
-            return 0;
+            return Fallback;
         }
 
-        /// Calls a plugin's CrabePluginInit under SEH; returns the exception code it raised, or 0.
-        DWORD callInitGuarded(CrabePluginInitFn init, const CrabePluginApi* table) noexcept
+        template <typename Fn>
+        void withEntryVoid(const CrabePluginApi* self, Fn&& fn) noexcept
         {
-            __try {
-                init(table);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                return GetExceptionCode();
+            try {
+                if (PluginApi::Entry* entry = entryOf(self))
+                    fn(*entry);
+            } catch (...) {
             }
-            return 0;
         }
 
-        /// Calls a plugin's CrabePluginShutdown under SEH; returns the exception code it raised, or 0.
-        DWORD callShutdownGuarded(CrabePluginShutdownFn shutdown, const CrabePluginApi* table) noexcept
+        int copyOptionalOut(const std::optional<std::string>& found, char* buffer, uint32_t bufferSize) noexcept
         {
-            __try {
-                shutdown(table);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                return GetExceptionCode();
-            }
-            return 0;
+            return found ? copyStringOut(*found, buffer, bufferSize) : -1;
         }
 
-        /// Calls a plugin's onFrame callback under SEH; returns the exception code it raised, or 0.
-        DWORD callFrameGuarded(CrabeFrameFn callback, double dt, void* user) noexcept
+        bool hasNonBlankCode(const char* code) noexcept
         {
-            __try {
-                callback(dt, user);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                return GetExceptionCode();
-            }
-            return 0;
-        }
-
-        /// Calls a plugin's onEvent callback under SEH; returns the exception code it raised, or 0.
-        DWORD callEventGuarded(CrabeEventFn callback, const char* eventName, const char* payload,
-                               void* user) noexcept
-        {
-            __try {
-                callback(eventName, payload, user);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                return GetExceptionCode();
-            }
-            return 0;
-        }
-
-        /// Calls a plugin's onValueChanged callback under SEH; returns the exception code it raised, or 0.
-        DWORD callValueChangedGuarded(CrabeValueChangedFn callback, const char* key, const char* value,
-                                      void* user) noexcept
-        {
-            __try {
-                callback(key, value, user);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                return GetExceptionCode();
-            }
-            return 0;
-        }
-
-        /// Calls a plugin's runLuaEx result callback under SEH; returns the exception code it raised, or 0.
-        DWORD callLuaResultGuarded(CrabeLuaResultFn callback, int ok, const char* result, void* user) noexcept
-        {
-            __try {
-                callback(ok, result, user);
-            } __except (EXCEPTION_EXECUTE_HANDLER) {
-                return GetExceptionCode();
-            }
-            return 0;
+            return code && std::strspn(code, " \t\r\n") != std::strlen(code);
         }
 
         /// CrabePluginApi::log.
         void __cdecl apiLog(const CrabePluginApi* self, int level, const char* message)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !message)
+            withEntryVoid(self, [&](PluginApi::Entry& entry) {
+                if (!message)
                     return;
                 const int clamped = std::clamp(level, static_cast<int>(CRABE_LOG_DEBUG), static_cast<int>(CRABE_LOG_ERROR));
-                PluginApiAccess::host(*entry).log(clamped, std::format("[{}] {}", entry->name, message));
-            } catch (...) {
-            }
+                PluginApiAccess::host(entry).log(clamped, std::format("[{}] {}", entry.name, message));
+            });
         }
 
         /// CrabePluginApi::installHook.
         int __cdecl apiInstallHook(const CrabePluginApi* self, void* target, void* detour, void** original,
                                    const char* name)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !target || !detour)
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                if (!target || !detour)
                     return 0;
-                const std::string hookName = std::format("{}:{}", entry->name, name ? name : "hook");
-                if (!PluginApiAccess::host(*entry).installHook(entry->owner, hookName, target, detour, original)) {
-                    PluginApiAccess::host(*entry).log(
+                const char* label = name ? name : "hook";
+                if (!PluginApiAccess::host(entry).installHook(
+                        entry.owner, std::format("{}:{}", entry.name, label), target, detour, original)) {
+                    PluginApiAccess::host(entry).log(
                         CRABE_LOG_ERROR,
                         std::format("[{}] installHook('{}', 0x{:08X}) refused; see loader.log for owner or "
                                     "reservation details.",
-                                    entry->name, name ? name : "hook",
-                                    reinterpret_cast<std::uintptr_t>(target)));
+                                    entry.name, label, reinterpret_cast<std::uintptr_t>(target)));
                     return 0;
                 }
                 return 1;
-            } catch (...) {
-                return 0;
-            }
+            });
         }
 
         /// CrabePluginApi::removeHooks.
         int __cdecl apiRemoveHooks(const CrabePluginApi* self)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                return entry ? static_cast<int>(PluginApiAccess::host(*entry).removeHooks(entry->owner)) : 0;
-            } catch (...) {
-                return 0;
-            }
+            return withEntry<0>(self, [](PluginApi::Entry& entry) {
+                return static_cast<int>(PluginApiAccess::host(entry).removeHooks(entry.owner));
+            });
         }
 
         /// CrabePluginApi::runLua.
         int __cdecl apiRunLua(const CrabePluginApi* self, const char* code)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !code || std::strspn(code, " \t\r\n") == std::strlen(code))
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                if (!hasNonBlankCode(code))
                     return 0;
-                PluginApiAccess::host(*entry).queueLua(entry->name, code);
+                PluginApiAccess::host(entry).queueLua(entry.name, code);
                 return 1;
-            } catch (...) {
-                return 0;
-            }
+            });
         }
 
         /// CrabePluginApi::setValue.
         int __cdecl apiSetValue(const CrabePluginApi* self, const char* key, const char* value)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !key || !*key)
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                if (!key || !*key)
                     return 0;
-                entry->api->setValue(key, value ? std::optional<std::string>(value) : std::nullopt);
+                entry.api->setValue(key, value ? std::optional<std::string>(value) : std::nullopt);
                 return 1;
-            } catch (...) {
-                return 0;
-            }
+            });
         }
 
         /// CrabePluginApi::getValue.
         int __cdecl apiGetValue(const CrabePluginApi* self, const char* key, char* buffer, uint32_t bufferSize)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !key)
-                    return -1;
-                const std::optional<std::string> found = entry->api->value(key);
-                if (!found)
-                    return -1;
-                return copyStringOut(*found, buffer, bufferSize);
-            } catch (...) {
-                return -1;
-            }
+            return withEntry<-1>(self, [&](PluginApi::Entry& entry) {
+                return key ? copyOptionalOut(entry.api->value(key), buffer, bufferSize) : -1;
+            });
         }
 
         /// CrabePluginApi::onPresent.
         int __cdecl apiOnPresent(const CrabePluginApi* self, CrabePresentFn callback, void* user)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry)
-                    return 0;
-                PluginApiAccess::setPresent(*entry, callback, user);
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                PluginApiAccess::setPresent(entry, callback, user);
                 return 1;
-            } catch (...) {
-                return 0;
-            }
+            });
         }
 
         /// CrabePluginApi::onBeforeResize.
         int __cdecl apiOnBeforeResize(const CrabePluginApi* self, CrabeResizeFn callback, void* user)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry)
-                    return 0;
-                PluginApiAccess::setResize(*entry, callback, user);
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                PluginApiAccess::setResize(entry, callback, user);
                 return 1;
-            } catch (...) {
-                return 0;
-            }
+            });
         }
 
         /// CrabePluginApi::guardedCall.
         int __cdecl apiGuardedCall(const CrabePluginApi* self, CrabeGuardedFn fn, void* user,
                                    const char* label, CrabeFaultInfo* outFault)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !fn)
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                if (!fn)
                     return 0;
                 if (outFault) {
                     outFault->code = 0;
                     outFault->address = nullptr;
                 }
-                const std::string context = std::format("{}:{}", entry->name, label && *label ? label : "guardedCall");
-                const bool ok = PluginApiAccess::host(*entry).runGuarded(
-                    [fn, user]() { fn(user); }, context.c_str(), outFault);
-                return ok ? 1 : 0;
-            } catch (...) {
-                return 0;
-            }
+                const std::string context = std::format("{}:{}", entry.name, label && *label ? label : "guardedCall");
+                return PluginApiAccess::host(entry).runGuarded(
+                           [fn, user]() { fn(user); }, context.c_str(), outFault)
+                    ? 1
+                    : 0;
+            });
         }
 
         /// CrabePluginApi::breadcrumb.
         int __cdecl apiBreadcrumb(const CrabePluginApi* self, const char* message)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !message)
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                if (!message)
                     return 0;
-                PluginApiAccess::host(*entry).pushBreadcrumb(std::format("[{}] {}", entry->name, message));
+                PluginApiAccess::host(entry).pushBreadcrumb(std::format("[{}] {}", entry.name, message));
                 return 1;
-            } catch (...) {
-                return 0;
-            }
+            });
         }
 
         /// CrabePluginApi::onFrame.
         int __cdecl apiOnFrame(const CrabePluginApi* self, CrabeFrameFn callback, void* user)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry)
-                    return 0;
-                PluginApiAccess::setFrame(*entry, callback, user);
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                PluginApiAccess::setFrame(entry, callback, user);
                 return 1;
-            } catch (...) {
-                return 0;
-            }
+            });
         }
 
         /// CrabePluginApi::onEvent.
         int __cdecl apiOnEvent(const CrabePluginApi* self, const char* eventName,
                                CrabeEventFn callback, void* user)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !eventName || !*eventName)
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                if (!eventName || !*eventName)
                     return 0;
-                PluginApiAccess::setEventSub(*entry, eventName, callback, user);
+                PluginApiAccess::setEventSub(entry, eventName, callback, user);
                 return 1;
-            } catch (...) {
-                return 0;
-            }
+            });
         }
 
         /// CrabePluginApi::takeValue.
         int __cdecl apiTakeValue(const CrabePluginApi* self, const char* key, char* buffer, uint32_t bufferSize)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !key)
-                    return -1;
-                const std::optional<std::string> found = entry->api->takeValue(key);
-                if (!found)
-                    return -1;
-                return copyStringOut(*found, buffer, bufferSize);
-            } catch (...) {
-                return -1;
-            }
+            return withEntry<-1>(self, [&](PluginApi::Entry& entry) {
+                return key ? copyOptionalOut(entry.api->takeValue(key), buffer, bufferSize) : -1;
+            });
         }
 
         /// CrabePluginApi::onValueChanged.
         int __cdecl apiOnValueChanged(const CrabePluginApi* self, const char* keyPrefix,
                                       CrabeValueChangedFn callback, void* user)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry)
-                    return 0;
-                PluginApiAccess::setValueWatcher(*entry, keyPrefix ? keyPrefix : "", callback, user);
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                PluginApiAccess::setValueWatcher(entry, keyPrefix ? keyPrefix : "", callback, user);
                 return 1;
-            } catch (...) {
-                return 0;
-            }
+            });
         }
 
         /// CrabePluginApi::runLuaEx.
         int __cdecl apiRunLuaEx(const CrabePluginApi* self, const char* code,
                                 CrabeLuaResultFn onResult, void* user)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !code || std::strspn(code, " \t\r\n") == std::strlen(code))
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                if (!hasNonBlankCode(code))
                     return 0;
                 if (!onResult) {
-                    PluginApiAccess::host(*entry).queueLua(entry->name, code);
+                    PluginApiAccess::host(entry).queueLua(entry.name, code);
                     return 1;
                 }
-                PluginApi::Entry* targetEntry = entry;
-                PluginApiAccess::host(*entry).queueLuaEx(
-                    entry->name, code,
+                PluginApi::Entry* targetEntry = &entry;
+                PluginApiAccess::host(entry).queueLuaEx(
+                    entry.name, code,
                     [targetEntry, onResult, user](bool ok, const std::string& result) {
                         const DWORD exception =
-                            callLuaResultGuarded(onResult, ok ? 1 : 0, result.c_str(), user);
+                            callCallbackGuarded(onResult, ok ? 1 : 0, result.c_str(), user);
                         if (exception != 0) {
                             try {
                                 PluginApiAccess::host(*targetEntry).log(
@@ -561,36 +444,29 @@ namespace crabe::application {
                         }
                     });
                 return 1;
-            } catch (...) {
-                return 0;
-            }
+            });
         }
 
         /// CrabePluginApi::registerLuaNative.
         int __cdecl apiRegisterLuaNative(const CrabePluginApi* self, const char* tableName,
                                          const char* fieldName, CrabeLuaCFunction fn)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !tableName || !*tableName || !fieldName || !*fieldName || !fn)
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                if (!tableName || !*tableName || !fieldName || !*fieldName || !fn)
                     return 0;
-                return PluginApiAccess::host(*entry).registerLuaNative(tableName, fieldName, fn) ? 1 : 0;
-            } catch (...) {
-                return 0;
-            }
+                return PluginApiAccess::host(entry).registerLuaNative(tableName, fieldName, fn) ? 1 : 0;
+            });
         }
 
         /// CrabePluginApi::getEnvInfo.
         int __cdecl apiGetEnvInfo(const CrabePluginApi* self, CrabeEnvInfo* outInfo)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !outInfo || outInfo->size < sizeof(uint32_t))
+            return withEntry<0>(self, [&](PluginApi::Entry& entry) {
+                if (!outInfo || outInfo->size < sizeof(uint32_t))
                     return 0;
-                const PluginEnvInfo& info = PluginApiAccess::cachedEnv(*entry->api);
-                const uint32_t callerSize = outInfo->size;
+                const PluginEnvInfo& info = PluginApiAccess::cachedEnv(*entry.api);
                 CrabeEnvInfo filled{};
-                filled.size = std::min<uint32_t>(callerSize, static_cast<uint32_t>(sizeof(CrabeEnvInfo)));
+                filled.size = std::min<uint32_t>(outInfo->size, static_cast<uint32_t>(sizeof(CrabeEnvInfo)));
                 filled.exeTimeDateStamp = info.exeTimeDateStamp;
                 filled.exeSizeOfImage = info.exeSizeOfImage;
                 filled.exeCheckSum = info.exeCheckSum;
@@ -599,26 +475,17 @@ namespace crabe::application {
                 filled.profileName = info.profileName.c_str();
                 std::memcpy(outInfo, &filled, filled.size);
                 return 1;
-            } catch (...) {
-                return 0;
-            }
+            });
         }
 
         /// CrabePluginApi::getConfigValue.
         int __cdecl apiGetConfigValue(const CrabePluginApi* self, const char* key,
                                       char* buffer, uint32_t bufferSize)
         {
-            try {
-                PluginApi::Entry* entry = entryOf(self);
-                if (!entry || !key || !*key)
-                    return -1;
-                const std::optional<std::string> found = PluginApiAccess::host(*entry).configValue(key);
-                if (!found)
-                    return -1;
-                return copyStringOut(*found, buffer, bufferSize);
-            } catch (...) {
-                return -1;
-            }
+            return withEntry<-1>(self, [&](PluginApi::Entry& entry) {
+                return (key && *key) ? copyOptionalOut(PluginApiAccess::host(entry).configValue(key), buffer, bufferSize)
+                                     : -1;
+            });
         }
 
         /// Returns a path's file name as UTF-8, which never throws whatever the name holds.
@@ -707,7 +574,7 @@ namespace crabe::application {
                 _entries.push_back(std::move(entry));
             }
 
-            const DWORD exception = callInitGuarded(init, table);
+            const DWORD exception = callCallbackGuarded(init, table);
             if (exception != 0) {
                 _host.log(CRABE_LOG_ERROR,
                           std::format("PluginApi: {} raised exception 0x{:08X} in CrabePluginInit; the plugin stays "
@@ -738,7 +605,7 @@ namespace crabe::application {
         for (Entry* entry : order) {
             if (entry->shutdownDone.exchange(true))
                 continue;
-            const DWORD exception = callShutdownGuarded(entry->shutdown, &entry->table);
+            const DWORD exception = callCallbackGuarded(entry->shutdown, &entry->table);
             if (exception != 0) {
                 try {
                     _host.log(CRABE_LOG_ERROR,
@@ -823,7 +690,7 @@ namespace crabe::application {
         }
         const char* valuePtr = newValue ? newValue->c_str() : nullptr;
         for (const Target& target : targets) {
-            const DWORD exception = callValueChangedGuarded(target.callback, key.c_str(), valuePtr, target.user);
+            const DWORD exception = callCallbackGuarded(target.callback, key.c_str(), valuePtr, target.user);
             if (exception != 0 && !target.watcher->disabled.exchange(true)) {
                 try {
                     _host.log(CRABE_LOG_ERROR,
@@ -844,7 +711,7 @@ namespace crabe::application {
         for (const RenderCallbacks::Present& slot : callbacks->present) {
             if (slot.entry->presentOff.load(std::memory_order_relaxed))
                 continue;
-            const DWORD exception = callPresentGuarded(slot.callback, swapChain, flags, slot.user);
+            const DWORD exception = callCallbackGuarded(slot.callback, swapChain, flags, slot.user);
             if (exception != 0)
                 disableRenderCallbacks(*slot.entry, "Present", exception);
         }
@@ -858,7 +725,7 @@ namespace crabe::application {
         for (const RenderCallbacks::Resize& slot : callbacks->resize) {
             if (slot.entry->resizeOff.load(std::memory_order_relaxed))
                 continue;
-            const DWORD exception = callResizeGuarded(slot.callback, swapChain, slot.user);
+            const DWORD exception = callCallbackGuarded(slot.callback, swapChain, slot.user);
             if (exception != 0)
                 disableRenderCallbacks(*slot.entry, "ResizeBuffers", exception);
         }
@@ -887,7 +754,7 @@ namespace crabe::application {
         for (const FrameCallbacks::Slot& slot : callbacks->slots) {
             if (slot.entry->frameOff.load(std::memory_order_relaxed))
                 continue;
-            const DWORD exception = callFrameGuarded(slot.callback, dt, slot.user);
+            const DWORD exception = callCallbackGuarded(slot.callback, dt, slot.user);
             if (exception != 0)
                 disableFrameCallback(*slot.entry, exception);
         }
@@ -919,7 +786,7 @@ namespace crabe::application {
         }
         const char* payloadPtr = payloadCopy.empty() ? nullptr : payloadCopy.c_str();
         for (const Target& target : targets) {
-            const DWORD exception = callEventGuarded(target.callback, nameCopy.c_str(), payloadPtr, target.user);
+            const DWORD exception = callCallbackGuarded(target.callback, nameCopy.c_str(), payloadPtr, target.user);
             if (exception != 0 && !target.sub->disabled.exchange(true)) {
                 try {
                     _host.log(CRABE_LOG_ERROR,
