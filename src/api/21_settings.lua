@@ -54,6 +54,87 @@ local function findChoice(screenName, id)
     return nil
 end
 
+-- Originals keyed by class table: ClassFactory classes inherit fields through __index,
+-- so a marker stored on InGameSettingsMenu would read back from SettingsMenu.
+Crabe.Settings._originals = Crabe.Settings._originals or setmetatable({}, { __mode = "k" })
+
+local kBackId = "Crabe_Menu_Back"
+
+-- True when t is the list cancel or unpause key (KeyMap is a module, not always a global).
+local function isCancelKey(t)
+    if type(t) ~= "table" or t.action == nil then return false end
+    local keyMap = rawget(kGlobals, "KeyMap")
+    if type(keyMap) ~= "table" and type(rawget(kGlobals, "require")) == "function" then
+        local ok, loaded = pcall(require, "KeyMap")
+        if ok then keyMap = loaded end
+    end
+    return type(keyMap) == "table"
+        and (t.action == keyMap.GN_LST_CANCEL or t.action == keyMap.GN_LST_UNPAUSE)
+end
+
+-- Replaces the screen list in place with a submenu page; the previous list goes on a stack.
+local function openPage(self, row)
+    local rows = row.__crabeItems
+    if type(rows) == "function" then
+        local ok, result = pcall(rows, self)
+        if not ok or type(result) ~= "table" then
+            warn("submenu '" .. tostring(row.id) .. "': " .. tostring(result))
+            return
+        end
+        rows = result
+    end
+
+    local page = {}
+    for i, child in ipairs(rows) do
+        page[i] = child
+        if child.__crabeChoice then
+            refreshChoice(self, { entry = child, choice = child.__crabeChoice })
+        end
+    end
+    page[#page + 1] = {
+        id = kBackId, text = "@SharedText_Back", widgetType = "Button", buttonState = "",
+        __crabe = true, __crabeBack = true,
+    }
+
+    local stack = self.__crabeMenuStack or {}
+    stack[#stack + 1] = { listData = self.listData, selectedId = self.selectedId }
+    self.__crabeMenuStack = stack
+    self.listData = page
+    if type(self.Rebuild) == "function" then self:Rebuild() end
+end
+
+-- Restores the list under the current submenu page; false when no page is open.
+local function closePage(self)
+    local stack = self.__crabeMenuStack
+    if type(stack) ~= "table" or #stack == 0 then return false end
+    local saved = table.remove(stack)
+    self.listData = saved.listData
+    local sfx = rawget(kGlobals, "Sfx_Play2D")
+    if type(sfx) == "function" then pcall(sfx, "GenericList_Cancel") end
+    if type(self.Rebuild) == "function" then
+        -- MenuBase:Rebuild selects startId; point it at the submenu row for this one rebuild.
+        local startId = self.startId
+        self.startId = saved.selectedId or startId
+        self:Rebuild()
+        self.startId = startId
+    end
+    return true
+end
+
+-- Runs a row added by a mod; choice rows only move with LEFT/RIGHT, so selecting one does nothing.
+local function selectModRow(self, row)
+    if row.__crabeBack then
+        closePage(self)
+    elseif row.__crabeItems ~= nil then
+        openPage(self, row)
+    elseif type(row.__crabeOnSelect) == "function" then
+        local ok, err = pcall(row.__crabeOnSelect, self, row)
+        if not ok then
+            warn("onSelect '" .. tostring(row.id) .. "': " .. tostring(err))
+        end
+    end
+end
+
 -- Appends registered settings entries to the screen listData.
 local function appendEntries(screenName, self)
     local list = self[kListField]
@@ -66,6 +147,7 @@ local function appendEntries(screenName, self)
     local entries = Crabe.Settings._pending[screenName]
     if not entries then return end
 
+    local lastByAnchor = {}
     for _, record in ipairs(entries) do
         if record.choice then
             refreshChoice(self, record)
@@ -78,7 +160,19 @@ local function appendEntries(screenName, self)
             end
         end
         if not present then
-            list[#list + 1] = record.entry
+            local pos = #list + 1
+            if record.after then
+                -- Rows sharing an anchor follow each other in registration order.
+                local target = lastByAnchor[record.after] or record.after
+                for index, existing in ipairs(list) do
+                    if type(existing) == "table" and existing.id == target then
+                        pos = index + 1
+                        lastByAnchor[record.after] = record.entry.id
+                        break
+                    end
+                end
+            end
+            table.insert(list, pos, record.entry)
         end
     end
 end
@@ -90,12 +184,20 @@ function Crabe.Settings._install(screenName)
         return false
     end
 
-    if screen.__crabeSettingsOriginal == nil then
-        screen.__crabeSettingsOriginal = screen.BuildList
+    local originals = Crabe.Settings._originals[screen]
+    if not originals then
+        originals = {
+            BuildList = screen.BuildList,
+            NextEnumValue = screen.NextEnumValue,
+            SelectItem = screen.SelectItem,
+            onKeyDown = screen.onKeyDown,
+        }
+        Crabe.Settings._originals[screen] = originals
     end
-    local original = screen.__crabeSettingsOriginal
+    local original = originals.BuildList
 
     screen.BuildList = function(self, ...)
+        self.__crabeMenuStack = nil
         local result = original(self, ...)
         local ok, err = pcall(appendEntries, screenName, self)
         if not ok then
@@ -116,13 +218,11 @@ function Crabe.Settings._install(screenName)
 
     screen.__crabeSettingsWrapper = screen.BuildList
 
-    if screen.__crabeSettingsNextEnum == nil and type(screen.NextEnumValue) == "function" then
-        screen.__crabeSettingsNextEnum = screen.NextEnumValue
-    end
-    local originalNextEnum = screen.__crabeSettingsNextEnum
+    local originalNextEnum = type(originals.NextEnumValue) == "function" and originals.NextEnumValue or nil
     screen.NextEnumValue = function(self, id, newDirection, ...)
         local data = id ~= nil and self.listData and self.listData[tonumber(id)]
-        local record = data and findChoice(screenName, data.id)
+        local record = data and (findChoice(screenName, data.id)
+            or (data.__crabeChoice and { entry = data, choice = data.__crabeChoice }))
         if not record then
             if originalNextEnum then
                 return originalNextEnum(self, id, newDirection, ...)
@@ -142,6 +242,31 @@ function Crabe.Settings._install(screenName)
         end
         refreshChoice(self, record)
         return record.entry.enumValue
+    end
+
+    -- Screens read the row from the argument (MenuBase) or from selectedIndex (PauseMenu).
+    local originalSelect = originals.SelectItem
+    screen.SelectItem = function(self, opt, ...)
+        local index = tonumber(opt) or tonumber(self.selectedIndex)
+        local row = index and type(self.listData) == "table" and self.listData[index]
+        if type(row) == "table" and row.__crabe then
+            selectModRow(self, row)
+            return
+        end
+        if originalSelect then
+            return originalSelect(self, opt, ...)
+        end
+    end
+
+    local originalKey = originals.onKeyDown
+    screen.onKeyDown = function(self, t, ...)
+        if self.__crabeMenuStack and #self.__crabeMenuStack > 0 and isCancelKey(t) then
+            closePage(self)
+            return
+        end
+        if originalKey then
+            return originalKey(self, t, ...)
+        end
     end
 
     if not Crabe.Settings._armed[screenName] then
@@ -188,7 +313,8 @@ function Crabe.Settings.addOption(screenName, entry)
         return false
     end
 
-    local choice = nil
+    local after = entry.after
+    local choice = entry.__crabeChoice
     if entry.choices ~= nil then
         if entry.widgetType ~= "LR_Toggle" or type(entry.choices) ~= "table" or #entry.choices == 0
             or type(entry.get) ~= "function" or type(entry.set) ~= "function" then
@@ -209,12 +335,12 @@ function Crabe.Settings.addOption(screenName, entry)
 
     for index, record in ipairs(entries) do
         if record.entry.id == entry.id then
-            entries[index] = { owner = owner, entry = entry, choice = choice }
+            entries[index] = { owner = owner, entry = entry, choice = choice, after = after }
             return true
         end
     end
 
-    entries[#entries + 1] = { owner = owner, entry = entry, choice = choice }
+    entries[#entries + 1] = { owner = owner, entry = entry, choice = choice, after = after }
 
     if Crabe.Registry and Crabe.Registry.track then
         Crabe.Registry.track(function()
@@ -314,6 +440,19 @@ function Crabe.Settings.listOptions(screenName)
         end
     end
     return out
+end
+
+-- Removes a registered option from a screen; the game shows the change on its next BuildList.
+function Crabe.Settings.removeOption(screenName, id)
+    local entries = Crabe.Settings._pending[screenName]
+    if not entries then return false end
+    for index = #entries, 1, -1 do
+        if entries[index].entry.id == id then
+            table.remove(entries, index)
+            return true
+        end
+    end
+    return false
 end
 
 -- Injects native video resolutions into SettingsVideo.

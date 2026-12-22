@@ -14,7 +14,7 @@ This directory contains in-depth, structured guides in plain English covering ev
 | **[Events & Lifecycle](events_and_lifecycle.md)** | Register lifecycle hooks, use the pub/sub event bus (`Crabe.Events`), and understand fault quarantine. | All Modders |
 | **[Async Coroutines & Timers](coroutines_and_timers.md)** | Write non-blocking fibers, delays, and polling loops with `Crabe.spawn` and `Crabe.wait`. | All Modders |
 | **[Storage & Persistence](storage_and_persistence.md)** | Save and load JSON mod settings and state across sessions via `Crabe.Storage`. | All Modders |
-| **[Drawing & Dear ImGui UI](drawing_and_ui.md)** | Build thread-safe ImGui windows and 2D viewport overlays through the `DrawBuffer` pipeline. | All Modders |
+| **[Drawing & Dear ImGui UI](drawing_and_ui.md)** | Build thread-safe ImGui windows, 2D HUD overlays, and Present-time 3D world-space wireframes through the `DrawBuffer` pipeline. | All Modders |
 | **[Skill Tree Modding Guide](skilltrees.md)** | Comprehensive breakdown of how character abilities and progression trees are loaded. Learn how to write chunk patches (`.patch`) and full source overrides (`.lua`) to customize `ProgressionTable`. | Intermediate Modders |
 | **[Character & Figurine Guide](characters.md)** | Master the game's figurine resolution pipeline (`SKU -> AvatarData -> Name -> ActorList -> DNA`). Learn how to expose unreleased figures (Mace Windu, Thanos) and register custom character variants using `Crabe.VirtualReader`. | All Modders & Roster Creators |
 | **[Character Creation Tutorial](character_creation.md)** | Step-by-step workflow to clone, retarget, and deploy a standalone custom character mod. | Roster Creators |
@@ -23,6 +23,7 @@ This directory contains in-depth, structured guides in plain English covering ev
 | **[Camera & Freecam](camera_and_freecam.md)** | Control the native 6-DOF free camera, editor camera, and cinematic helpers via `Crabe.Camera`. | Gameplay Modders |
 | **[Spawners, Weapons & Vehicles](spawners_and_weapons.md)** | Place Toy Box objects, summon vehicles, and equip weapons/gadgets via `Game.Spawn*` and `Game.SetActiveTool`. | Gameplay Modders |
 | **[Enemy & Boss Creation](enemy_creation.md)** | Build custom hostile enemies, bosses, and NPCs via archetype reskins or scripted spawning. | Gameplay Modders |
+| **[World Map & City Tools](world_map_tools.md)** | Live world lights & sky realm blending, zone triggers & fades, NavMesh patrols, VFX/events director, streamed pedestrian crowds, smooth vehicle traffic lanes, and `Crabe.Debug` 3D wireframes. | Map & Gameplay Modders |
 | **[Playset & DataMap Architecture](playset_and_datamap_architecture.md)** | Technical deep-dive into `CoreDataMap.lua`, munitions loading, and dynamic DataMap injection. | Advanced Modders |
 | **[Memory Scanning & Hooks](memory_and_hooks.md)** | Pattern scanning (AOB), safe byte patching, code caves, shared memory blocks, and `Crabe.Input` queries. | Advanced Modders |
 | **[crabe-cli Reference](cli.md)** | Scaffold a new mod, validate a manifest, `.asi` plugins, and `.ini` encoding, run the real dependency resolver, and catch Lua API typos -- all offline. | All Modders & CI Pipelines |
@@ -50,7 +51,7 @@ flowchart TD
 
     subgraph LOADER["CrabeLoader V2 (C++23, CrabeLoader.asi started by a dinput8.dll bootstrap)"]
         HOOKS["D3D11 & luaL_loadbuffer MinHook"]
-        EMBED["Embedded API (31 Modules)"]
+        EMBED["Embedded API (38 Modules)"]
         CRASH_GUARD["Crash Guard (Guarded Execution)"]
         SANDBOX["Deep-Frozen Mod Sandbox"]
         MEM_PRIMS["Generic Memory Primitives (AOB, CodeCaves, Patches)"]

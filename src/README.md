@@ -4,7 +4,7 @@ Implementation files for CrabeLoader, organized by architectural layer. Public h
 
 | Layer | Responsibility |
 | --- | --- |
-| [`api/`](api/README.md) | Numbered Lua 5.1 runtime modules (`00..32`) embedded into `include/application/embedded_api.hpp` by `tools/embed_api.py`. |
+| [`api/`](api/README.md) | Numbered Lua 5.1 runtime modules (`00..39`, 38 modules) embedded into `include/application/embedded_api.hpp` by `tools/embed_api.py`. |
 | [`application/`](application/README.md) | Mod loading, Lua scripting runtime, native `.asi` plugin hosting, and launch-time update orchestration. |
 | [`bootstrap/`](bootstrap/README.md) | Thin `dinput8.dll` proxy that forwards DirectInput and starts `CrabeLoader.asi` at the game entry point. |
 | [`cli/`](cli/README.md) | Offline `crabe-cli` developer tool (`new-mod`, `validate`, `resolve`, `check-api`). |

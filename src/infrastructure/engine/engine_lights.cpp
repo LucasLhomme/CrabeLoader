@@ -12,6 +12,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstring>
+#include <limits>
 #include <windows.h>
 
 #include "domain/game_profile.hpp"
@@ -26,6 +28,52 @@ namespace {
     constexpr std::uintptr_t kOffsetColorG = 0x128;
     constexpr std::uintptr_t kOffsetColorB = 0x12C;
     constexpr std::uintptr_t kOffsetFalloffRadius = 0x130;
+
+    // SceneNode::m_Name (ManagedStringInstanceA -> ManagedString<char>* -> inline char m_Data[1] at +0x0C).
+    constexpr std::uintptr_t kOffsetSceneNodeName = 0x20;
+    constexpr std::uintptr_t kOffsetManagedStringText = 0x0C;
+    constexpr std::size_t kMaxLightNameLength = 256;
+
+    // Verified LightingMgr DynamicArray offsets (LightingMgr.h / LoadBehaviorList @ 0x2FB960).
+    constexpr std::uintptr_t kOffsetLightsData = 0x00;
+    constexpr std::uintptr_t kOffsetLightsCount = 0x04;
+    constexpr std::uintptr_t kOffsetBehaviorValuesData = 0x54;
+    constexpr std::uintptr_t kOffsetBehaviorValuesCount = 0x58;
+    constexpr std::uintptr_t kOffsetBehaviorStartsData = 0x64;
+    constexpr std::uintptr_t kOffsetBehaviorStartsCount = 0x68;
+    constexpr std::uintptr_t kOffsetBehaviorSizesData = 0x74;
+    constexpr std::uintptr_t kOffsetBehaviorSizesCount = 0x78;
+
+    constexpr std::uintptr_t kMinUserAddress = 0x10000;
+
+    template <typename T>
+    [[nodiscard]] bool arrayBytesInRange(std::uint32_t count, std::size_t& outBytes) noexcept
+    {
+        if (count > std::numeric_limits<std::size_t>::max() / sizeof(T))
+            return false;
+        outBytes = static_cast<std::size_t>(count) * sizeof(T);
+        return true;
+    }
+
+    [[nodiscard]] std::uintptr_t readLightingMgr(std::uintptr_t globalAddr, std::size_t minReadableBytes)
+    {
+        if (!globalAddr || !crabe::memory::isReadable(globalAddr, sizeof(void*)))
+            return 0;
+        const auto mgr = *reinterpret_cast<const std::uintptr_t*>(globalAddr);
+        if (mgr < kMinUserAddress || !crabe::memory::isReadable(mgr, minReadableBytes))
+            return 0;
+        return mgr;
+    }
+
+    // Reads the inline C string of a SceneNode's ManagedString<char> name (caller must run inside runGuarded).
+    [[nodiscard]] std::string_view readLightName(std::uintptr_t lightAddr) noexcept
+    {
+        const auto nameObj = *reinterpret_cast<const std::uintptr_t*>(lightAddr + kOffsetSceneNodeName);
+        if (nameObj < kMinUserAddress)
+            return {};
+        const char* text = reinterpret_cast<const char*>(nameObj + kOffsetManagedStringText);
+        return { text, strnlen(text, kMaxLightNameLength) };
+    }
 
     using FindWorldNodeByNameFn = void**(__thiscall*)(void* zoneMgr, void** outNodePtr, const char* name);
     using ReleaseRefCountedFn = void(__thiscall*)(void** nodePtr);
@@ -61,6 +109,36 @@ namespace {
 namespace crabe::infrastructure {
 
 namespace lights_detail {
+
+bool matchesLightPrefix(std::string_view lightName, std::string_view pattern) noexcept
+{
+    if (pattern.empty() || lightName.empty())
+        return false;
+    if (pattern.back() == '*')
+        pattern.remove_suffix(1);
+    if (pattern.empty())
+        return true;
+    return lightName.starts_with(pattern);
+}
+
+std::optional<BehaviorSlice> resolveBehaviorSlice(
+    std::uint32_t behaviorIndex,
+    const std::uint32_t* starts, std::uint32_t startsCount,
+    const std::uint32_t* sizes, std::uint32_t sizesCount,
+    std::uint32_t valuesCount) noexcept
+{
+    if (!starts || !sizes)
+        return std::nullopt;
+    if (behaviorIndex >= startsCount || behaviorIndex >= sizesCount)
+        return std::nullopt;
+
+    const std::uint32_t offset = starts[behaviorIndex];
+    const std::uint32_t size = sizes[behaviorIndex];
+    if (size == 0 || offset > valuesCount || size > valuesCount - offset)
+        return std::nullopt;
+
+    return BehaviorSlice{ .offset = offset, .size = size };
+}
 
 float srgbToLinear(float channel) noexcept
 {
@@ -100,11 +178,22 @@ void EngineLights::resolveOnce()
     }
 
     const std::uint32_t zoneMgrRva = profile->engineSymbolRva("g_ZoneMgr");
+    const std::uint32_t lightingMgrRva = profile->engineSymbolRva("g_LightingMgr");
     const std::uint32_t findNodeRva = profile->engineSymbolRva("ZoneManager::FindWorldNodeByName");
     const std::uint32_t releaseRva = profile->engineSymbolRva("RefCountedPtr::Release");
     const std::uint32_t setIntensityRva = profile->engineSymbolRva("Renderer::Light::SetIntensity");
     const std::uint32_t setFalloffRva = profile->engineSymbolRva("Renderer::Light::SetFalloffRadius");
     const std::uint32_t revisionRva = profile->engineSymbolRva("LightingMgr::s_Revision");
+
+    _base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    if (lightingMgrRva != crabe::domain::kUnmeasured)
+        _lightingMgrGlobal = _base + lightingMgrRva;
+    if (setIntensityRva != crabe::domain::kUnmeasured)
+        _setIntensity = _base + setIntensityRva;
+    if (setFalloffRva != crabe::domain::kUnmeasured)
+        _setFalloffRadius = _base + setFalloffRva;
+    if (revisionRva != crabe::domain::kUnmeasured)
+        _lightingRevision = _base + revisionRva;
 
     if (zoneMgrRva == crabe::domain::kUnmeasured
         || findNodeRva == crabe::domain::kUnmeasured
@@ -112,19 +201,17 @@ void EngineLights::resolveOnce()
         || setIntensityRva == crabe::domain::kUnmeasured
         || setFalloffRva == crabe::domain::kUnmeasured
         || revisionRva == crabe::domain::kUnmeasured) {
-        logger.warning("EngineLights: profile '{}' lacks verified light RVAs; disabled.", profile->id);
+        logger.warning("EngineLights: profile '{}' lacks verified light RVAs; single-light lookup disabled.",
+                       profile->id);
         return;
     }
 
-    _base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
     _zoneMgrGlobal = _base + zoneMgrRva;
     _findWorldNodeByName = _base + findNodeRva;
     _releaseRefCounted = _base + releaseRva;
-    _setIntensity = _base + setIntensityRva;
-    _setFalloffRadius = _base + setFalloffRva;
-    _lightingRevision = _base + revisionRva;
 
-    logger.info("EngineLights: resolved ZoneManager/Light symbols (SetIntensity rva 0x{:X}).", setIntensityRva);
+    logger.info("EngineLights: resolved ZoneManager/LightingMgr symbols (SetIntensity rva 0x{:X}, LightingMgr rva 0x{:X}).",
+                setIntensityRva, lightingMgrRva);
 }
 
 void* EngineLights::findAndValidateLight(const std::string& nodeName, std::uintptr_t& outVtableRva,
@@ -257,6 +344,157 @@ std::optional<LightInfo> EngineLights::getLightInfo(const std::string& nodeName,
         return std::nullopt;
     }
     return result;
+}
+
+template <typename Fn>
+std::uint32_t EngineLights::forEachMatchingLight(const std::string& pattern, const char* context, Fn&& fn) const
+{
+    if (!_lightingMgrGlobal || pattern.empty())
+        return 0;
+
+    std::uint32_t changed = 0;
+    const bool completed = CrashHandler::runGuarded(
+        [&] {
+            // Re-read LightingMgr::m_Lights on every call because light pointers die with the world.
+            const std::uintptr_t mgr = readLightingMgr(_lightingMgrGlobal, kOffsetLightsCount + sizeof(std::uint32_t));
+            if (!mgr)
+                return;
+
+            void* const* lights = *reinterpret_cast<void* const* const*>(mgr + kOffsetLightsData);
+            const std::uint32_t count = *reinterpret_cast<const std::uint32_t*>(mgr + kOffsetLightsCount);
+            if (!lights || count == 0)
+                return;
+
+            std::size_t tableBytes = 0;
+            if (!arrayBytesInRange<void*>(count, tableBytes)
+                || !crabe::memory::isReadable(reinterpret_cast<std::uintptr_t>(lights), tableBytes)) {
+                return;
+            }
+
+            // Validate each element without per-light VirtualQuery calls; SEH guards against stale pointers.
+            for (std::uint32_t i = 0; i < count; ++i) {
+                void* light = lights[i];
+                const auto lightAddr = reinterpret_cast<std::uintptr_t>(light);
+                if (lightAddr < kMinUserAddress)
+                    continue;
+
+                const std::uintptr_t vtableAddr = *reinterpret_cast<const std::uintptr_t*>(lightAddr);
+                if (vtableAddr < _base)
+                    continue;
+                const std::uintptr_t vtableDelta = vtableAddr - _base;
+                if (vtableDelta > std::numeric_limits<std::uint32_t>::max()
+                    || !lights_detail::isLightVtableRva(static_cast<std::uint32_t>(vtableDelta))) {
+                    continue;
+                }
+
+                const std::string_view name = readLightName(lightAddr);
+                if (!lights_detail::matchesLightPrefix(name, pattern))
+                    continue;
+
+                fn(light);
+                ++changed;
+            }
+        },
+        context);
+    return completed ? changed : 0;
+}
+
+std::uint32_t EngineLights::setGroupIntensity(const std::string& pattern, float intensity)
+{
+    resolveOnce();
+    if (!_setIntensity || pattern.empty() || !std::isfinite(intensity))
+        return 0;
+
+    return forEachMatchingLight(pattern, "EngineLights::setGroupIntensity", [&](void* light) {
+        reinterpret_cast<SetFloatFn>(_setIntensity)(light, intensity);
+    });
+}
+
+std::uint32_t EngineLights::setGroupColor(const std::string& pattern, float r, float g, float b, bool isLinear)
+{
+    resolveOnce();
+    if (!_lightingRevision || pattern.empty()
+        || !std::isfinite(r) || !std::isfinite(g) || !std::isfinite(b)) {
+        return 0;
+    }
+
+    const float linR = isLinear ? r : lights_detail::srgbToLinear(r);
+    const float linG = isLinear ? g : lights_detail::srgbToLinear(g);
+    const float linB = isLinear ? b : lights_detail::srgbToLinear(b);
+
+    const std::uint32_t changed = forEachMatchingLight(pattern, "EngineLights::setGroupColor", [&](void* light) {
+        const auto lightAddr = reinterpret_cast<std::uintptr_t>(light);
+        *reinterpret_cast<float*>(lightAddr + kOffsetColorR) = linR;
+        *reinterpret_cast<float*>(lightAddr + kOffsetColorG) = linG;
+        *reinterpret_cast<float*>(lightAddr + kOffsetColorB) = linB;
+    });
+    if (changed > 0)
+        bumpLightingRevision();
+    return changed;
+}
+
+std::uint32_t EngineLights::setGroupFalloffRadius(const std::string& pattern, float radius)
+{
+    resolveOnce();
+    if (!_setFalloffRadius || pattern.empty() || !std::isfinite(radius) || radius < 0.0f)
+        return 0;
+
+    const std::uint32_t changed = forEachMatchingLight(
+        pattern, "EngineLights::setGroupFalloffRadius", [&](void* light) {
+            reinterpret_cast<SetFloatFn>(_setFalloffRadius)(light, radius);
+        });
+    if (changed > 0)
+        bumpLightingRevision();
+    return changed;
+}
+
+bool EngineLights::setBehaviorLevel(std::uint32_t behaviorIndex, int level)
+{
+    resolveOnce();
+    if (!_lightingMgrGlobal)
+        return false;
+
+    const std::uint8_t clampedLevel = lights_detail::clampBehaviorLevel(level);
+    bool updated = false;
+    const bool completed = CrashHandler::runGuarded(
+        [&] {
+            const std::uintptr_t mgr =
+                readLightingMgr(_lightingMgrGlobal, kOffsetBehaviorSizesCount + sizeof(std::uint32_t));
+            if (!mgr)
+                return;
+
+            auto* values = *reinterpret_cast<std::uint8_t* const*>(mgr + kOffsetBehaviorValuesData);
+            const std::uint32_t valuesCount = *reinterpret_cast<const std::uint32_t*>(mgr + kOffsetBehaviorValuesCount);
+            const auto* starts = *reinterpret_cast<const std::uint32_t* const*>(mgr + kOffsetBehaviorStartsData);
+            const std::uint32_t startsCount = *reinterpret_cast<const std::uint32_t*>(mgr + kOffsetBehaviorStartsCount);
+            const auto* sizes = *reinterpret_cast<const std::uint32_t* const*>(mgr + kOffsetBehaviorSizesData);
+            const std::uint32_t sizesCount = *reinterpret_cast<const std::uint32_t*>(mgr + kOffsetBehaviorSizesCount);
+
+            std::size_t startsBytes = 0;
+            std::size_t sizesBytes = 0;
+            if (!values || !starts || !sizes
+                || !arrayBytesInRange<std::uint32_t>(startsCount, startsBytes)
+                || !arrayBytesInRange<std::uint32_t>(sizesCount, sizesBytes)
+                || !crabe::memory::isReadable(reinterpret_cast<std::uintptr_t>(starts), startsBytes)
+                || !crabe::memory::isReadable(reinterpret_cast<std::uintptr_t>(sizes), sizesBytes)) {
+                return;
+            }
+
+            const auto slice = lights_detail::resolveBehaviorSlice(
+                behaviorIndex, starts, startsCount, sizes, sizesCount, valuesCount);
+            if (!slice)
+                return;
+
+            std::uint8_t* dst = values + slice->offset;
+            if (!crabe::memory::isReadable(reinterpret_cast<std::uintptr_t>(dst), slice->size))
+                return;
+
+            std::memset(dst, clampedLevel, slice->size);
+            bumpLightingRevision();
+            updated = true;
+        },
+        "EngineLights::setBehaviorLevel");
+    return completed && updated;
 }
 
 } // namespace crabe::infrastructure

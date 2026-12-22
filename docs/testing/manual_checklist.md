@@ -353,6 +353,32 @@ the game does with a figure.
       then lift and replace the figure. It must come back with the new level,
       and `loader.log` must show `written and verified`.
 
+## 1.2 — world map tools, crowds, traffic lanes, and 3D debug wireframes
+
+Covered automatically: `EngineLights` vtable/sRGB guards (`test_lights`),
+Present-time 3D `DrawBuffer` projection and near-plane clipping
+(`test_draw_primitives`), `ScriptCall` / `HashKey` marshaling
+(`test_hash_key_and_script_call`), and all Lua state machines, pooling, and
+Bezier corner fillets (`test_lights.lua`, `test_zones.lua`,
+`test_navigation.lua`, `test_events_director.lua`, `test_debug.lua`,
+`test_crowd.lua`, `test_traffic.lua`). What those suites cannot reach is real
+engine rendering, live camera `ViewProj` alignment, and actor physics in a
+loaded Toy Box or Play Set.
+
+- [ ] **3D wireframes track world geometry with zero camera lag.** Enable `3D
+      Wireframe Overlay` in **Dev / Map Debug** and rotate the camera rapidly
+      around a sphere/box zone trigger or vehicle bounding box. The wireframe
+      must stay locked to the world floor with no 1-frame rubber-banding.
+- [ ] **Live world lights and sky blends apply without reloading the map.** On
+      a map with named `Renderer::Light` nodes and valid `realms/`, update
+      intensity/color/falloff and run `Game.BlendToSky(realm, 2.5)`. Invalid
+      realm names must return `false` cleanly instead of blackening the sky.
+- [ ] **Crowds and traffic lanes stream, turn smoothly, and despawn cleanly.**
+      Register a crowd group and a looped traffic lane: pedestrians must walk
+      along routes within `spawnRadius`, vehicles must round 90-degree corners
+      smoothly via Bezier fillets, and clearing groups/lanes or hot-reloading
+      must despawn active and pooled actors via `Game.KillActor`.
+
 ## Adding to this file
 
 New work orders append a section of their own, in the same shape:

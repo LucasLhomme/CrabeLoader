@@ -130,6 +130,67 @@ function Game.GetWorldLightInfo(name, asLinear)
     }
 end
 
+-- Sets the intensity of every active world light matching pattern (name prefix, optional trailing '*').
+-- Returns the number of lights updated.
+function Game.SetWorldLightGroupIntensity(pattern, intensity)
+    if type(pattern) ~= "string" or pattern == "" then
+        error("Game.SetWorldLightGroupIntensity: pattern must be a non-empty string", 2)
+    end
+    if type(intensity) ~= "number" then
+        error("Game.SetWorldLightGroupIntensity: intensity must be a number", 2)
+    end
+    if type(Crabe._lightSetGroupIntensity) ~= "function" then
+        error("Game.SetWorldLightGroupIntensity: this loader has no light control native", 2)
+    end
+    return Crabe._lightSetGroupIntensity(pattern, intensity) or 0
+end
+
+-- Sets the diffuse RGB color of every active world light matching pattern (name prefix, optional trailing '*').
+-- Expects sRGB floats in [0..1] by default; pass isLinear=true to bypass sRGB conversion.
+-- Returns the number of lights updated.
+function Game.SetWorldLightGroupColor(pattern, r, g, b, isLinear)
+    if type(pattern) ~= "string" or pattern == "" then
+        error("Game.SetWorldLightGroupColor: pattern must be a non-empty string", 2)
+    end
+    if type(r) ~= "number" or type(g) ~= "number" or type(b) ~= "number" then
+        error("Game.SetWorldLightGroupColor: r, g, b must be numbers", 2)
+    end
+    if type(Crabe._lightSetGroupColor) ~= "function" then
+        error("Game.SetWorldLightGroupColor: this loader has no light control native", 2)
+    end
+    return Crabe._lightSetGroupColor(pattern, r, g, b, isLinear == true) or 0
+end
+
+-- Sets the falloff radius of every active world light matching pattern (name prefix, optional trailing '*').
+-- Returns the number of lights updated.
+function Game.SetWorldLightGroupFalloff(pattern, radius)
+    if type(pattern) ~= "string" or pattern == "" then
+        error("Game.SetWorldLightGroupFalloff: pattern must be a non-empty string", 2)
+    end
+    if type(radius) ~= "number" or radius < 0 then
+        error("Game.SetWorldLightGroupFalloff: radius must be a non-negative number", 2)
+    end
+    if type(Crabe._lightSetGroupFalloffRadius) ~= "function" then
+        error("Game.SetWorldLightGroupFalloff: this loader has no light control native", 2)
+    end
+    return Crabe._lightSetGroupFalloffRadius(pattern, radius) or 0
+end
+
+-- Writes a constant level (0 = off, 100 = full; clamped) across all samples of a 0-based light behavior.
+-- Affects every light referencing that behavior from LightBehaviors.lua.
+function Game.SetLightBehaviorLevel(behaviorIndex, level)
+    if type(behaviorIndex) ~= "number" or behaviorIndex < 0 or behaviorIndex ~= math.floor(behaviorIndex) then
+        error("Game.SetLightBehaviorLevel: behaviorIndex must be a non-negative integer", 2)
+    end
+    if type(level) ~= "number" then
+        error("Game.SetLightBehaviorLevel: level must be a number", 2)
+    end
+    if type(Crabe._lightSetBehaviorLevel) ~= "function" then
+        error("Game.SetLightBehaviorLevel: this loader has no light control native", 2)
+    end
+    return Crabe._lightSetBehaviorLevel(behaviorIndex, level) == true
+end
+
 -- Applies a table of light settings keyed by light node name.
 -- Each value may be a number (intensity) or a table { intensity, color={r,g,b}, falloff, linear }.
 -- Returns count of applied entries and a list of names that failed.
