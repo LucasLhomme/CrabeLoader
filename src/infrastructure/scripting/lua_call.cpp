@@ -222,26 +222,28 @@ int __cdecl LuaCall::hkPcall(void* L, int nargs, int nresults, int errfunc)
     return result;
 }
 
+void LuaCall::logChunkFailure(const char* loadFn, const char* label, const ChunkResult& result)
+{
+    if (result.stage == ChunkResult::Stage::LoadFailed) {
+        crabe::shared::Logger::getInstance().error("LuaCall: {}('{}') failed (status {}): {}",
+                                                   loadFn, label, result.status, result.text);
+    } else if (result.stage == ChunkResult::Stage::CallFailed) {
+        crabe::shared::Logger::getInstance().error("LuaCall: lua_pcall('{}') failed (status {}): {}",
+                                                   label, result.status, result.text);
+    }
+}
+
 // Loads and executes a Lua script file in the target state.
 bool LuaCall::runFile(void* L, const char* path) const
 {
     t_luaL_loadfile loadfile = originalLoadfile();
-    t_lua_pcall pcall = originalPcall();
-
-    if (!L || !loadfile || !pcall) {
+    if (!L || !loadfile || !originalPcall()) {
         crabe::shared::Logger::getInstance().error("LuaCall: cannot run '{}': Lua state or hooks unavailable.", path);
         return false;
     }
 
-    ChunkResult result = runChunk(L, kLuaMultret, [&]() { return loadfile(L, path); });
-
-    if (result.stage == ChunkResult::Stage::LoadFailed) {
-        crabe::shared::Logger::getInstance().error("LuaCall: luaL_loadfile('{}') failed (status {}): {}",
-                                    path, result.status, result.text);
-    } else if (result.stage == ChunkResult::Stage::CallFailed) {
-        crabe::shared::Logger::getInstance().error("LuaCall: lua_pcall('{}') failed (status {}): {}",
-                                    path, result.status, result.text);
-    }
+    const ChunkResult result = runChunk(L, kLuaMultret, [&]() { return loadfile(L, path); });
+    logChunkFailure("luaL_loadfile", path, result);
     return static_cast<bool>(result);
 }
 
@@ -249,26 +251,18 @@ bool LuaCall::runFile(void* L, const char* path) const
 bool LuaCall::runBuffer(void* L, const char* buff, size_t size, const char* name) const
 {
     t_luaL_loadbuffer loadbuffer = originalLoadbuffer();
-    t_lua_pcall pcall = originalPcall();
-
-    if (!L || !loadbuffer || !pcall) {
-        crabe::shared::Logger::getInstance().error("LuaCall: cannot run buffer '{}': Lua state or hooks unavailable.",
-                                    name ? name : "unnamed");
+    const char* label = name ? name : "unnamed";
+    if (!L || !loadbuffer || !originalPcall()) {
+        crabe::shared::Logger::getInstance().error(
+            "LuaCall: cannot run buffer '{}': Lua state or hooks unavailable.", label);
         return false;
     }
 
-    std::string chunkName = name ? (std::string("@") + name) : "@embedded";
-    ChunkResult result = runChunk(L, kLuaMultret, [&]() {
+    const std::string chunkName = name ? (std::string("@") + name) : "@embedded";
+    const ChunkResult result = runChunk(L, kLuaMultret, [&]() {
         return loadbuffer(L, buff, size, chunkName.c_str());
     });
-
-    if (result.stage == ChunkResult::Stage::LoadFailed) {
-        crabe::shared::Logger::getInstance().error("LuaCall: luaL_loadbuffer('{}') failed (status {}): {}",
-                                    name ? name : "unnamed", result.status, result.text);
-    } else if (result.stage == ChunkResult::Stage::CallFailed) {
-        crabe::shared::Logger::getInstance().error("LuaCall: lua_pcall('{}') failed (status {}): {}",
-                                    name ? name : "unnamed", result.status, result.text);
-    }
+    logChunkFailure("luaL_loadbuffer", label, result);
     return static_cast<bool>(result);
 }
 
@@ -322,36 +316,38 @@ bool LuaCall::runPatch(void* L, const std::string& patchSource, const std::strin
     return static_cast<bool>(result);
 }
 
-// Invokes the Game._runTicks callback in the target Lua state.
-bool LuaCall::callTick(void* L, double dt) const
+bool LuaCall::callGlobalPath(void* L, std::span<const char* const> path, std::optional<double> numberArg) const
 {
     t_lua_pcall pcall = originalPcall();
-
-    if (!L || !pcall || !_getfield || !_gettop || !_settop || !_pushnumber || !_toboolean)
+    if (!L || path.empty() || !pcall || !_getfield || !_gettop || !_settop || !_toboolean
+        || (numberArg && !_pushnumber)) {
         return false;
+    }
 
     constexpr int kLuaGlobalsIndex = -10002;
     constexpr int kLuaOk = 0;
+    const int savedTop = _gettop(L);
 
-    int savedTop = _gettop(L);
-
-    _getfield(L, kLuaGlobalsIndex, "Game");
-    if (!_toboolean(L, -1)) {
-        _settop(L, savedTop);
-        return false;
+    for (std::size_t i = 0; i < path.size(); ++i) {
+        _getfield(L, i == 0 ? kLuaGlobalsIndex : -1, path[i]);
+        if (!_toboolean(L, -1)) {
+            _settop(L, savedTop);
+            return false;
+        }
     }
 
-    _getfield(L, -1, "_runTicks");
-    if (!_toboolean(L, -1)) {
-        _settop(L, savedTop);
-        return false;
-    }
-
-    _pushnumber(L, dt);
-    int status = pcall(L, 1, 0, 0);
+    if (numberArg)
+        _pushnumber(L, *numberArg);
+    const int status = pcall(L, numberArg ? 1 : 0, 0, 0);
     _settop(L, savedTop);
-
     return status == kLuaOk;
+}
+
+// Invokes the Game._runTicks callback in the target Lua state.
+bool LuaCall::callTick(void* L, double dt) const
+{
+    static constexpr const char* kPath[] = { "Game", "_runTicks" };
+    return callGlobalPath(L, kPath, dt);
 }
 
 // Checks whether global name exists in the Lua state.
@@ -371,37 +367,8 @@ bool LuaCall::hasGlobal(void* L, const char* name) const
 // Executes Crabe.Mod.dispatchDraw in the target state.
 bool LuaCall::dispatchModDraw(void* L) const
 {
-    t_lua_pcall pcall = originalPcall();
-
-    if (!L || !pcall || !_getfield || !_gettop || !_settop || !_toboolean)
-        return false;
-
-    constexpr int kLuaGlobalsIndex = -10002;
-    constexpr int kLuaOk = 0;
-    int savedTop = _gettop(L);
-
-    _getfield(L, kLuaGlobalsIndex, "Crabe");
-    if (!_toboolean(L, -1)) {
-        _settop(L, savedTop);
-        return false;
-    }
-
-    _getfield(L, -1, "Mod");
-    if (!_toboolean(L, -1)) {
-        _settop(L, savedTop);
-        return false;
-    }
-
-    _getfield(L, -1, "dispatchDraw");
-    if (!_toboolean(L, -1)) {
-        _settop(L, savedTop);
-        return false;
-    }
-
-    int status = pcall(L, 0, 0, 0);
-    _settop(L, savedTop);
-
-    return status == kLuaOk;
+    static constexpr const char* kPath[] = { "Crabe", "Mod", "dispatchDraw" };
+    return callGlobalPath(L, kPath);
 }
 
 // Registers a native C function into a global table.

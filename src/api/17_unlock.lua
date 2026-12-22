@@ -8,26 +8,19 @@
 
 Game = Game or {}
 
-local function requireName(value, caller, what)
-    if type(value) ~= "string" or value == "" then
-        error(caller .. ": " .. what .. " must be a non-empty string", 3)
+local requireName = Crabe._util.requireName
+
+local function makeNamedUnlock(nativeName, caller, what)
+    return function(name, playerId)
+        requireName(name, caller, what)
+        Crabe.native(nativeName, caller)(name, Crabe.hostPlayer(playerId))
+        return name
     end
-    return value
 end
 
--- Unlocks a Toy Box catalog entry by its recipe-card name.
-function Game.UnlockCatalogItem(recipeCardName, playerId)
-    requireName(recipeCardName, "Game.UnlockCatalogItem", "recipeCardName")
-    Crabe.native("Catalog_UnlockCatalogItem", "Game.UnlockCatalogItem")(recipeCardName, Crabe.hostPlayer(playerId))
-    return recipeCardName
-end
-
--- Triggers reward flow for an item lock by recipe-card name.
-function Game.RewardLock(recipeCardName, playerId)
-    requireName(recipeCardName, "Game.RewardLock", "recipeCardName")
-    Crabe.native("Catalog_RewardLockByName", "Game.RewardLock")(recipeCardName, Crabe.hostPlayer(playerId))
-    return recipeCardName
-end
+-- Unlocks a Toy Box catalog entry or triggers reward flow by recipe-card name.
+Game.UnlockCatalogItem = makeNamedUnlock("Catalog_UnlockCatalogItem", "Game.UnlockCatalogItem", "recipeCardName")
+Game.RewardLock = makeNamedUnlock("Catalog_RewardLockByName", "Game.RewardLock", "recipeCardName")
 
 -- Grants specified amount of an inventory item to the player.
 function Game.AwardItem(name, amount, playerId)
@@ -44,11 +37,7 @@ function Game.IsLocked(lockName, playerId)
 end
 
 -- Marks a generic named game lock as available.
-function Game.SetLockAvailable(lockName, playerId)
-    requireName(lockName, "Game.SetLockAvailable", "lockName")
-    Crabe.native("Lock_SetAvailable", "Game.SetLockAvailable")(lockName, Crabe.hostPlayer(playerId))
-    return lockName
-end
+Game.SetLockAvailable = makeNamedUnlock("Lock_SetAvailable", "Game.SetLockAvailable", "lockName")
 
 -- Unlocks Play Set world filter lock for the specified player.
 function Game.UnlockPlayset(worldFilter, playerId)
@@ -118,37 +107,21 @@ function Game.UnlockAllAsync(names, perTick, playerId)
     return progress
 end
 
--- Returns current count of Power Disc round coins.
-function Game.GetRoundCoins(playerId)
-    return Crabe.native("Players_GetRoundCoin", "Game.GetRoundCoins")(Crabe.hostPlayer(playerId))
-end
-
--- Returns current count of Power Disc hex coins.
-function Game.GetHexCoins(playerId)
-    return Crabe.native("Players_GetHexCoin", "Game.GetHexCoins")(Crabe.hostPlayer(playerId))
-end
-
--- Sets Power Disc round coin slot ids for the player.
-function Game.SetRoundCoins(ids, playerId)
-    if type(ids) ~= "table" then
-        error("Game.SetRoundCoins: expected an array of slot ids", 2)
+local function makeCoinSetter(nativeName, caller, maxSlots)
+    return function(ids, playerId)
+        if type(ids) ~= "table" then
+            error(caller .. ": expected an array of slot ids", 2)
+        end
+        Crabe.native(nativeName, caller)(Crabe.hostPlayer(playerId), #ids, unpack(ids, 1, maxSlots))
+        return #ids
     end
-    Crabe.native("Players_SetRoundCoins", "Game.SetRoundCoins")(
-        Crabe.hostPlayer(playerId), #ids, ids[1], ids[2], ids[3], ids[4])
-    return #ids
 end
 
--- Sets Power Disc hex coin slot ids for the player.
-function Game.SetHexCoins(ids, playerId)
-    if type(ids) ~= "table" then
-        error("Game.SetHexCoins: expected an array of slot ids", 2)
-    end
-    Crabe.native("Players_SetHexCoins", "Game.SetHexCoins")(
-        Crabe.hostPlayer(playerId), #ids, ids[1], ids[2], ids[3])
-    return #ids
-end
+-- Returns or sets Power Disc round and hex coin slots.
+function Game.GetRoundCoins(playerId) return Crabe.native("Players_GetRoundCoin", "Game.GetRoundCoins")(Crabe.hostPlayer(playerId)) end
+function Game.GetHexCoins(playerId) return Crabe.native("Players_GetHexCoin", "Game.GetHexCoins")(Crabe.hostPlayer(playerId)) end
+Game.SetRoundCoins = makeCoinSetter("Players_SetRoundCoins", "Game.SetRoundCoins", 4)
+Game.SetHexCoins = makeCoinSetter("Players_SetHexCoins", "Game.SetHexCoins", 3)
 
 -- Returns maximum allowed Power Disc coins count.
-function Game.GetMaxCoins()
-    return Crabe.native("VirtualReaderPC_GetMaxNumCoins", "Game.GetMaxCoins")()
-end
+function Game.GetMaxCoins() return Crabe.native("VirtualReaderPC_GetMaxNumCoins", "Game.GetMaxCoins")() end

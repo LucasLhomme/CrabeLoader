@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <functional>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -185,6 +186,13 @@ class LuaCall {
 
         // Loads and executes a chunk using the load callback, balancing the stack.
         ChunkResult runChunk(void* L, int nresults, const std::function<int()>& load) const;
+
+        // Traverses a global dotted table/function path and invokes it via lua_pcall.
+        bool callGlobalPath(void* L, std::span<const char* const> path,
+                            std::optional<double> numberArg = std::nullopt) const;
+
+        // Logs compile or runtime failures from runChunk.
+        static void logChunkFailure(const char* loadFn, const char* label, const ChunkResult& result);
 
         // Returns original luaL_loadbuffer function pointer.
         t_luaL_loadbuffer originalLoadbuffer() const;

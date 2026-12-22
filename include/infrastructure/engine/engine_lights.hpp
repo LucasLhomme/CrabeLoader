@@ -92,7 +92,9 @@ namespace crabe::infrastructure {
 
         void resolveOnce();
         [[nodiscard]] void* findAndValidateLight(const std::string& nodeName, std::uintptr_t& outVtableRva,
-                                                   void** outSlotToRelease) const;
+                                                 void** outSlotToRelease) const;
+        template <typename Fn>
+        [[nodiscard]] bool withLightNode(const std::string& nodeName, const char* context, Fn&& fn) const;
         void bumpLightingRevision() const;
 
         bool _attempted{false};

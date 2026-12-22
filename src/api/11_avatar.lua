@@ -8,18 +8,22 @@
 
 Game = Game or {}
 
+local requireLoaderNative = Crabe._util.requireLoaderNative
+
+local function requireAvailable(fn, name, caller)
+    if type(fn) ~= "function" then
+        error(caller .. ": " .. name .. " is not available in this Lua state", 3)
+    end
+    return fn
+end
+
 -- Resolves player ID, defaulting to host player if not provided.
 function Game.ResolvePlayerId(playerId)
     if playerId ~= nil then return playerId end
-    if type(Players_GetHostPlayerID) ~= "function" then
-        error("Game.ResolvePlayerId: Players_GetHostPlayerID is not available in this Lua state", 2)
-    end
-    return Players_GetHostPlayerID()
+    return requireAvailable(Players_GetHostPlayerID, "Players_GetHostPlayerID", "Game.ResolvePlayerId")()
 end
 
-local function hostPlayer(playerId)
-    return Game.ResolvePlayerId(playerId)
-end
+local function hostPlayer(playerId) return Game.ResolvePlayerId(playerId) end
 
 -- Coerces SKU to match current character's SKU type (string or number).
 function Game.CoerceSku(sku, playerId)
@@ -35,18 +39,13 @@ function Game.CoerceSku(sku, playerId)
     return sku
 end
 
-local function coerceSku(sku, playerId)
-    return Game.CoerceSku(sku, playerId)
-end
+local function coerceSku(sku, playerId) return Game.CoerceSku(sku, playerId) end
 
 -- Returns the actor handle of the player avatar.
 function Game.GetAvatarHandle(playerId)
     playerId = hostPlayer(playerId)
-
-    if type(Players) ~= "table" or type(Players.GetAvatarFromPlayerId) ~= "function" then
-        error("Game.GetAvatarHandle: Players.GetAvatarFromPlayerId is not available in this Lua state", 2)
-    end
-    return Players.GetAvatarFromPlayerId(playerId)
+    local fn = type(Players) == "table" and Players.GetAvatarFromPlayerId
+    return requireAvailable(fn, "Players.GetAvatarFromPlayerId", "Game.GetAvatarHandle")(playerId)
 end
 
 -- Returns the SKU id of the played avatar as a number, or nil.
@@ -79,10 +78,7 @@ function Game.GetAvatarLevel(sku, playerId)
     if not sku then
         error("Game.GetAvatarLevel: could not resolve a sku_id to read the level of", 2)
     end
-    if type(Players_GetAvatarLevel) ~= "function" then
-        error("Game.GetAvatarLevel: Players_GetAvatarLevel is not available in this Lua state", 2)
-    end
-    return Players_GetAvatarLevel(sku)
+    return requireAvailable(Players_GetAvatarLevel, "Players_GetAvatarLevel", "Game.GetAvatarLevel")(sku)
 end
 
 -- Levels up the avatar via "players" or "skilltree" route.
@@ -102,19 +98,14 @@ function Game.LevelUpAvatar(playerId, sku, route)
         error("Game.LevelUpAvatar: unknown route '" .. tostring(route) .. "' (players or skilltree)", 2)
     end
 
-    if type(_G[nativeName]) ~= "function" then
-        error("Game.LevelUpAvatar: " .. nativeName .. " is not available in this Lua state", 2)
-    end
-    _G[nativeName](playerId, sku)
+    requireAvailable(_G[nativeName], nativeName, "Game.LevelUpAvatar")(playerId, sku)
     return sku
 end
 
 -- Sets the current avatar to an absolute level from 0 to 20, down as well as up.
 -- Experience is untouched, so the next experience gained can level the avatar back up.
 function Game.SetAvatarLevel(level, playerId)
-    if type(Crabe._avatarSetLevel) ~= "function" then
-        error("Game.SetAvatarLevel: this loader has no avatar level native", 2)
-    end
+    local setLevel = requireLoaderNative("_avatarSetLevel", "Game.SetAvatarLevel", "avatar level")
     level = tonumber(level)
     if not level or level < 0 or level > 20 then
         error("Game.SetAvatarLevel: level must be a number from 0 to 20", 2)
@@ -125,24 +116,20 @@ function Game.SetAvatarLevel(level, playerId)
     if not sku then
         error("Game.SetAvatarLevel: could not resolve the current avatar's sku_id", 2)
     end
-    return Crabe._avatarSetLevel(playerId, sku, math.floor(level))
+    return setLevel(playerId, sku, math.floor(level))
 end
 
 -- Returns the unspent skill points of the avatar, or nil when the skill tree data is unavailable.
 function Game.GetSkillPoints(playerId)
-    if type(UI_GetItemArgumentsForPlayer) ~= "function" then
-        error("Game.GetSkillPoints: UI_GetItemArgumentsForPlayer is not available in this Lua state", 2)
-    end
-    return tonumber(UI_GetItemArgumentsForPlayer("SkillTree_IN3", hostPlayer(playerId), "skillpoints"))
+    local fn = requireAvailable(UI_GetItemArgumentsForPlayer, "UI_GetItemArgumentsForPlayer", "Game.GetSkillPoints")
+    return tonumber(fn("SkillTree_IN3", hostPlayer(playerId), "skillpoints"))
 end
 
 -- Refunds every skill the avatar bought, without the Sparks cost the skill tree screen charges.
 -- The game allows two refunds per figure, so call it sparingly.
 function Game.RespecAvatar(playerId)
-    if type(UI_GetItemArgumentsForPlayer) ~= "function" then
-        error("Game.RespecAvatar: UI_GetItemArgumentsForPlayer is not available in this Lua state", 2)
-    end
-    UI_GetItemArgumentsForPlayer("SkillTree_IN3", hostPlayer(playerId), "PerformRespec", 0)
+    local fn = requireAvailable(UI_GetItemArgumentsForPlayer, "UI_GetItemArgumentsForPlayer", "Game.RespecAvatar")
+    fn("SkillTree_IN3", hostPlayer(playerId), "PerformRespec", 0)
     return true
 end
 
@@ -152,10 +139,7 @@ function Game.SetAvatarProgression(level)
     if not level then
         error("Game.SetAvatarProgression: level must be a number", 2)
     end
-    if type(Players_SetAvatarProgression) ~= "function" then
-        error("Game.SetAvatarProgression: Players_SetAvatarProgression is not available in this Lua state", 2)
-    end
-    Players_SetAvatarProgression(level)
+    requireAvailable(Players_SetAvatarProgression, "Players_SetAvatarProgression", "Game.SetAvatarProgression")(level)
     return level
 end
 
@@ -202,14 +186,11 @@ function Game.SetCharacter(sku, method, playerId)
     end
 
     if method == "legacy" then
-        if type(Players_ChangeAvatar) ~= "function" then
-            error("Game.SetCharacter: Players_ChangeAvatar is not available in this Lua state", 2)
-        end
-
+        local changeAvatar = requireAvailable(Players_ChangeAvatar, "Players_ChangeAvatar", "Game.SetCharacter")
         if type(Players_ForceAvatar) == "function" then
             Players_ForceAvatar(playerId, sku)
         end
-        Players_ChangeAvatar(playerId, sku)
+        changeAvatar(playerId, sku)
         return method
     end
 
@@ -218,23 +199,16 @@ end
 
 -- Returns avatar name, sparks, and playset name table.
 function Game.GetPlayerAvatarData(playerId)
-    playerId = hostPlayer(playerId)
-
-    if type(GetPlayerAvatarData) ~= "function" then
-        error("Game.GetPlayerAvatarData: GetPlayerAvatarData is not available in this Lua state", 2)
-    end
-    local name, sparks, playsetName = GetPlayerAvatarData(playerId)
+    local fn = requireAvailable(GetPlayerAvatarData, "GetPlayerAvatarData", "Game.GetPlayerAvatarData")
+    local name, sparks, playsetName = fn(hostPlayer(playerId))
     return { name = name, sparks = sparks, playsetName = playsetName }
 end
 
 -- Refreshes and returns the avatar entitlement list.
 function Game.GetAvatarEntitlements(playerId)
-    playerId = hostPlayer(playerId)
-
-    if type(VirtualReaderPC_GetAvatarEntitlements) ~= "function" then
-        error("Game.GetAvatarEntitlements: VirtualReaderPC_GetAvatarEntitlements is not available in this Lua state", 2)
-    end
-    return VirtualReaderPC_GetAvatarEntitlements(playerId)
+    local fn = requireAvailable(VirtualReaderPC_GetAvatarEntitlements,
+        "VirtualReaderPC_GetAvatarEntitlements", "Game.GetAvatarEntitlements")
+    return fn(hostPlayer(playerId))
 end
 
 -- Returns core abilities of the specified progression tree name.
@@ -242,20 +216,16 @@ function Game.GetAvatarAbilities(progressionTree)
     if type(progressionTree) ~= "string" or progressionTree == "" then
         error("Game.GetAvatarAbilities: expected a ProgressionTree name (string)", 2)
     end
-    if type(VirtualReaderPC_GetAvatarAbilitiesByName) ~= "function" then
-        error("Game.GetAvatarAbilities: VirtualReaderPC_GetAvatarAbilitiesByName is not available in this Lua state", 2)
-    end
-    return VirtualReaderPC_GetAvatarAbilitiesByName(progressionTree)
+    local fn = requireAvailable(VirtualReaderPC_GetAvatarAbilitiesByName,
+        "VirtualReaderPC_GetAvatarAbilitiesByName", "Game.GetAvatarAbilities")
+    return fn(progressionTree)
 end
 
 -- Returns progression tree name of the current avatar, or nil.
 function Game.GetProgressionTree(playerId)
-    playerId = hostPlayer(playerId)
-
-    if type(VirtualReaderPC_GetCurrentCharacter) ~= "function" then
-        error("Game.GetProgressionTree: VirtualReaderPC_GetCurrentCharacter is not available in this Lua state", 2)
-    end
-    local current = VirtualReaderPC_GetCurrentCharacter(playerId)
+    local fn = requireAvailable(VirtualReaderPC_GetCurrentCharacter,
+        "VirtualReaderPC_GetCurrentCharacter", "Game.GetProgressionTree")
+    local current = fn(hostPlayer(playerId))
     if type(current) ~= "table" then return nil end
     return current.ProgressionTree
 end
@@ -381,19 +351,21 @@ Game.CHARACTER_ROSTER = {
     },
 }
 
+local function appendModdedCharacters(dst)
+    if Crabe and Crabe.VirtualReader and Crabe.VirtualReader.getModdedCharacters then
+        for _, row in ipairs(Crabe.VirtualReader.getModdedCharacters()) do
+            dst[#dst + 1] = { name = row.Name, sku = tonumber(row.sku_id) or row.sku_id, icon = row.Icon }
+        end
+    end
+    return dst
+end
+
 -- Returns characters list filtered by franchise or modded roster.
 function Game.ListCharacters(franchise)
     if franchise then
         local f = string.lower(franchise)
         if f == "custom" or f == "mods" then
-            if Crabe and Crabe.VirtualReader and Crabe.VirtualReader.getModdedCharacters then
-                local res = {}
-                for _, row in ipairs(Crabe.VirtualReader.getModdedCharacters()) do
-                    table.insert(res, { name = row.Name, sku = tonumber(row.sku_id) or row.sku_id, icon = row.Icon })
-                end
-                return res
-            end
-            return {}
+            return appendModdedCharacters({})
         end
         return Game.CHARACTER_ROSTER[f] or {}
     end
@@ -403,10 +375,5 @@ function Game.ListCharacters(franchise)
             all[#all + 1] = c
         end
     end
-    if Crabe and Crabe.VirtualReader and Crabe.VirtualReader.getModdedCharacters then
-        for _, row in ipairs(Crabe.VirtualReader.getModdedCharacters()) do
-            all[#all + 1] = { name = row.Name, sku = tonumber(row.sku_id) or row.sku_id, icon = row.Icon }
-        end
-    end
-    return all
+    return appendModdedCharacters(all)
 end

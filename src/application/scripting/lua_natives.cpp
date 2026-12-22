@@ -51,38 +51,125 @@
 
 namespace {
 
+    using crabe::infrastructure::LuaCall;
+
+    int pushBool(void* L, bool value)
+    {
+        LuaCall& lua = LuaCall::get();
+        if (!lua.hasReturnSupport())
+            return 0;
+        lua.pushBoolean(L, value);
+        return 1;
+    }
+
+    template <typename T>
+    int pushNum(void* L, T value)
+    {
+        LuaCall& lua = LuaCall::get();
+        if (!lua.hasReturnSupport())
+            return 0;
+        lua.pushNumber(L, static_cast<double>(value));
+        return 1;
+    }
+
+    int pushStr(void* L, const std::string& value)
+    {
+        LuaCall& lua = LuaCall::get();
+        if (!lua.hasReturnSupport())
+            return 0;
+        lua.pushString(L, value);
+        return 1;
+    }
+
+    int pushOptBool(void* L, const std::optional<bool>& value)
+    {
+        return value ? pushBool(L, *value) : 0;
+    }
+
+    template <typename T>
+    int pushOptNum(void* L, const std::optional<T>& value)
+    {
+        return value ? pushNum(L, *value) : 0;
+    }
+
+    template <typename VecOpt>
+    int pushOptVec3(void* L, const VecOpt& vecOpt)
+    {
+        LuaCall& lua = LuaCall::get();
+        if (!lua.hasReturnSupport() || !vecOpt)
+            return 0;
+        lua.pushNumber(L, (*vecOpt)[0]);
+        lua.pushNumber(L, (*vecOpt)[1]);
+        lua.pushNumber(L, (*vecOpt)[2]);
+        return 3;
+    }
+
+    template <typename Pos>
+    Pos argPos3(void* L, int firstIdx)
+    {
+        LuaCall& lua = LuaCall::get();
+        return Pos{
+            static_cast<float>(lua.argToNumber(L, firstIdx, 0.0)),
+            static_cast<float>(lua.argToNumber(L, firstIdx + 1, 0.0)),
+            static_cast<float>(lua.argToNumber(L, firstIdx + 2, 0.0)),
+        };
+    }
+
+    std::string argStrOrEmpty(void* L, int idx)
+    {
+        const char* raw = LuaCall::get().argToString(L, idx);
+        return raw ? std::string(raw) : std::string{};
+    }
+
+    std::vector<uint8_t> parseHexBytes(const char* hexStr)
+    {
+        std::vector<uint8_t> bytes;
+        if (!hexStr)
+            return bytes;
+        const char* p = hexStr;
+        while (*p) {
+            while (*p == ' ' || *p == '\t')
+                ++p;
+            if (!*p)
+                break;
+            char* next = nullptr;
+            const unsigned long b = std::strtoul(p, &next, 16);
+            if (next == p)
+                break;
+            bytes.push_back(static_cast<uint8_t>(b));
+            p = next;
+        }
+        return bytes;
+    }
+
     // No native exposes window/fullscreen state to Lua; window calls must
     // happen on the render thread, not here, hence just posting a request.
     int __cdecl nativeSetWindowMode(void* L)
     {
-        const char* mode = crabe::infrastructure::LuaCall::get().argToString(L, 1);
-        bool borderless = mode && std::strcmp(mode, "borderless") == 0;
-
-        crabe::presentation::RenderHook::get().requestWindowMode(borderless ? crabe::presentation::WindowMode::BorderlessWindowed : crabe::presentation::WindowMode::Windowed);
+        const char* mode = LuaCall::get().argToString(L, 1);
+        const bool borderless = mode && std::strcmp(mode, "borderless") == 0;
+        crabe::presentation::RenderHook::get().requestWindowMode(
+            borderless ? crabe::presentation::WindowMode::BorderlessWindowed
+                       : crabe::presentation::WindowMode::Windowed);
         return 0;
     }
 
     // Returns the active window mode as a string: borderless or windowed.
     int __cdecl nativeGetWindowMode(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        bool borderless = (crabe::presentation::RenderHook::get().getCurrentWindowMode() == crabe::presentation::WindowMode::BorderlessWindowed);
-        lua.pushString(L, borderless ? "borderless" : "windowed");
-        return 1;
+        const bool borderless = crabe::presentation::RenderHook::get().getCurrentWindowMode()
+            == crabe::presentation::WindowMode::BorderlessWindowed;
+        return pushStr(L, borderless ? "borderless" : "windowed");
     }
 
     // Crabe._getRenderResolutionNative() -> width, height of the back buffer, or nothing
     // before the first frame.
     int __cdecl nativeGetRenderResolution(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
+        LuaCall& lua = LuaCall::get();
         UINT width = 0;
         UINT height = 0;
-        if (!crabe::presentation::RenderHook::get().getRenderResolution(width, height))
+        if (!lua.hasReturnSupport() || !crabe::presentation::RenderHook::get().getRenderResolution(width, height))
             return 0;
         lua.pushNumber(L, static_cast<double>(width));
         lua.pushNumber(L, static_cast<double>(height));
@@ -92,44 +179,36 @@ namespace {
     // Crabe._setFrameLimitNative(fps) -> caps the frame rate (0 = unlimited) and saves it.
     int __cdecl nativeSetFrameLimit(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const double fps = lua.argToNumber(L, 1);
-        crabe::presentation::RenderHook::get().setFrameLimit(fps > 0.0 ? static_cast<std::uint32_t>(fps) : 0u, true);
+        const double fps = LuaCall::get().argToNumber(L, 1);
+        crabe::presentation::RenderHook::get().setFrameLimit(
+            fps > 0.0 ? static_cast<std::uint32_t>(fps) : 0u, true);
         return 0;
     }
 
     // Crabe._getFrameLimitNative() -> the current cap, 0 when unlimited.
     int __cdecl nativeGetFrameLimit(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-        lua.pushNumber(L, static_cast<double>(crabe::presentation::RenderHook::get().getFrameLimit()));
-        return 1;
+        return pushNum(L, crabe::presentation::RenderHook::get().getFrameLimit());
     }
 
     // Crabe._getRenderFpsNative() -> frames presented per second, as measured at Present.
     int __cdecl nativeGetRenderFps(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-        lua.pushNumber(L, static_cast<double>(crabe::presentation::RenderHook::get().getRenderFps()));
-        return 1;
+        return pushNum(L, crabe::presentation::RenderHook::get().getRenderFps());
     }
 
     // Crabe._setCapturedKeys(vk, ...) -> swallows those keys before the game
     // sees them. Called with no arguments, it releases every captured key.
     int __cdecl nativeSetCapturedKeys(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        LuaCall& lua = LuaCall::get();
         std::vector<int> keys;
-
-        int top = lua.getTop(L);
+        const int top = lua.getTop(L);
         for (int index = 1; index <= top; ++index) {
-            int virtualKey = static_cast<int>(lua.argToNumber(L, index, 0.0));
+            const int virtualKey = static_cast<int>(lua.argToNumber(L, index, 0.0));
             if (virtualKey > 0 && virtualKey < 256)
                 keys.push_back(virtualKey);
         }
-
         crabe::application::Loader::get().setCapturedKeys(std::move(keys));
         return 0;
     }
@@ -137,215 +216,135 @@ namespace {
     // Crabe._findGameNative(name) -> address, or nil.
     int __cdecl nativeFindGameNative(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        const char* name = lua.argToString(L, 1);
-        if (!name) return 0;
-
-        uintptr_t address = crabe::memory::findRegisteredFunction(name);
-        if (!address) return 0;
-
-        lua.pushNumber(L, static_cast<double>(address));
-        return 1;
+        const char* name = LuaCall::get().argToString(L, 1);
+        const uintptr_t address = name ? crabe::memory::findRegisteredFunction(name) : 0;
+        return address ? pushNum(L, address) : 0;
     }
 
     // Crabe._moduleBase() -> base address of the game image
     int __cdecl nativeModuleBase(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushNumber(L, static_cast<double>(reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr))));
-        return 1;
+        return pushNum(L, reinterpret_cast<uintptr_t>(GetModuleHandleW(nullptr)));
     }
 
-    // Crabe._engineFreeCamera(playerId, skipNoControl) -> true/false (now on/off),
-    // or nil when this build does not carry the engine free camera.
+    // Crabe._engineFreeCamera(playerId, skipNoControl) -> true/false (now on/off), or nil.
     int __cdecl nativeEngineFreeCamera(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const int playerId = static_cast<int>(lua.argToNumber(L, 1, 0.0));
-        const bool skipNoControl = lua.argToBoolean(L, 2);
-
-        const std::optional<bool> active = crabe::infrastructure::EngineFreeCamera::get().toggle(playerId, skipNoControl);
-        if (!lua.hasReturnSupport() || !active) return 0;
-
-        lua.pushBoolean(L, *active);
-        return 1;
+        LuaCall& lua = LuaCall::get();
+        return pushOptBool(L, crabe::infrastructure::EngineFreeCamera::get().toggle(
+                                  static_cast<int>(lua.argToNumber(L, 1, 0.0)), lua.argToBoolean(L, 2)));
     }
 
-    // Crabe._loadSkyDome(realmName) -> true when the engine loaded that realm as the
-    // sky and lighting, false when the build lacks the native or the call faulted.
+    // Crabe._loadSkyDome(realmName) -> true when loaded.
     int __cdecl nativeLoadSkyDome(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const char* raw = lua.argToString(L, 1);
-        const std::string realmName = raw ? raw : "";
-        const bool loaded = crabe::infrastructure::EngineSky::get().loadSkyDome(realmName);
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushBoolean(L, loaded);
-        return 1;
+        return pushBool(L, crabe::infrastructure::EngineSky::get().loadSkyDome(argStrOrEmpty(L, 1)));
     }
 
     // Crabe._skyGetRealmCrc(realmName) -> numeric CRC of the sky realm, or nil.
     int __cdecl nativeSkyGetRealmCrc(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        const char* raw = lua.argToString(L, 1);
-        const auto crc = crabe::infrastructure::EngineSky::get().getRealmCrc(raw ? raw : "");
-        if (!crc) return 0;
-
-        lua.pushNumber(L, static_cast<double>(*crc));
-        return 1;
+        return pushOptNum(L, crabe::infrastructure::EngineSky::get().getRealmCrc(argStrOrEmpty(L, 1)));
     }
 
     // Crabe._skySetBlendAmount(crc, amount, clampMax) -> true when applied.
     int __cdecl nativeSkySetBlendAmount(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const auto crc = static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0));
-        const auto amount = static_cast<float>(lua.argToNumber(L, 2, 0.0));
-        const auto clampMax = static_cast<float>(lua.argToNumber(L, 3, 1.0));
-        const bool ok = crabe::infrastructure::EngineSky::get().setBlendAmount(crc, amount, clampMax);
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushBoolean(L, ok);
-        return 1;
+        LuaCall& lua = LuaCall::get();
+        return pushBool(L, crabe::infrastructure::EngineSky::get().setBlendAmount(
+                               static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0)),
+                               static_cast<float>(lua.argToNumber(L, 2, 0.0)),
+                               static_cast<float>(lua.argToNumber(L, 3, 1.0))));
     }
 
     // Crabe._lightSetIntensity(nodeName, intensity) -> true when updated.
     int __cdecl nativeLightSetIntensity(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const char* raw = lua.argToString(L, 1);
-        const auto intensity = static_cast<float>(lua.argToNumber(L, 2, 0.0));
-        const bool ok = crabe::infrastructure::EngineLights::get().setIntensity(raw ? raw : "", intensity);
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushBoolean(L, ok);
-        return 1;
+        return pushBool(L, crabe::infrastructure::EngineLights::get().setIntensity(
+                               argStrOrEmpty(L, 1), static_cast<float>(LuaCall::get().argToNumber(L, 2, 0.0))));
     }
 
     // Crabe._lightSetColor(nodeName, r, g, b, isLinear) -> true when updated.
     int __cdecl nativeLightSetColor(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const char* raw = lua.argToString(L, 1);
-        const auto r = static_cast<float>(lua.argToNumber(L, 2, 1.0));
-        const auto g = static_cast<float>(lua.argToNumber(L, 3, 1.0));
-        const auto b = static_cast<float>(lua.argToNumber(L, 4, 1.0));
-        const bool isLinear = lua.argToBoolean(L, 5, false);
-        const bool ok = crabe::infrastructure::EngineLights::get().setColor(raw ? raw : "", r, g, b, isLinear);
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushBoolean(L, ok);
-        return 1;
+        LuaCall& lua = LuaCall::get();
+        return pushBool(L, crabe::infrastructure::EngineLights::get().setColor(
+                               argStrOrEmpty(L, 1),
+                               static_cast<float>(lua.argToNumber(L, 2, 1.0)),
+                               static_cast<float>(lua.argToNumber(L, 3, 1.0)),
+                               static_cast<float>(lua.argToNumber(L, 4, 1.0)),
+                               lua.argToBoolean(L, 5, false)));
     }
 
     // Crabe._lightSetFalloffRadius(nodeName, radius) -> true when updated.
     int __cdecl nativeLightSetFalloffRadius(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const char* raw = lua.argToString(L, 1);
-        const auto radius = static_cast<float>(lua.argToNumber(L, 2, 0.0));
-        const bool ok = crabe::infrastructure::EngineLights::get().setFalloffRadius(raw ? raw : "", radius);
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushBoolean(L, ok);
-        return 1;
+        return pushBool(L, crabe::infrastructure::EngineLights::get().setFalloffRadius(
+                               argStrOrEmpty(L, 1), static_cast<float>(LuaCall::get().argToNumber(L, 2, 0.0))));
     }
 
     // Crabe._lightGetInfo(nodeName, asLinear) -> intensity, r, g, b, falloff, vtableRva, or nil.
     int __cdecl nativeLightGetInfo(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
+        LuaCall& lua = LuaCall::get();
+        if (!lua.hasReturnSupport())
+            return 0;
+        const auto info = crabe::infrastructure::EngineLights::get().getLightInfo(
+            argStrOrEmpty(L, 1), lua.argToBoolean(L, 2, false));
+        if (!info)
+            return 0;
 
-        const char* raw = lua.argToString(L, 1);
-        const bool asLinear = lua.argToBoolean(L, 2, false);
-        const auto info = crabe::infrastructure::EngineLights::get().getLightInfo(raw ? raw : "", asLinear);
-        if (!info) return 0;
-
-        lua.pushNumber(L, static_cast<double>(info->intensity));
-        lua.pushNumber(L, static_cast<double>(info->r));
-        lua.pushNumber(L, static_cast<double>(info->g));
-        lua.pushNumber(L, static_cast<double>(info->b));
-        lua.pushNumber(L, static_cast<double>(info->falloffRadius));
-        lua.pushNumber(L, static_cast<double>(info->vtableRva));
+        for (const double v : { static_cast<double>(info->intensity), static_cast<double>(info->r),
+                                static_cast<double>(info->g), static_cast<double>(info->b),
+                                static_cast<double>(info->falloffRadius), static_cast<double>(info->vtableRva) }) {
+            lua.pushNumber(L, v);
+        }
         return 6;
     }
 
-    // Crabe._engineFreeCameraActive(playerId) -> true/false (is that player's current
-    // camera the free camera), or nil when the player has no camera scene.
+    // Crabe._engineFreeCameraActive(playerId) -> true/false, or nil.
     int __cdecl nativeEngineFreeCameraActive(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        const int playerId = static_cast<int>(lua.argToNumber(L, 1, 0.0));
-        const std::optional<bool> active = crabe::infrastructure::EngineFreeCamera::get().isActive(playerId);
-        if (!active) return 0;
-
-        lua.pushBoolean(L, *active);
-        return 1;
+        return pushOptBool(L, crabe::infrastructure::EngineFreeCamera::get().isActive(
+                                  static_cast<int>(LuaCall::get().argToNumber(L, 1, 0.0))));
     }
 
-    // Crabe._engineSceneGeneration() -> how many times the engine has rebuilt its
-    // camera scenes, once per world load. A free camera belongs to one generation.
+    // Crabe._engineSceneGeneration() -> camera scene rebuild counter.
     int __cdecl nativeEngineSceneGeneration(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushNumber(L, static_cast<double>(crabe::infrastructure::EngineFreeCamera::get().sceneGeneration()));
-        return 1;
+        return pushNum(L, crabe::infrastructure::EngineFreeCamera::get().sceneGeneration());
     }
 
-    // Crabe._cameraEye(playerId) -> x, y, z of that player's current camera (the free
-    // camera while it runs), or nothing when the player has no camera.
+    // Crabe._cameraEye(playerId) -> x, y, z, or nothing.
     int __cdecl nativeCameraEye(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const int playerId = static_cast<int>(lua.argToNumber(L, 1, 0.0));
-
-        const auto eye = crabe::infrastructure::EngineKinematics::get().cameraEye(playerId);
-        if (!lua.hasReturnSupport() || !eye) return 0;
-
-        lua.pushNumber(L, (*eye)[0]);
-        lua.pushNumber(L, (*eye)[1]);
-        lua.pushNumber(L, (*eye)[2]);
-        return 3;
+        return pushOptVec3(L, crabe::infrastructure::EngineKinematics::get().cameraEye(
+                                  static_cast<int>(LuaCall::get().argToNumber(L, 1, 0.0))));
     }
 
     // Crabe._worldToScreen(x, y, z, width, height, playerId) -> sx, sy, visible, depth, or nil.
     int __cdecl nativeWorldToScreen(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
+        LuaCall& lua = LuaCall::get();
+        if (!lua.hasReturnSupport())
+            return 0;
 
-        const crabe::infrastructure::EngineKinematics::Position world{
-            static_cast<float>(lua.argToNumber(L, 1, 0.0)),
-            static_cast<float>(lua.argToNumber(L, 2, 0.0)),
-            static_cast<float>(lua.argToNumber(L, 3, 0.0)),
-        };
+        const auto world = argPos3<crabe::infrastructure::EngineKinematics::Position>(L, 1);
         const auto width = static_cast<float>(lua.argToNumber(L, 4, 1.0));
         const auto height = static_cast<float>(lua.argToNumber(L, 5, 1.0));
         const int playerId = static_cast<int>(lua.argToNumber(L, 6, 0.0));
 
-        float displayWidth = 0.0f;
-        float displayHeight = 0.0f;
-        crabe::presentation::DrawBuffer::get().displaySize(displayWidth, displayHeight);
-        const float aspectX = (displayWidth > 0.0f && displayHeight > 0.0f)
-            ? (displayHeight / displayWidth)
+        float displayW = 0.0f;
+        float displayH = 0.0f;
+        crabe::presentation::DrawBuffer::get().displaySize(displayW, displayH);
+        const float aspectX = (displayW > 0.0f && displayH > 0.0f)
+            ? (displayH / displayW)
             : ((width > 0.0f && height > 0.0f) ? (height / width) : 1.0f);
 
         const auto projected =
             crabe::infrastructure::EngineKinematics::get().worldToScreen(world, width, height, playerId, aspectX);
-        if (!projected) return 0;
+        if (!projected)
+            return 0;
 
         lua.pushNumber(L, static_cast<double>(projected->x));
         lua.pushNumber(L, static_cast<double>(projected->y));
@@ -354,208 +353,120 @@ namespace {
         return 4;
     }
 
-    // Crabe._actorPosition(actorHandle) -> x, y, z of that actor, or nothing when the
-    // handle names no kinematic actor.
+    // Crabe._actorPosition(actorHandle) -> x, y, z, or nothing.
     int __cdecl nativeActorPosition(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const auto handle = static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0));
-
-        const auto position = crabe::infrastructure::EngineKinematics::get().actorPosition(handle);
-        if (!lua.hasReturnSupport() || !position) return 0;
-
-        lua.pushNumber(L, (*position)[0]);
-        lua.pushNumber(L, (*position)[1]);
-        lua.pushNumber(L, (*position)[2]);
-        return 3;
+        return pushOptVec3(L, crabe::infrastructure::EngineKinematics::get().actorPosition(
+                                  static_cast<std::uint32_t>(LuaCall::get().argToNumber(L, 1, 0.0))));
     }
 
-    // Crabe._actorCreate(parameters, x, y, z, heading) -> the new actor's handle, or
-    // nothing when the engine built none. `parameters` is an engine parameter string,
-    // "DNAFile=characters/X.dnax" for an actor list entry's Parms.
+    // Crabe._actorCreate(parameters, x, y, z, heading) -> handle, or nothing.
     int __cdecl nativeActorCreate(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        LuaCall& lua = LuaCall::get();
         const char* parameters = lua.argToString(L, 1);
-        const crabe::infrastructure::EngineActors::Position position{
-            static_cast<float>(lua.argToNumber(L, 2, 0.0)),
-            static_cast<float>(lua.argToNumber(L, 3, 0.0)),
-            static_cast<float>(lua.argToNumber(L, 4, 0.0)),
-        };
-        const auto heading = static_cast<float>(lua.argToNumber(L, 5, 0.0));
-        if (!parameters) return 0;
-
-        const std::uint32_t handle =
-            crabe::infrastructure::EngineActors::get().createActor(parameters, position, heading);
-        if (!lua.hasReturnSupport() || !handle) return 0;
-
-        lua.pushNumber(L, static_cast<double>(handle));
-        return 1;
+        if (!parameters)
+            return 0;
+        const std::uint32_t handle = crabe::infrastructure::EngineActors::get().createActor(
+            parameters, argPos3<crabe::infrastructure::EngineActors::Position>(L, 2),
+            static_cast<float>(lua.argToNumber(L, 5, 0.0)));
+        return handle ? pushNum(L, handle) : 0;
     }
 
-    // Crabe._actorSetState(actorHandle, stateName, on) -> true when the ActorState bit
-    // was set (on) or cleared. Combat teams are ActorState bits: "CombatTeam1".."4".
+    // Crabe._actorSetState(actorHandle, stateName, on) -> bool.
     int __cdecl nativeActorSetState(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        LuaCall& lua = LuaCall::get();
         const auto handle = static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0));
         const char* state = lua.argToString(L, 2);
         const bool on = lua.argToBoolean(L, 3, true);
-
-        const bool applied = state && crabe::infrastructure::EngineActors::get().setActorState(handle, state, on);
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushBoolean(L, applied);
-        return 1;
+        return pushBool(L, state && crabe::infrastructure::EngineActors::get().setActorState(handle, state, on));
     }
 
-    // Crabe._actorTestState(actorHandle, stateName) -> whether the actor carries that
-    // ActorState bit, or nothing when it cannot be read.
+    // Crabe._actorTestState(actorHandle, stateName) -> bool, or nothing.
     int __cdecl nativeActorTestState(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        LuaCall& lua = LuaCall::get();
         const auto handle = static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0));
         const char* state = lua.argToString(L, 2);
-        if (!state || !lua.hasReturnSupport()) return 0;
-
-        const auto result = crabe::infrastructure::EngineActors::get().testActorState(handle, state);
-        if (!result) return 0;
-
-        lua.pushBoolean(L, *result);
-        return 1;
+        return state ? pushOptBool(L, crabe::infrastructure::EngineActors::get().testActorState(handle, state)) : 0;
     }
 
-    // Crabe._actorDismount(actorHandle) -> bool. Force-dismounts an AiAvatarDriver actor
-    // from its current vehicle/mount (clears LockedToMount + triggers ForceDismountHash 0x5D6).
+    // Crabe._actorDismount(actorHandle) -> bool.
     int __cdecl nativeActorDismount(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const auto handle = static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0));
-        const bool ok = crabe::infrastructure::EngineActors::get().dismountActor(handle);
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushBoolean(L, ok);
-        return 1;
+        return pushBool(L, crabe::infrastructure::EngineActors::get().dismountActor(
+                               static_cast<std::uint32_t>(LuaCall::get().argToNumber(L, 1, 0.0))));
     }
 
-    // Crabe._avatarSetLevel(playerId, characterId, level) -> the level the game reports after
-    // setting the avatar to that absolute level (0 to 20), or nothing when it could not be set.
+    // Crabe._avatarSetLevel(playerId, characterId, level) -> reported level, or nothing.
     int __cdecl nativeAvatarSetLevel(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const auto playerId = static_cast<int>(lua.argToNumber(L, 1, 0.0));
-        const auto characterId = static_cast<std::uint32_t>(lua.argToNumber(L, 2, 0.0));
-        const auto level = static_cast<int>(lua.argToNumber(L, 3, -1.0));
-
-        const auto result = crabe::infrastructure::EngineAvatar::get().setAvatarLevel(playerId, characterId, level);
-        if (!lua.hasReturnSupport() || !result) return 0;
-
-        lua.pushNumber(L, static_cast<double>(*result));
-        return 1;
+        LuaCall& lua = LuaCall::get();
+        return pushOptNum(L, crabe::infrastructure::EngineAvatar::get().setAvatarLevel(
+                                 static_cast<int>(lua.argToNumber(L, 1, 0.0)),
+                                 static_cast<std::uint32_t>(lua.argToNumber(L, 2, 0.0)),
+                                 static_cast<int>(lua.argToNumber(L, 3, -1.0))));
     }
 
-    // Crabe._actorSetSpeedScale(actorHandle, factor) -> true when the actor's movement speed
-    // multiplier was set; 1.0 is normal speed, 20.0 the ceiling.
+    // Crabe._actorSetSpeedScale(actorHandle, factor) -> bool.
     int __cdecl nativeActorSetSpeedScale(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const auto handle = static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0));
-        const auto factor = static_cast<float>(lua.argToNumber(L, 2, 1.0));
-
-        const bool applied = crabe::infrastructure::EngineActors::get().setMoveSpeedScale(handle, factor);
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushBoolean(L, applied);
-        return 1;
+        LuaCall& lua = LuaCall::get();
+        return pushBool(L, crabe::infrastructure::EngineActors::get().setMoveSpeedScale(
+                               static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0)),
+                               static_cast<float>(lua.argToNumber(L, 2, 1.0))));
     }
 
-    // Crabe._actorSpeedScale(actorHandle) -> the actor's movement speed multiplier, or nothing
-    // when it cannot be read.
+    // Crabe._actorSpeedScale(actorHandle) -> speed multiplier, or nothing.
     int __cdecl nativeActorSpeedScale(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const auto handle = static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0));
-        if (!lua.hasReturnSupport()) return 0;
-
-        const auto result = crabe::infrastructure::EngineActors::get().moveSpeedScale(handle);
-        if (!result) return 0;
-
-        lua.pushNumber(L, static_cast<double>(*result));
-        return 1;
+        return pushOptNum(L, crabe::infrastructure::EngineActors::get().moveSpeedScale(
+                                 static_cast<std::uint32_t>(LuaCall::get().argToNumber(L, 1, 0.0))));
     }
 
-    // Crabe._damageRadius(x, y, z, radius, damage, damageType, exceptActorHandle) -> true when the
-    // engine ran the area damage. damageType is "damageExplosive", "damageNormal", "damageSpecial" or
-    // a four-character code; the actor behind exceptActorHandle (0 for none) is spared.
+    // Crabe._damageRadius(x, y, z, radius, damage, damageType, exceptActorHandle) -> bool.
     int __cdecl nativeDamageRadius(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const crabe::infrastructure::EngineActors::Position center{
-            static_cast<float>(lua.argToNumber(L, 1, 0.0)),
-            static_cast<float>(lua.argToNumber(L, 2, 0.0)),
-            static_cast<float>(lua.argToNumber(L, 3, 0.0)),
-        };
+        LuaCall& lua = LuaCall::get();
+        const auto center = argPos3<crabe::infrastructure::EngineActors::Position>(L, 1);
         const auto radius = static_cast<float>(lua.argToNumber(L, 4, 0.0));
         const auto damage = static_cast<float>(lua.argToNumber(L, 5, 0.0));
         const char* damageType = lua.argToString(L, 6);
         const auto spared = static_cast<std::uint32_t>(lua.argToNumber(L, 7, 0.0));
-
-        const bool ran = damageType
-            && crabe::infrastructure::EngineActors::get().damageRadius(center, radius, damage, damageType, spared);
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushBoolean(L, ran);
-        return 1;
+        return pushBool(L, damageType && crabe::infrastructure::EngineActors::get().damageRadius(
+                                             center, radius, damage, damageType, spared));
     }
 
-    // Crabe._actorPlace(actorHandle, x, y, z) -> true when the engine placed the actor.
+    // Crabe._actorPlace(actorHandle, x, y, z) -> bool.
     int __cdecl nativeActorPlace(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const auto handle = static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0));
-        const crabe::infrastructure::EngineKinematics::Position position{
-            static_cast<float>(lua.argToNumber(L, 2, 0.0)),
-            static_cast<float>(lua.argToNumber(L, 3, 0.0)),
-            static_cast<float>(lua.argToNumber(L, 4, 0.0)),
-        };
-
-        const bool placed = crabe::infrastructure::EngineKinematics::get().placeActor(handle, position);
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushBoolean(L, placed);
-        return 1;
+        return pushBool(L, crabe::infrastructure::EngineKinematics::get().placeActor(
+                               static_cast<std::uint32_t>(LuaCall::get().argToNumber(L, 1, 0.0)),
+                               argPos3<crabe::infrastructure::EngineKinematics::Position>(L, 2)));
     }
 
     // Crabe._vfsGetOverrideCount() -> number of registered file overrides.
     int __cdecl nativeVfsGetOverrideCount(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushNumber(L, static_cast<double>(crabe::infrastructure::VfsOverrideManager::get().getOverrideCount()));
-        return 1;
+        return pushNum(L, crabe::infrastructure::VfsOverrideManager::get().getOverrideCount());
     }
 
     // Crabe._vfsResolve(virtualPath) -> resolved physical path or nil.
     int __cdecl nativeVfsResolve(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const char* path = lua.argToString(L, 1);
-        if (!path || !lua.hasReturnSupport()) return 0;
-
+        const char* path = LuaCall::get().argToString(L, 1);
         std::filesystem::path resolved;
-        if (crabe::infrastructure::VfsOverrideManager::get().resolve(path, resolved)) {
-            lua.pushString(L, resolved.string());
-            return 1;
-        }
-        return 0;
+        if (!path || !crabe::infrastructure::VfsOverrideManager::get().resolve(path, resolved))
+            return 0;
+        return pushStr(L, resolved.string());
     }
 
     // Crabe._asiReport() -> one string, a "file\tsource\tstatus\tdetail\n" line per .asi plugin found.
     int __cdecl nativeAsiReport(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
+        if (!LuaCall::get().hasReturnSupport())
+            return 0;
 
         const crabe::infrastructure::AsiLoader& loader = crabe::infrastructure::AsiLoader::get();
         const std::filesystem::path root = loader.gameRoot();
@@ -567,27 +478,26 @@ namespace {
                 shown = record.path;
             const std::u8string file = shown.generic_u8string();
             out.append(file.begin(), file.end());
-            out += '\t';
-            out += record.source;
-            out += '\t';
-            out += crabe::infrastructure::asiStatusName(record.status);
-            out += '\t';
-            out += record.detail;
-            out += '\n';
+            out += std::format("\t{}\t{}\t{}\n", record.source,
+                               crabe::infrastructure::asiStatusName(record.status), record.detail);
         }
-        lua.pushString(L, out);
-        return 1;
+        return pushStr(L, out);
     }
 
-    // Crabe._pluginGetValue(key) -> the value a native plugin or a mod shared under key, or nil.
-    int __cdecl nativePluginGetValue(void* L)
+    // Crabe._pluginGetValue / Crabe._pluginTakeValue.
+    template <bool RequireNonEmpty, bool Take>
+    int __cdecl nativePluginReadValue(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
+        LuaCall& lua = LuaCall::get();
+        if (!lua.hasReturnSupport())
+            return 0;
 
         const char* key = lua.getTop(L) >= 1 ? lua.argToString(L, 1) : nullptr;
-        const std::optional<std::string> value =
-            key ? crabe::application::PluginApi::get().value(key) : std::nullopt;
+        const bool valid = RequireNonEmpty ? (key && *key) : (key != nullptr);
+        const std::optional<std::string> value = valid
+            ? (Take ? crabe::application::PluginApi::get().takeValue(key)
+                    : crabe::application::PluginApi::get().value(key))
+            : std::nullopt;
         if (value)
             lua.pushString(L, *value);
         else
@@ -598,7 +508,7 @@ namespace {
     // Crabe._pluginSetValue(key, value) shares value with native plugins; a nil value erases the key.
     int __cdecl nativePluginSetValue(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        LuaCall& lua = LuaCall::get();
         const char* key = lua.getTop(L) >= 1 ? lua.argToString(L, 1) : nullptr;
         if (!key || !*key)
             return 0;
@@ -608,26 +518,10 @@ namespace {
         return 0;
     }
 
-    // Crabe._pluginTakeValue(key) atomically reads and erases a shared value, returning nil when unset.
-    int __cdecl nativePluginTakeValue(void* L)
-    {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        const char* key = lua.getTop(L) >= 1 ? lua.argToString(L, 1) : nullptr;
-        const std::optional<std::string> value =
-            key && *key ? crabe::application::PluginApi::get().takeValue(key) : std::nullopt;
-        if (value)
-            lua.pushString(L, *value);
-        else
-            lua.pushNil(L);
-        return 1;
-    }
-
     // Crabe._pluginEmitEvent(eventName, payload) dispatches a Lua-originated lifecycle event to native plugins.
     int __cdecl nativePluginEmitEvent(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        LuaCall& lua = LuaCall::get();
         const char* eventName = lua.getTop(L) >= 1 ? lua.argToString(L, 1) : nullptr;
         if (!eventName || !*eventName)
             return 0;
@@ -636,12 +530,12 @@ namespace {
         return 0;
     }
 
-    // Crabe._vfsList([prefix]) -> returns tab-separated virtualPath and originMod lines
-    // for overrides starting with prefix, or all overrides when prefix is omitted.
+    // Crabe._vfsList([prefix]) -> tab-separated virtualPath and originMod lines.
     int __cdecl nativeVfsList(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
+        LuaCall& lua = LuaCall::get();
+        if (!lua.hasReturnSupport())
+            return 0;
 
         const char* rawPrefix = lua.getTop(L) >= 1 ? lua.argToString(L, 1) : nullptr;
         const std::string prefix = rawPrefix
@@ -651,24 +545,19 @@ namespace {
         std::string out;
         for (const auto& [virtualPath, entry] :
              crabe::infrastructure::VfsOverrideManager::get().getActiveOverrides()) {
-            if (!virtualPath.starts_with(prefix))
-                continue;
-            out += virtualPath;
-            out += '\t';
-            out += entry.originMod;
-            out += '\n';
+            if (virtualPath.starts_with(prefix))
+                out += std::format("{}\t{}\n", virtualPath, entry.originMod);
         }
-        lua.pushString(L, out);
-        return 1;
+        return pushStr(L, out);
     }
 
     // Crabe._vfsGetStats() -> totalOverrides, totalResolutions, totalHits.
     int __cdecl nativeVfsGetStats(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        auto stats = crabe::infrastructure::VfsOverrideManager::get().getStats();
+        LuaCall& lua = LuaCall::get();
+        if (!lua.hasReturnSupport())
+            return 0;
+        const auto stats = crabe::infrastructure::VfsOverrideManager::get().getStats();
         lua.pushNumber(L, static_cast<double>(stats.totalOverrides));
         lua.pushNumber(L, static_cast<double>(stats.totalResolutions));
         lua.pushNumber(L, static_cast<double>(stats.totalHits));
@@ -678,40 +567,28 @@ namespace {
     // Crabe._vfsLastRedirected() -> path of most recently redirected asset.
     int __cdecl nativeVfsLastRedirected(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushString(L, crabe::infrastructure::VfsOverrideManager::get().getLastRedirectedFile());
-        return 1;
+        return pushStr(L, crabe::infrastructure::VfsOverrideManager::get().getLastRedirectedFile());
     }
 
     // Crabe._inputReport() -> which XInput slots and DirectInput devices the game has polled so far.
     int __cdecl nativeInputReport(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushString(L, crabe::presentation::InputHook::get().report() + " | "
+        return pushStr(L, crabe::presentation::InputHook::get().report() + " | "
                               + crabe::presentation::DirectInputHook::get().report());
-        return 1;
     }
 
     // Crabe._messageWatch(substring)
     int __cdecl nativeMessageWatch(void* L)
     {
-        const char* substring = crabe::infrastructure::LuaCall::get().argToString(L, 1);
-        if (substring) crabe::infrastructure::MessageHook::get().watch(substring);
+        if (const char* substring = LuaCall::get().argToString(L, 1))
+            crabe::infrastructure::MessageHook::get().watch(substring);
         return 0;
     }
 
     // Crabe._messageReport() -> "name(a,b) | name(a,b) | ...", oldest first.
     int __cdecl nativeMessageReport(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        lua.pushString(L, crabe::infrastructure::MessageHook::get().report());
-        return 1;
+        return pushStr(L, crabe::infrastructure::MessageHook::get().report());
     }
 
     int __cdecl nativeMessageClear(void* L)
@@ -724,48 +601,20 @@ namespace {
     // Crabe._patternScan("55 8B EC ...") -> address, or nil
     int __cdecl nativePatternScan(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        const char* pattern = lua.argToString(L, 1);
-        if (!pattern) return 0;
-
-        uintptr_t address = crabe::memory::patternScan(pattern);
-        if (!address) return 0;
-
-        lua.pushNumber(L, static_cast<double>(address));
-        return 1;
+        const char* pattern = LuaCall::get().argToString(L, 1);
+        const uintptr_t address = pattern ? crabe::memory::patternScan(pattern) : 0;
+        return address ? pushNum(L, address) : 0;
     }
 
     // Crabe._patchBytes(addr, "90 90 ...") -> bool
     int __cdecl nativePatchBytes(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
-        const char* hexStr = lua.argToString(L, 2);
-        if (!addr || !hexStr) {
-            if (lua.hasReturnSupport()) lua.pushBoolean(L, false);
-            return 1;
-        }
-
-        std::vector<uint8_t> bytes;
-        const char* p = hexStr;
-        while (*p) {
-            while (*p == ' ' || *p == '\t') p++;
-            if (!*p) break;
-            char* next = nullptr;
-            unsigned long b = std::strtoul(p, &next, 16);
-            if (next == p) break;
-            bytes.push_back(static_cast<uint8_t>(b));
-            p = next;
-        }
-
-        bool ok = !bytes.empty() && crabe::infrastructure::CodeCave::patchBytes(addr, bytes.data(), bytes.size());
-        if (lua.hasReturnSupport()) {
-            lua.pushBoolean(L, ok);
-            return 1;
-        }
-        return 0;
+        LuaCall& lua = LuaCall::get();
+        const auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
+        const std::vector<uint8_t> bytes = parseHexBytes(lua.argToString(L, 2));
+        const bool ok = addr != 0 && !bytes.empty()
+            && crabe::infrastructure::CodeCave::patchBytes(addr, bytes.data(), bytes.size());
+        return pushBool(L, ok);
     }
 
     // Copies size bytes from addr into out, returning false if an access fault occurs.
@@ -779,141 +628,69 @@ namespace {
         }
     }
 
-    // Crabe._readFloat(addr) -> number or nil
-    int __cdecl nativeReadFloat(void* L)
+    // Crabe._readFloat / Crabe._readU32
+    template <typename T>
+    int __cdecl nativeReadScalar(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
-        if (!addr || !crabe::memory::isReadable(addr, sizeof(float))) return 0;
-
-        float val = 0.0f;
-        if (!tryReadMemory(addr, &val, sizeof(val))) return 0;
+        LuaCall& lua = LuaCall::get();
+        if (!lua.hasReturnSupport())
+            return 0;
+        const auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
+        T val{};
+        if (!addr || !crabe::memory::isReadable(addr, sizeof(T)) || !tryReadMemory(addr, &val, sizeof(T)))
+            return 0;
         lua.pushNumber(L, static_cast<double>(val));
         return 1;
     }
 
-    // Crabe._writeFloat(addr, val) -> bool
-    int __cdecl nativeWriteFloat(void* L)
+    // Crabe._writeFloat / Crabe._writeU32
+    template <typename T>
+    int __cdecl nativeWriteScalar(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
-        auto val = static_cast<float>(lua.argToNumber(L, 2));
-        if (!addr) {
-            if (lua.hasReturnSupport()) lua.pushBoolean(L, false);
-            return 1;
-        }
-
-        bool ok = crabe::infrastructure::CodeCave::patchBytes(addr, &val, sizeof(float));
-        if (lua.hasReturnSupport()) {
-            lua.pushBoolean(L, ok);
-            return 1;
-        }
-        return 0;
-    }
-
-    // Crabe._readU32(addr) -> number or nil
-    int __cdecl nativeReadU32(void* L)
-    {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
-        if (!addr || !crabe::memory::isReadable(addr, sizeof(uint32_t))) return 0;
-
-        uint32_t val = 0;
-        if (!tryReadMemory(addr, &val, sizeof(val))) return 0;
-        lua.pushNumber(L, static_cast<double>(val));
-        return 1;
-    }
-
-    // Crabe._writeU32(addr, val) -> bool
-    int __cdecl nativeWriteU32(void* L)
-    {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
-        auto val = static_cast<uint32_t>(lua.argToNumber(L, 2));
-        if (!addr) {
-            if (lua.hasReturnSupport()) lua.pushBoolean(L, false);
-            return 1;
-        }
-
-        bool ok = crabe::infrastructure::CodeCave::patchBytes(addr, &val, sizeof(uint32_t));
-        if (lua.hasReturnSupport()) {
-            lua.pushBoolean(L, ok);
-            return 1;
-        }
-        return 0;
+        LuaCall& lua = LuaCall::get();
+        const auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
+        const auto val = static_cast<T>(lua.argToNumber(L, 2));
+        return pushBool(L, addr != 0 && crabe::infrastructure::CodeCave::patchBytes(addr, &val, sizeof(T)));
     }
 
     // Crabe._sharedBlock(name, size) -> address of a zeroed block that survives hot reloads, or nil
     int __cdecl nativeSharedBlock(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
+        LuaCall& lua = LuaCall::get();
         const char* name = lua.argToString(L, 1);
-        auto size = static_cast<size_t>(lua.argToNumber(L, 2));
-        if (!name) return 0;
-
-        uintptr_t address = crabe::infrastructure::acquireSharedBlock(name, size);
-        if (!address) return 0;
-
-        lua.pushNumber(L, static_cast<double>(address));
-        return 1;
+        const uintptr_t address = name
+            ? crabe::infrastructure::acquireSharedBlock(name, static_cast<size_t>(lua.argToNumber(L, 2)))
+            : 0;
+        return address ? pushNum(L, address) : 0;
     }
 
     // Crabe._installCodeCave(addr, "90 90 ...", [stolenLength = 0]) -> bool
     int __cdecl nativeInstallCodeCave(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
-        const char* hexBytes = lua.argToString(L, 2);
-        auto stolenLength = static_cast<size_t>(lua.argToNumber(L, 3));
-        if (!addr || !hexBytes) {
-            if (lua.hasReturnSupport()) lua.pushBoolean(L, false);
-            return 1;
-        }
-
-        std::vector<uint8_t> body;
-        const char* p = hexBytes;
-        while (*p) {
-            while (*p == ' ' || *p == '\t') p++;
-            if (!*p) break;
-            char* next = nullptr;
-            unsigned long b = std::strtoul(p, &next, 16);
-            if (next == p) break;
-            body.push_back(static_cast<uint8_t>(b));
-            p = next;
-        }
-
-        if (body.empty()) {
-            if (lua.hasReturnSupport()) lua.pushBoolean(L, false);
-            return 1;
-        }
+        LuaCall& lua = LuaCall::get();
+        const auto addr = static_cast<uintptr_t>(lua.argToNumber(L, 1));
+        const std::vector<uint8_t> body = parseHexBytes(lua.argToString(L, 2));
+        const auto stolenLength = static_cast<size_t>(lua.argToNumber(L, 3));
+        if (!addr || body.empty())
+            return pushBool(L, false);
 
         auto cave = std::make_unique<crabe::infrastructure::CodeCave>();
-        bool ok = cave->install(addr, body, stolenLength);
-        if (ok) {
+        const bool ok = cave->install(addr, body, stolenLength);
+        if (ok)
             cave.release();
-        }
-        if (lua.hasReturnSupport()) {
-            lua.pushBoolean(L, ok);
-            return 1;
-        }
-        return 0;
+        return pushBool(L, ok);
     }
 
-    // Crabe._registerLoadOverride(matchSubstring, luaSource)
-    int __cdecl nativeRegisterLoadOverride(void* L)
-    {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const char* matchSubstring = lua.argToString(L, 1);
-        const char* luaSource = lua.argToString(L, 2);
-        if (!matchSubstring || !luaSource) return 0;
+    using LoaderRuleFn = void (crabe::application::Loader::*)(std::string, std::string, std::string);
 
-        crabe::application::Loader::get().registerLoadOverride(matchSubstring, luaSource);
+    template <LoaderRuleFn Method>
+    int __cdecl nativeRegisterRule(void* L)
+    {
+        LuaCall& lua = LuaCall::get();
+        const char* key = lua.argToString(L, 1);
+        const char* source = lua.argToString(L, 2);
+        if (key && source)
+            (crabe::application::Loader::get().*Method)(key, source, {});
         return 0;
     }
 
@@ -922,30 +699,6 @@ namespace {
     {
         (void)L;
         crabe::application::Loader::get().clearLoadOverrides();
-        return 0;
-    }
-
-    // Crabe._registerChunkPatch(matchSubstring, luaSource)
-    int __cdecl nativeRegisterChunkPatch(void* L)
-    {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const char* match = lua.argToString(L, 1);
-        const char* source = lua.argToString(L, 2);
-        if (match && source) {
-            crabe::application::Loader::get().registerChunkPatch(match, source);
-        }
-        return 0;
-    }
-
-    // Crabe._registerNamedPatch(exactChunkName, luaSource)
-    int __cdecl nativeRegisterNamedPatch(void* L)
-    {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const char* name = lua.argToString(L, 1);
-        const char* source = lua.argToString(L, 2);
-        if (name && source) {
-            crabe::application::Loader::get().registerNamedPatch(name, source);
-        }
         return 0;
     }
 
@@ -1032,15 +785,8 @@ namespace {
     // Crabe._allocateSku(name) -> deterministic string sku inside mod range
     int __cdecl nativeAllocateSku(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-
-        const char* name = lua.argToString(L, 1);
-        if (!name) return 0;
-
-        std::string sku = crabe::application::gateway::allocateSku(name);
-        lua.pushString(L, sku);
-        return 1;
+        const char* name = LuaCall::get().argToString(L, 1);
+        return name ? pushStr(L, crabe::application::gateway::allocateSku(name)) : 0;
     }
 
     // Hex text of a tag UID, the way UIDs travel to Lua: 7 bytes do not fit a Lua number exactly.
@@ -1104,32 +850,20 @@ namespace {
 
         const bool added = uid != 0 && characterId != 0 &&
                            crabe::infrastructure::EngineGateway::get().addTag(uid, characterId, antenna, data, watch);
-        if (!lua.hasReturnSupport()) return 0;
-        lua.pushBoolean(L, added);
-        return 1;
+        return pushBool(L, added);
     }
 
     // Crabe._gatewayRemoveTag(uidHex) -> bool. Removes a tag from the engine's registry; game thread only.
     int __cdecl nativeGatewayRemoveTag(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        const std::uint64_t uid = uidFromHex(lua.argToString(L, 1));
-        const bool removed = uid != 0 && crabe::infrastructure::EngineGateway::get().removeTag(uid);
-        if (!lua.hasReturnSupport()) return 0;
-        lua.pushBoolean(L, removed);
-        return 1;
+        const std::uint64_t uid = uidFromHex(LuaCall::get().argToString(L, 1));
+        return pushBool(L, uid != 0 && crabe::infrastructure::EngineGateway::get().removeTag(uid));
     }
 
     // Crabe._gatewayVirtualAvatar() -> character id of the virtual reader's avatar tag, 0 when none.
-    // Nothing when this build does not carry the bridge to the engine's registry.
     int __cdecl nativeGatewayVirtualAvatar(void* L)
     {
-        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
-        if (!lua.hasReturnSupport()) return 0;
-        const auto id = crabe::infrastructure::EngineGateway::get().virtualAvatarTag();
-        if (!id) return 0;
-        lua.pushNumber(L, static_cast<double>(*id));
-        return 1;
+        return pushOptNum(L, crabe::infrastructure::EngineGateway::get().virtualAvatarTag());
     }
 
     // Crabe._gatewayPollWrite() -> uidHex, field, value, or nothing when the queue is empty.
@@ -1289,17 +1023,17 @@ bool crabe::lua_runtime::registerNatives(void* L)
         { "_messageClear",          &nativeMessageClear },
         { "_patternScan",           &nativePatternScan },
         { "_patchBytes",            &nativePatchBytes },
-        { "_readFloat",             &nativeReadFloat },
-        { "_writeFloat",            &nativeWriteFloat },
-        { "_readU32",               &nativeReadU32 },
-        { "_writeU32",              &nativeWriteU32 },
+        { "_readFloat",             &nativeReadScalar<float> },
+        { "_writeFloat",            &nativeWriteScalar<float> },
+        { "_readU32",               &nativeReadScalar<uint32_t> },
+        { "_writeU32",              &nativeWriteScalar<uint32_t> },
         { "_installCodeCave",       &nativeInstallCodeCave },
         { "_sharedBlock",           &nativeSharedBlock },
         { "_allocateSku",           &nativeAllocateSku },
-        { "_registerLoadOverride",  &nativeRegisterLoadOverride },
+        { "_registerLoadOverride",  &nativeRegisterRule<&crabe::application::Loader::registerLoadOverride> },
         { "_clearLoadOverrides",    &nativeClearLoadOverrides },
-        { "_registerChunkPatch",    &nativeRegisterChunkPatch },
-        { "_registerNamedPatch",    &nativeRegisterNamedPatch },
+        { "_registerChunkPatch",    &nativeRegisterRule<&crabe::application::Loader::registerChunkPatch> },
+        { "_registerNamedPatch",    &nativeRegisterRule<&crabe::application::Loader::registerNamedPatch> },
         { "_storageSave",           &nativeStorageSave },
         { "_storageLoad",           &nativeStorageLoad },
         { "_fileLog",               &nativeFileLog },
@@ -1307,9 +1041,9 @@ bool crabe::lua_runtime::registerNatives(void* L)
         { "_vfsResolve",            &nativeVfsResolve },
         { "_vfsList",               &nativeVfsList },
         { "_asiReport",             &nativeAsiReport },
-        { "_pluginGetValue",        &nativePluginGetValue },
+        { "_pluginGetValue",        &nativePluginReadValue<false, false> },
         { "_pluginSetValue",        &nativePluginSetValue },
-        { "_pluginTakeValue",       &nativePluginTakeValue },
+        { "_pluginTakeValue",       &nativePluginReadValue<true, true> },
         { "_pluginEmitEvent",       &nativePluginEmitEvent },
         { "_vfsGetStats",           &nativeVfsGetStats },
         { "_vfsLastRedirected",     &nativeVfsLastRedirected },

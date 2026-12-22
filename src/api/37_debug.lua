@@ -32,16 +32,9 @@ Debug._state = Debug._state or {
     menuInstalled = false,
 }
 
-local function safePlayerPos(playerId)
-    if type(Game.GetAvatarHandle) ~= "function" or type(Game.ActorPosition) ~= "function" then
-        return nil
-    end
-    local okH, handle = pcall(Game.GetAvatarHandle, playerId)
-    if not okH or type(handle) ~= "number" or handle == 0 then return nil end
-    local okP, x, y, z = pcall(Game.ActorPosition, handle)
-    if not okP or not x then return nil end
-    return x, y, z, handle
-end
+local Util = Crabe._util
+local safePlayerPos = Util.playerPos
+local requireName = Util.requireName
 
 local function safeCall(fn, ...)
     if type(fn) ~= "function" then return nil end
@@ -76,53 +69,36 @@ end
 
 -- Saves a named waypoint; defaults to current player position when coordinates are omitted.
 function Debug.SaveWaypoint(name, x, y, z)
-    if type(name) ~= "string" or name == "" then
-        error("Crabe.Debug.SaveWaypoint: name must be a non-empty string", 2)
-    end
+    requireName(name, "Crabe.Debug.SaveWaypoint", "name")
     if x == nil or y == nil or z == nil then
         local px, py, pz = safePlayerPos()
         if not px then return false, "player position unavailable" end
         x, y, z = px, py, pz
     end
-    local st = Debug._state
-    if not st.waypoints[name] then
-        st.waypointOrder[#st.waypointOrder + 1] = name
-    end
     Debug.InstallMenu()
-    st.waypoints[name] = {
+    local st = Debug._state
+    local wp = Util.upsertOrdered(st.waypoints, st.waypointOrder, name, {
         name = name,
         x = x,
         y = y,
         z = z,
         world = safeCall(Game.CurrentWorld) or "",
         zone = safeCall(Game.CurrentZone) or "",
-    }
-    return true, st.waypoints[name]
+    })
+    return true, wp
 end
 
 -- Removes a saved waypoint by name.
 function Debug.RemoveWaypoint(name)
     local st = Debug._state
     if not st.waypoints[name] then return false end
-    st.waypoints[name] = nil
-    for i = #st.waypointOrder, 1, -1 do
-        if st.waypointOrder[i] == name then
-            table.remove(st.waypointOrder, i)
-        end
-    end
+    Util.removeOrdered(st.waypoints, st.waypointOrder, name)
     return true
 end
 
 -- Returns an ordered list of saved waypoint tables.
 function Debug.ListWaypoints()
-    local st = Debug._state
-    local out = {}
-    for _, name in ipairs(st.waypointOrder) do
-        if st.waypoints[name] then
-            out[#out + 1] = st.waypoints[name]
-        end
-    end
-    return out
+    return Util.orderedValues(Debug._state.waypoints, Debug._state.waypointOrder)
 end
 
 -- Teleports the player avatar to a saved waypoint.
@@ -136,77 +112,43 @@ end
 
 -- Adds a world light node name to the debug panel watch list.
 function Debug.AddLightWatch(name, intensity, falloff)
-    if type(name) ~= "string" or name == "" then
-        error("Crabe.Debug.AddLightWatch: name must be a non-empty string", 2)
-    end
-    local st = Debug._state
-    if not st.lightWatches[name] then
-        st.lightOrder[#st.lightOrder + 1] = name
-    end
+    requireName(name, "Crabe.Debug.AddLightWatch", "name")
     Debug.InstallMenu()
     local info = safeCall(Game.GetWorldLightInfo, name)
-    local r = 1.0
-    local g = 1.0
-    local b = 1.0
-    local finalIntensity = tonumber(intensity) or (info and info.intensity) or 1.0
-    local finalFalloff = tonumber(falloff) or (info and info.falloff) or 15.0
-    if type(info) == "table" then
-        r = tonumber(info.r) or 1.0
-        g = tonumber(info.g) or 1.0
-        b = tonumber(info.b) or 1.0
-    end
-    st.lightWatches[name] = {
+    local st = Debug._state
+    return Util.upsertOrdered(st.lightWatches, st.lightOrder, name, {
         name = name,
-        intensity = finalIntensity,
-        falloff = finalFalloff,
-        r = r,
-        g = g,
-        b = b,
-    }
-    return st.lightWatches[name]
+        intensity = tonumber(intensity) or (info and info.intensity) or 1.0,
+        falloff = tonumber(falloff) or (info and info.falloff) or 15.0,
+        r = type(info) == "table" and tonumber(info.r) or 1.0,
+        g = type(info) == "table" and tonumber(info.g) or 1.0,
+        b = type(info) == "table" and tonumber(info.b) or 1.0,
+    })
 end
 
 -- Removes a watched light by name.
 function Debug.RemoveLightWatch(name)
     local st = Debug._state
     if not st.lightWatches[name] then return false end
-    st.lightWatches[name] = nil
-    for i = #st.lightOrder, 1, -1 do
-        if st.lightOrder[i] == name then
-            table.remove(st.lightOrder, i)
-        end
-    end
+    Util.removeOrdered(st.lightWatches, st.lightOrder, name)
     return true
 end
 
 -- Returns the ordered list of watched light entries.
 function Debug.ListLightWatches()
-    local st = Debug._state
-    local out = {}
-    for _, name in ipairs(st.lightOrder) do
-        if st.lightWatches[name] then
-            out[#out + 1] = st.lightWatches[name]
-        end
-    end
-    return out
+    return Util.orderedValues(Debug._state.lightWatches, Debug._state.lightOrder)
 end
 
 -- Registers an inspector extension ({ drawPanel = fn(), drawOverlay = fn() }).
 -- Used by 34_zones.lua and 36_events_director.lua to stay decoupled from the UI.
 function Debug.RegisterInspector(id, provider)
-    if type(id) ~= "string" or id == "" then
-        error("Crabe.Debug.RegisterInspector: id must be a non-empty string", 2)
-    end
+    requireName(id, "Crabe.Debug.RegisterInspector", "id")
     if type(provider) ~= "table" then
         error("Crabe.Debug.RegisterInspector: provider must be a table", 2)
     end
-    local st = Debug._state
-    if not st.inspectors[id] then
-        st.inspectorOrder[#st.inspectorOrder + 1] = id
-    end
     Debug.InstallMenu()
-    st.inspectors[id] = provider
-    return provider
+    local st = Debug._state
+    return Util.upsertOrdered(st.inspectors, st.inspectorOrder, id, provider)
 end
 
 local function projectPoint(x, y, z)

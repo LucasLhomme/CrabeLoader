@@ -42,12 +42,11 @@ Zones._state = Zones._state or {
     pendingSpawn = nil,
 }
 
-local function currentTime()
-    if type(os) == "table" and type(os.clock) == "function" then
-        return os.clock()
-    end
-    return nil
-end
+local Util = Crabe._util
+local normalizePoint = Util.normalizePoint
+local requireName = Util.requireName
+local function currentTime() return Util.currentTime(nil) end
+local playerPosAndHandle = Util.playerPos
 
 local function stepDt(stateObj)
     local now = currentTime()
@@ -62,17 +61,6 @@ local function stepDt(stateObj)
         stateObj.lastTime = now
     end
     return dt
-end
-
-local function playerPosAndHandle(playerId)
-    if type(Game.GetAvatarHandle) ~= "function" or type(Game.ActorPosition) ~= "function" then
-        return nil
-    end
-    local okH, handle = pcall(Game.GetAvatarHandle, playerId)
-    if not okH or type(handle) ~= "number" or handle == 0 then return nil end
-    local okP, x, y, z = pcall(Game.ActorPosition, handle)
-    if not okP or not x then return nil end
-    return x, y, z, handle
 end
 
 local function isPointInside(trigger, x, y, z)
@@ -155,9 +143,7 @@ function Game.TeleportWithFade(targetPos, options)
         error("Game.TeleportWithFade: targetPos must be a table {x, y, z}", 2)
     end
     local opts = type(options) == "table" and options or {}
-    local tx = tonumber(targetPos.x or targetPos[1]) or 0
-    local ty = tonumber(targetPos.y or targetPos[2]) or 0
-    local tz = tonumber(targetPos.z or targetPos[3]) or 0
+    local tx, ty, tz = normalizePoint(targetPos)
     local fadeDur = 0.6
     local fadeColor = 0x000000
     if type(opts.fade) == "number" then
@@ -172,10 +158,7 @@ function Game.TeleportWithFade(targetPos, options)
     Zones._ensureTick()
 
     local function doTeleport()
-        local _, _, _, handle = playerPosAndHandle(opts.playerId)
-        if handle and type(Game.PlaceActor) == "function" then
-            pcall(Game.PlaceActor, handle, tx, ty, tz)
-        end
+        Util.teleportPlayerTo(tx, ty, tz, opts.playerId)
         applySkyAndLights(opts)
         if type(opts.onMidpoint) == "function" then
             pcall(opts.onMidpoint)
@@ -203,11 +186,10 @@ local function executeAction(action, trigger, x, y, z)
         local fadeColor = type(action.fade) == "table" and tonumber(action.fade.color) or 0x000000
         local function doLevelLoad()
             if action.teleport then
+                local tx, ty, tz = normalizePoint(action.teleport)
                 savePendingSpawn({
                     level = action.level,
-                    x = tonumber(action.teleport.x or action.teleport[1]) or 0,
-                    y = tonumber(action.teleport.y or action.teleport[2]) or 0,
-                    z = tonumber(action.teleport.z or action.teleport[3]) or 0,
+                    x = tx, y = ty, z = tz,
                     sky = action.sky,
                     lights = action.lights,
                 })
@@ -258,11 +240,7 @@ local function formatTriggerLua(tr)
 end
 
 local function installInspector()
-    if Zones._state.inspectorInstalled then return end
-    if not Crabe.Debug or type(Crabe.Debug.RegisterInspector) ~= "function" then return end
-    Zones._state.inspectorInstalled = true
-
-    Crabe.Debug.RegisterInspector("zones", {
+    Util.registerInspector(Zones._state, "zones", {
         title = "Zones",
         drawOverlay = function()
             for _, name in ipairs(Zones._state.order) do
@@ -279,10 +257,7 @@ local function installInspector()
                     -- Draw 3D link line to teleport destination when configured on enter.
                     if type(tr.onEnter) == "table" and type(tr.onEnter.teleport) == "table"
                        and type(Crabe.Debug.DrawLine) == "function" then
-                        local tp = tr.onEnter.teleport
-                        local tx = tonumber(tp.x or tp[1]) or 0
-                        local ty = tonumber(tp.y or tp[2]) or 0
-                        local tz = tonumber(tp.z or tp[3]) or 0
+                        local tx, ty, tz = normalizePoint(tr.onEnter.teleport)
                         Crabe.Debug.DrawLine(p.x, p.y, p.z, tx, ty, tz, 0xFFFF88FF, 1.4)
                         Crabe.Debug.DrawMarker(tx, ty + 0.5, tz, "TP -> " .. tr.name, 0xFFFF88FF)
                     end
@@ -330,8 +305,7 @@ local function installInspector()
                     imgui.Text(string.format("%s [%s|%s]", tr.name, kind, status))
                     imgui.SameLine()
                     if imgui.Button("TP##zn_" .. tr.name) then
-                        local _, _, _, h = playerPosAndHandle()
-                        if h then pcall(Game.PlaceActor, h, tr.pos.x, tr.pos.y, tr.pos.z) end
+                        Util.teleportPlayerTo(tr.pos.x, tr.pos.y, tr.pos.z)
                     end
                     imgui.SameLine()
                     if imgui.Button("Fire##zn_" .. tr.name) then
@@ -455,13 +429,7 @@ function Zones._update(dtOverride)
 end
 
 function Zones._ensureTick()
-    if Crabe.Mod and type(Crabe.Mod.dispatchUpdate) == "function" then return end
-    if Zones._state.tickRegistered then return end
-    if type(Game.onTick) ~= "function" then return end
-    Zones._state.tickRegistered = true
-    Game.onTick(function()
-        Zones._update()
-    end)
+    Util.ensureTick(Zones._state, function() Zones._update() end)
 end
 
 -- Renders the active fullscreen fade rectangle via Crabe.ImGui.DrawRect.
@@ -485,18 +453,12 @@ function Game.AddZoneTrigger(def)
     if type(def) ~= "table" then
         error("Game.AddZoneTrigger: expected trigger definition table", 2)
     end
-    if type(def.name) ~= "string" or def.name == "" then
-        error("Game.AddZoneTrigger: name must be a non-empty string", 2)
-    end
+    requireName(def.name, "Game.AddZoneTrigger", "name")
     if type(def.pos) ~= "table" then
         error("Game.AddZoneTrigger: pos must be a table {x, y, z}", 2)
     end
 
-    local pos = {
-        x = tonumber(def.pos.x or def.pos[1]) or 0,
-        y = tonumber(def.pos.y or def.pos[2]) or 0,
-        z = tonumber(def.pos.z or def.pos[3]) or 0,
-    }
+    local px, py, pz = normalizePoint(def.pos)
     local box = nil
     if type(def.box) == "table" then
         box = {
@@ -508,7 +470,7 @@ function Game.AddZoneTrigger(def)
 
     local trigger = {
         name = def.name,
-        pos = pos,
+        pos = { x = px, y = py, z = pz },
         radius = box and nil or math.abs(tonumber(def.radius) or 3.0),
         box = box,
         once = def.once == true,
@@ -523,10 +485,7 @@ function Game.AddZoneTrigger(def)
     }
 
     local st = Zones._state
-    if not st.triggers[def.name] then
-        st.order[#st.order + 1] = def.name
-    end
-    st.triggers[def.name] = trigger
+    Util.upsertOrdered(st.triggers, st.order, def.name, trigger)
     Zones._ensureTick()
     installInspector()
     return trigger
@@ -536,12 +495,7 @@ end
 function Game.RemoveZoneTrigger(name)
     local st = Zones._state
     if not st.triggers[name] then return false end
-    st.triggers[name] = nil
-    for i = #st.order, 1, -1 do
-        if st.order[i] == name then
-            table.remove(st.order, i)
-        end
-    end
+    Util.removeOrdered(st.triggers, st.order, name)
     return true
 end
 
@@ -561,11 +515,5 @@ end
 
 -- Returns an ordered list of all registered zone triggers.
 function Game.ListZoneTriggers()
-    local out = {}
-    for _, name in ipairs(Zones._state.order) do
-        if Zones._state.triggers[name] then
-            out[#out + 1] = Zones._state.triggers[name]
-        end
-    end
-    return out
+    return Util.orderedValues(Zones._state.triggers, Zones._state.order)
 end

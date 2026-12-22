@@ -315,7 +315,8 @@ namespace {
         ImGui::GetBackgroundDrawList()->AddLine(a, b, color, thickness > 0.0f ? thickness : 1.5f);
     }
 
-    void appendSphereLines(const DrawCommand& command, std::vector<WorldLineSegment>& out)
+    template <typename EmitFn>
+    void forEachSphereEdge(const DrawCommand& command, EmitFn&& emit)
     {
         const float cx = command.f0;
         const float cy = command.f1;
@@ -331,30 +332,22 @@ namespace {
             const float s0 = std::sin(a0) * r;
             const float c1 = std::cos(a1) * r;
             const float s1 = std::sin(a1) * r;
-            out.push_back(WorldLineSegment{ cx + c0, cy, cz + s0, cx + c1, cy, cz + s1, command.c0, command.i0 });
-            out.push_back(WorldLineSegment{ cx + c0, cy + s0, cz, cx + c1, cy + s1, cz, command.c0, command.i0 });
-            out.push_back(WorldLineSegment{ cx, cy + c0, cz + s0, cx, cy + c1, cz + s1, command.c0, command.i0 });
+            emit(cx + c0, cy, cz + s0, cx + c1, cy, cz + s1, 1.0f);
+            emit(cx + c0, cy + s0, cz, cx + c1, cy + s1, cz, 0.85f);
+            emit(cx, cy + c0, cz + s0, cx, cy + c1, cz + s1, 0.85f);
         }
     }
 
-    void appendBoxLines(const DrawCommand& command, std::vector<WorldLineSegment>& out)
+    template <typename EmitFn>
+    void forEachBoxEdge(const DrawCommand& command, EmitFn&& emit)
     {
-        const float cx = command.f0;
-        const float cy = command.f1;
-        const float cz = command.f2;
-        const float hx = command.f3;
-        const float hy = command.f4;
-        const float hz = command.f5;
-
+        const float cx = command.f0, cy = command.f1, cz = command.f2;
+        const float hx = command.f3, hy = command.f4, hz = command.f5;
         const std::array<std::array<float, 3>, 8> corners = {{
-            { cx - hx, cy - hy, cz - hz },
-            { cx + hx, cy - hy, cz - hz },
-            { cx + hx, cy - hy, cz + hz },
-            { cx - hx, cy - hy, cz + hz },
-            { cx - hx, cy + hy, cz - hz },
-            { cx + hx, cy + hy, cz - hz },
-            { cx + hx, cy + hy, cz + hz },
-            { cx - hx, cy + hy, cz + hz },
+            { cx - hx, cy - hy, cz - hz }, { cx + hx, cy - hy, cz - hz },
+            { cx + hx, cy - hy, cz + hz }, { cx - hx, cy - hy, cz + hz },
+            { cx - hx, cy + hy, cz - hz }, { cx + hx, cy + hy, cz - hz },
+            { cx + hx, cy + hy, cz + hz }, { cx - hx, cy + hy, cz + hz },
         }};
         static constexpr std::array<std::array<int, 2>, 12> kEdges = {{
             { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 },
@@ -364,8 +357,32 @@ namespace {
         for (const auto& edge : kEdges) {
             const auto& a = corners[edge[0]];
             const auto& b = corners[edge[1]];
-            out.push_back(WorldLineSegment{ a[0], a[1], a[2], b[0], b[1], b[2], command.c0, command.i0 });
+            emit(a[0], a[1], a[2], b[0], b[1], b[2]);
         }
+    }
+
+    void drawShapeLabel3D(const ViewProjMatrix& m, float x, float y, float z,
+                          const DrawCommand& command, const FrameViewProjCache& cache)
+    {
+        if (command.text.empty())
+            return;
+        ImVec2 labelPos;
+        if (projectPoint3D(m, x, y, z, cache.displayW, cache.displayH, cache.aspectX, labelPos))
+            drawMarkerScreen(labelPos, command.text, command.c0, IM_COL32(0, 0, 0, 220), 16.0f, 1);
+    }
+
+    void appendSphereLines(const DrawCommand& command, std::vector<WorldLineSegment>& out)
+    {
+        forEachSphereEdge(command, [&](float x0, float y0, float z0, float x1, float y1, float z1, float) {
+            out.push_back(WorldLineSegment{ x0, y0, z0, x1, y1, z1, command.c0, command.i0 });
+        });
+    }
+
+    void appendBoxLines(const DrawCommand& command, std::vector<WorldLineSegment>& out)
+    {
+        forEachBoxEdge(command, [&](float x0, float y0, float z0, float x1, float y1, float z1) {
+            out.push_back(WorldLineSegment{ x0, y0, z0, x1, y1, z1, command.c0, command.i0 });
+        });
     }
 
     void drawShapeLine3D(const DrawCommand& command, FrameViewProjCache& cache)
@@ -395,32 +412,14 @@ namespace {
         const ViewProjMatrix* m = cache.get(command.i0);
         if (!m)
             return;
-        const float cx = command.f0;
-        const float cy = command.f1;
-        const float cz = command.f2;
         const float r = command.f3 > 0.0f ? command.f3 : 1.0f;
         if (!cache.linesInWorldPass) {
             const float thick = command.f4 > 0.0f ? command.f4 : 1.2f;
-            const int segs = command.i1 > 2 ? std::min(command.i1, 64) : 16;
-            const float step = (2.0f * kPi) / static_cast<float>(segs);
-
-            for (int i = 0; i < segs; ++i) {
-                const float a0 = static_cast<float>(i) * step;
-                const float a1 = static_cast<float>(i + 1) * step;
-                const float c0 = std::cos(a0) * r;
-                const float s0 = std::sin(a0) * r;
-                const float c1 = std::cos(a1) * r;
-                const float s1 = std::sin(a1) * r;
-                drawLine3D(*m, cx + c0, cy, cz + s0, cx + c1, cy, cz + s1, command.c0, thick, cache);
-                drawLine3D(*m, cx + c0, cy + s0, cz, cx + c1, cy + s1, cz, command.c0, thick * 0.85f, cache);
-                drawLine3D(*m, cx, cy + c0, cz + s0, cx, cy + c1, cz + s1, command.c0, thick * 0.85f, cache);
-            }
+            forEachSphereEdge(command, [&](float x0, float y0, float z0, float x1, float y1, float z1, float scale) {
+                drawLine3D(*m, x0, y0, z0, x1, y1, z1, command.c0, thick * scale, cache);
+            });
         }
-        if (!command.text.empty()) {
-            ImVec2 labelPos;
-            if (projectPoint3D(*m, cx, cy + r * 0.5f, cz, cache.displayW, cache.displayH, cache.aspectX, labelPos))
-                drawMarkerScreen(labelPos, command.text, command.c0, IM_COL32(0, 0, 0, 220), 16.0f, 1);
-        }
+        drawShapeLabel3D(*m, command.f0, command.f1 + r * 0.5f, command.f2, command, cache);
     }
 
     void drawShapeBox3D(const DrawCommand& command, FrameViewProjCache& cache)
@@ -428,40 +427,13 @@ namespace {
         const ViewProjMatrix* m = cache.get(command.i0);
         if (!m)
             return;
-        const float cx = command.f0;
-        const float cy = command.f1;
-        const float cz = command.f2;
-        const float hx = command.f3;
-        const float hy = command.f4;
-        const float hz = command.f5;
         if (!cache.linesInWorldPass) {
             const float thick = command.f6 > 0.0f ? command.f6 : 1.2f;
-            const std::array<std::array<float, 3>, 8> corners = {{
-                { cx - hx, cy - hy, cz - hz },
-                { cx + hx, cy - hy, cz - hz },
-                { cx + hx, cy - hy, cz + hz },
-                { cx - hx, cy - hy, cz + hz },
-                { cx - hx, cy + hy, cz - hz },
-                { cx + hx, cy + hy, cz - hz },
-                { cx + hx, cy + hy, cz + hz },
-                { cx - hx, cy + hy, cz + hz },
-            }};
-            static constexpr std::array<std::array<int, 2>, 12> kEdges = {{
-                { 0, 1 }, { 1, 2 }, { 2, 3 }, { 3, 0 },
-                { 4, 5 }, { 5, 6 }, { 6, 7 }, { 7, 4 },
-                { 0, 4 }, { 1, 5 }, { 2, 6 }, { 3, 7 },
-            }};
-            for (const auto& edge : kEdges) {
-                const auto& a = corners[edge[0]];
-                const auto& b = corners[edge[1]];
-                drawLine3D(*m, a[0], a[1], a[2], b[0], b[1], b[2], command.c0, thick, cache);
-            }
+            forEachBoxEdge(command, [&](float x0, float y0, float z0, float x1, float y1, float z1) {
+                drawLine3D(*m, x0, y0, z0, x1, y1, z1, command.c0, thick, cache);
+            });
         }
-        if (!command.text.empty()) {
-            ImVec2 labelPos;
-            if (projectPoint3D(*m, cx, cy + hy, cz, cache.displayW, cache.displayH, cache.aspectX, labelPos))
-                drawMarkerScreen(labelPos, command.text, command.c0, IM_COL32(0, 0, 0, 220), 16.0f, 1);
-        }
+        drawShapeLabel3D(*m, command.f0, command.f1 + command.f4, command.f2, command, cache);
     }
 
     // Image `text` in the box (f0, f1, f2, f3), multiplied by the tint c0. An
@@ -595,6 +567,27 @@ struct ReplayScopeStack final {
             skipDepth = -1;
     }
 
+    template <typename OpenFn>
+    void openCollapsible(ScopeKind kind, DrawCommand& command,
+                         std::unordered_map<std::uint32_t, WidgetResult>& accumulated,
+                         OpenFn&& openFn)
+    {
+        if (isSkipping()) {
+            if (command.b1)
+                scopes.push_back(Scope{ kind, false });
+            return;
+        }
+        const bool opened = openFn();
+        accumulated[command.id].flag = opened;
+        if (command.b1) {
+            scopes.push_back(Scope{ kind, opened });
+            if (!opened)
+                skipDepth = static_cast<int>(scopes.size()) - 1;
+        } else if (opened) {
+            closeScope(Scope{ kind, true });
+        }
+    }
+
     void closeRemaining()
     {
         while (!scopes.empty()) {
@@ -629,47 +622,19 @@ bool replayScopeCommand(DrawCommand& command,
         case DrawOp::End:
             scopeStack.pop(ScopeKind::Window);
             return true;
-        case DrawOp::BeginTabBar: {
-            if (skipping) {
-                if (command.b1)
-                    scopeStack.scopes.push_back(Scope{ ScopeKind::TabBar, false });
-                return true;
-            }
-            const bool opened = ImGui::BeginTabBar(command.label.c_str(),
-                                                   static_cast<ImGuiTabBarFlags>(command.i0));
-            accumulated[command.id].flag = opened;
-
-            if (command.b1) {
-                scopeStack.scopes.push_back(Scope{ ScopeKind::TabBar, opened });
-                if (!opened)
-                    scopeStack.skipDepth = static_cast<int>(scopeStack.scopes.size()) - 1;
-            } else if (opened) {
-                ImGui::EndTabBar();
-            }
+        case DrawOp::BeginTabBar:
+            scopeStack.openCollapsible(ScopeKind::TabBar, command, accumulated, [&]() {
+                return ImGui::BeginTabBar(command.label.c_str(), static_cast<ImGuiTabBarFlags>(command.i0));
+            });
             return true;
-        }
         case DrawOp::EndTabBar:
             scopeStack.pop(ScopeKind::TabBar);
             return true;
-        case DrawOp::BeginTabItem: {
-            if (skipping) {
-                if (command.b1)
-                    scopeStack.scopes.push_back(Scope{ ScopeKind::TabItem, false });
-                return true;
-            }
-            const bool selected = ImGui::BeginTabItem(command.label.c_str(), nullptr,
-                                                      static_cast<ImGuiTabItemFlags>(command.i0));
-            accumulated[command.id].flag = selected;
-
-            if (command.b1) {
-                scopeStack.scopes.push_back(Scope{ ScopeKind::TabItem, selected });
-                if (!selected)
-                    scopeStack.skipDepth = static_cast<int>(scopeStack.scopes.size()) - 1;
-            } else if (selected) {
-                ImGui::EndTabItem();
-            }
+        case DrawOp::BeginTabItem:
+            scopeStack.openCollapsible(ScopeKind::TabItem, command, accumulated, [&]() {
+                return ImGui::BeginTabItem(command.label.c_str(), nullptr, static_cast<ImGuiTabItemFlags>(command.i0));
+            });
             return true;
-        }
         case DrawOp::EndTabItem:
             scopeStack.pop(ScopeKind::TabItem);
             return true;

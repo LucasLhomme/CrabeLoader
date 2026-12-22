@@ -22,170 +22,34 @@ Crowd._state = Crowd._state or {
     inspectorInstalled = false,
 }
 
-local function normalizePoint(pos, y, z)
-    if type(pos) == "table" then
-        return tonumber(pos.x or pos[1]) or 0,
-               tonumber(pos.y or pos[2]) or 0,
-               tonumber(pos.z or pos[3]) or 0
-    end
-    return tonumber(pos) or 0, tonumber(y) or 0, tonumber(z) or 0
-end
-
-local function normalizeRoutes(def)
-    local rawRoutes = {}
-    if type(def.routes) == "table" and #def.routes > 0 then
-        for _, r in ipairs(def.routes) do
-            if type(r) == "table" and #r > 0 then
-                rawRoutes[#rawRoutes + 1] = r
-            end
-        end
-    elseif type(def.waypoints) == "table" and #def.waypoints > 0 then
-        rawRoutes[1] = def.waypoints
-    end
-
-    local routes = {}
-    for ri, r in ipairs(rawRoutes) do
-        local norm = {}
-        for wi, wp in ipairs(r) do
-            local x, y, z = normalizePoint(wp)
-            norm[wi] = { x = x, y = y, z = z }
-        end
-        routes[ri] = norm
-    end
-    return routes
-end
-
-local function normalizeModels(def)
-    local out = {}
-    if type(def.models) == "table" and #def.models > 0 then
-        for _, m in ipairs(def.models) do
-            if type(m) == "string" and m ~= "" then
-                out[#out + 1] = m
-            end
-        end
-    elseif type(def.model) == "string" and def.model ~= "" then
-        out[1] = def.model
-    end
-    return out
-end
-
-local function currentTime()
-    if type(os) == "table" and type(os.clock) == "function" then
-        return os.clock()
-    end
-    return 0
-end
-
-local function playerPos()
-    if type(Game.GetAvatarHandle) ~= "function" or type(Game.ActorPosition) ~= "function" then
-        return nil
-    end
-    local okH, handle = pcall(Game.GetAvatarHandle)
-    if not okH or type(handle) ~= "number" or handle == 0 then return nil end
-    local okP, x, y, z = pcall(Game.ActorPosition, handle)
-    if not okP or not x then return nil end
-    return x, y, z
-end
-
-local function distSq3(ax, ay, az, bx, by, bz)
-    local dx, dy, dz = ax - bx, ay - by, az - bz
-    return dx * dx + dy * dy + dz * dz
-end
+local Util = Crabe._util
+local normalizeModels = Util.normalizeModels
+local requireName = Util.requireName
+local actorPos = Util.actorPos
+local function normalizeRoutes(def) return Util.normalizePointLists(def.routes, def.waypoints) end
+local function currentTime() return Util.currentTime(0) end
+local distSq3 = Util.distSq3
+local advanceIndex = Util.advanceWaypoint
+local function despawnActor(handle) return Util.despawnActor(handle, false) end
 
 local function countGlobalActive()
-    local total = 0
-    for _, name in ipairs(Crowd._state.order) do
-        local g = Crowd._state.groups[name]
-        if g then
-            total = total + g.activeCount
-        end
-    end
-    return total
+    return Util.countActive(Crowd._state.order, Crowd._state.groups)
 end
 
-local function advanceIndex(agent)
-    local n = #agent.route
-    if n <= 1 then return end
-    if agent.loop then
-        agent.wpIndex = (agent.wpIndex % n) + 1
-    else
-        local nextIdx = agent.wpIndex + agent.dir
-        if nextIdx > n then
-            agent.dir = -1
-            nextIdx = n - 1
-        elseif nextIdx < 1 then
-            agent.dir = 1
-            nextIdx = 2
-        end
-        agent.wpIndex = nextIdx
-    end
+local function placeCrowdActor(handle, x, y, z)
+    if type(Game.PlaceActor) ~= "function" then return false end
+    local okPlace, placed = pcall(Game.PlaceActor, handle, x, y, z)
+    return okPlace and placed ~= false
 end
 
 local function releaseHandle(group, agent, recycle)
-    local handle = agent.handle
-    if not handle then return end
-
-    if type(Game.PathFollowingStopMoveTo) == "function" then
-        pcall(Game.PathFollowingStopMoveTo, handle)
-    end
-    if recycle then
-        local bucket = group.freeHandles[agent.model]
-        if not bucket then
-            bucket = {}
-            group.freeHandles[agent.model] = bucket
-        end
-        bucket[#bucket + 1] = handle
-        Crowd._state.totalRecycled = Crowd._state.totalRecycled + 1
-    end
-
-    agent.handle = nil
-    agent.active = false
-    agent.dispatched = false
-    agent.waitingUntil = nil
-    group.activeCount = math.max(0, group.activeCount - 1)
-end
-
-local function despawnActor(handle)
-    if type(handle) ~= "number" or handle == 0 then return false end
-    if type(Game.KillActor) == "function" then
-        local ok, res = pcall(Game.KillActor, handle, 15)
-        return ok and res == true
-    end
-    return false
+    Util.releasePooledHandle(Crowd._state, group, agent, recycle, function(_, a)
+        a.waitingUntil = nil
+    end)
 end
 
 local function acquireHandle(group, agent)
-    local bucket = group.freeHandles[agent.model]
-    while bucket and #bucket > 0 do
-        local reused = table.remove(bucket)
-        local alive = true
-        if type(Crabe._actorPosition) == "function" then
-            local okPos, ax = pcall(Crabe._actorPosition, reused)
-            alive = okPos and ax ~= nil
-        end
-        if alive and type(Game.PlaceActor) == "function" then
-            local okPlace, placed = pcall(Game.PlaceActor, reused, agent.pos.x, agent.pos.y, agent.pos.z)
-            if okPlace and placed ~= false then
-                agent.handle = reused
-                agent.active = true
-                agent.dispatched = false
-                group.activeCount = group.activeCount + 1
-                return reused
-            end
-        end
-    end
-
-    if type(Game.CreateActor) ~= "function" then return nil end
-    local okC, created = pcall(Game.CreateActor, agent.model, agent.pos.x, agent.pos.y, agent.pos.z, 0)
-    if okC and type(created) == "number" and created ~= 0 then
-        agent.handle = created
-        agent.active = true
-        agent.dispatched = false
-        group.activeCount = group.activeCount + 1
-        Crowd._state.totalSpawned = Crowd._state.totalSpawned + 1
-        return created
-    end
-    return nil
+    return Util.acquirePooledHandle(Crowd._state, group, agent, placeCrowdActor, 0)
 end
 
 local function stepVirtualAgent(group, agent, dt)
@@ -215,8 +79,8 @@ local function updateActiveAgent(group, agent, now)
     if not handle then return end
 
     if type(Game.ActorPosition) == "function" then
-        local okP, ax, ay, az = pcall(Game.ActorPosition, handle)
-        if not okP or ax == nil then
+        local ax, ay, az = actorPos(handle)
+        if not ax then
             releaseHandle(group, agent, false)
             return
         end
@@ -253,11 +117,7 @@ local function updateActiveAgent(group, agent, now)
 end
 
 local function installInspector()
-    if Crowd._state.inspectorInstalled then return end
-    if not Crabe.Debug or type(Crabe.Debug.RegisterInspector) ~= "function" then return end
-    Crowd._state.inspectorInstalled = true
-
-    Crabe.Debug.RegisterInspector("crowd", {
+    Util.registerInspector(Crowd._state, "crowd", {
         title = "Crowd",
         drawOverlay = function()
             for _, name in ipairs(Crowd._state.order) do
@@ -271,11 +131,9 @@ local function installInspector()
                     end
                     for _, agent in ipairs(g.agents) do
                         local x, y, z = agent.pos.x, agent.pos.y, agent.pos.z
-                        if agent.active and agent.handle and type(Game.ActorPosition) == "function" then
-                            local okP, ax, ay, az = pcall(Game.ActorPosition, agent.handle)
-                            if okP and ax then
-                                x, y, z = ax, ay, az
-                            end
+                        if agent.active and agent.handle then
+                            local ax, ay, az = actorPos(agent.handle)
+                            if ax then x, y, z = ax, ay, az end
                         end
                         local col = agent.active and 0xFF44FF88 or 0xAA888888
                         if agent.active and agent.route and agent.wpIndex and type(Crabe.Debug.DrawLine) == "function" then
@@ -319,11 +177,8 @@ local function installInspector()
                     end
                     imgui.SameLine()
                     if imgui.Button("TP##crowd_tp_" .. g.name) and g.agents[1] then
-                        local okH, h = pcall(Game.GetAvatarHandle)
-                        if okH and h and h ~= 0 and type(Game.PlaceActor) == "function" then
-                            local p = g.agents[1].pos
-                            pcall(Game.PlaceActor, h, p.x, p.y, p.z)
-                        end
+                        local p = g.agents[1].pos
+                        Util.teleportPlayerTo(p.x, p.y, p.z)
                     end
                     imgui.SameLine()
                     if imgui.Button("Recycle##crowd_rec_" .. g.name) then
@@ -353,12 +208,7 @@ end
 function Crowd._update(nowOverride, playerPosOverride)
     local st = Crowd._state
     local now = nowOverride or currentTime()
-    local px, py, pz
-    if type(playerPosOverride) == "table" then
-        px, py, pz = normalizePoint(playerPosOverride)
-    else
-        px, py, pz = playerPos()
-    end
+    local px, py, pz = Util.resolvePlayerPos(playerPosOverride)
     if not px then return end
 
     local globalActive = countGlobalActive()
@@ -410,14 +260,7 @@ function Crowd._update(nowOverride, playerPosOverride)
 end
 
 function Crowd._ensureTick()
-    if Crabe.Mod and type(Crabe.Mod.dispatchUpdate) == "function" then return end
-    if Crowd._state.tickRegistered then return end
-    if type(Game.onTick) == "function" then
-        Crowd._state.tickRegistered = true
-        Game.onTick(function()
-            Crowd._update()
-        end)
-    end
+    Util.ensureTick(Crowd._state, function() Crowd._update() end)
 end
 
 --- Registers a distance-streamed crowd group with virtual agents and handle recycling.
@@ -425,9 +268,7 @@ function Game.RegisterCrowdGroup(def)
     if type(def) ~= "table" then
         error("Game.RegisterCrowdGroup: def must be a table", 2)
     end
-    if type(def.name) ~= "string" or def.name == "" then
-        error("Game.RegisterCrowdGroup: def.name must be a non-empty string", 2)
-    end
+    requireName(def.name, "Game.RegisterCrowdGroup", "def.name")
 
     local models = normalizeModels(def)
     if #models == 0 then
@@ -507,51 +348,19 @@ end
 
 --- Releases and despawns all active and pooled handles for a crowd group and removes it.
 function Game.RemoveCrowdGroup(name)
-    local st = Crowd._state
-    local g = st.groups[name]
-    if not g then return false end
-    for _, agent in ipairs(g.agents) do
-        if agent.active then
-            local h = agent.handle
-            releaseHandle(g, agent, false)
-            despawnActor(h)
-        end
-    end
-    for _, bucket in pairs(g.freeHandles) do
-        for _, h in ipairs(bucket) do
-            despawnActor(h)
-        end
-    end
-    g.freeHandles = {}
-    st.groups[name] = nil
-    for i = #st.order, 1, -1 do
-        if st.order[i] == name then
-            table.remove(st.order, i)
-        end
-    end
-    return true
+    return Util.drainPoolEntry(Crowd._state.groups, Crowd._state.order, name, "agents", releaseHandle, despawnActor)
 end
 
 --- Removes all registered crowd groups.
 function Game.ClearCrowdGroups()
-    local names = {}
-    for _, name in ipairs(Crowd._state.order) do
-        names[#names + 1] = name
-    end
-    for _, name in ipairs(names) do
-        Game.RemoveCrowdGroup(name)
+    while Crowd._state.order[1] do
+        Game.RemoveCrowdGroup(Crowd._state.order[1])
     end
 end
 
 --- Returns an ordered shallow list of crowd group records.
 function Game.ListCrowdGroups()
-    local out = {}
-    for _, name in ipairs(Crowd._state.order) do
-        if Crowd._state.groups[name] then
-            out[#out + 1] = Crowd._state.groups[name]
-        end
-    end
-    return out
+    return Util.orderedValues(Crowd._state.groups, Crowd._state.order)
 end
 
 --- Sets the global maximum number of simultaneously active crowd actors.
@@ -563,21 +372,5 @@ end
 
 --- Returns aggregate virtual/active/recycled counters for all crowd groups.
 function Game.GetCrowdStats()
-    local st = Crowd._state
-    local virtual, active = 0, 0
-    for _, name in ipairs(st.order) do
-        local g = st.groups[name]
-        if g then
-            virtual = virtual + #g.agents
-            active = active + g.activeCount
-        end
-    end
-    return {
-        groups = #st.order,
-        virtual = virtual,
-        active = active,
-        spawned = st.totalSpawned,
-        recycled = st.totalRecycled,
-        maxGlobalActive = st.maxGlobalActive,
-    }
+    return Util.poolStats(Crowd._state, Crowd._state.groups, Crowd._state.order, "agents", "groups")
 end
