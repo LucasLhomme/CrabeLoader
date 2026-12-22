@@ -8,6 +8,8 @@
 ** Authors: @LucasLhomme
 */
 
+#include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <iostream>
@@ -27,6 +29,8 @@ using crabe::presentation::DrawCommand;
 using crabe::presentation::DrawOp;
 using crabe::presentation::PadState;
 using crabe::presentation::PadStateStore;
+using crabe::presentation::ViewProjMatrix;
+using crabe::presentation::WidgetResult;
 
 using crabe::testing::require;
 
@@ -308,6 +312,243 @@ void testFocusIsHarmless()
     require(true, "SetKeyboardFocusHere before a widget replays without asserting");
 }
 
+int g_vpResolveCalls = 0;
+int g_lastResolvedPlayer = -1;
+
+// Simple row-major perspective-like matrix:
+// clipX = x * aspectX, clipY = y, clipZ = 0.5 * z, clipW = z.
+bool fakeViewProjResolver(int playerId, ViewProjMatrix& out)
+{
+    ++g_vpResolveCalls;
+    g_lastResolvedPlayer = playerId;
+    if (playerId == 99)
+        return false;
+    out = {
+        1.0f, 0.0f, 0.0f, 0.0f,
+        0.0f, 1.0f, 0.0f, 0.0f,
+        0.0f, 0.0f, 0.5f, 1.0f,
+        0.0f, 0.0f, 0.0f, 0.0f,
+    };
+    return true;
+}
+
+DrawCommand line3D(float x1, float y1, float z1, float x2, float y2, float z2, int playerId = 0)
+{
+    DrawCommand command;
+    command.op = DrawOp::ShapeLine3D;
+    command.f0 = x1;
+    command.f1 = y1;
+    command.f2 = z1;
+    command.f3 = x2;
+    command.f4 = y2;
+    command.f5 = z2;
+    command.f6 = 2.0f;
+    command.c0 = kRed;
+    command.i0 = playerId;
+    return command;
+}
+
+DrawCommand marker3D(float x, float y, float z, const std::string& label, int playerId = 0)
+{
+    DrawCommand command;
+    command.op = DrawOp::ShapeMarker3D;
+    command.f0 = x;
+    command.f1 = y;
+    command.f2 = z;
+    command.f3 = 16.0f;
+    command.c0 = kRed;
+    command.c1 = IM_COL32(0, 0, 0, 220);
+    command.i0 = playerId;
+    command.i1 = 1;
+    command.text = label;
+    return command;
+}
+
+DrawCommand sphere3D(float cx, float cy, float cz, float radius, const std::string& label = "", int segments = 16)
+{
+    DrawCommand command;
+    command.op = DrawOp::ShapeSphere3D;
+    command.f0 = cx;
+    command.f1 = cy;
+    command.f2 = cz;
+    command.f3 = radius;
+    command.f4 = 1.5f;
+    command.c0 = kBlue;
+    command.i0 = 0;
+    command.i1 = segments;
+    command.text = label;
+    return command;
+}
+
+DrawCommand box3D(float cx, float cy, float cz, float hx, float hy, float hz, const std::string& label = "")
+{
+    DrawCommand command;
+    command.op = DrawOp::ShapeBox3D;
+    command.f0 = cx;
+    command.f1 = cy;
+    command.f2 = cz;
+    command.f3 = hx;
+    command.f4 = hy;
+    command.f5 = hz;
+    command.f6 = 1.5f;
+    command.c0 = kRed;
+    command.i0 = 0;
+    command.text = label;
+    return command;
+}
+
+void test3DShapes()
+{
+    // Without a resolver, 3D primitives skip safely without emitting vertices.
+    DrawBuffer::setViewProjResolver(nullptr);
+    require(replay({ line3D(0.0f, 0.0f, 5.0f, 1.0f, 0.0f, 5.0f) }).count == 0,
+            "ShapeLine3D draws nothing without a ViewProj resolver");
+
+    DrawBuffer::setViewProjResolver(&fakeViewProjResolver);
+
+    // Resolver is queried once per frame per playerId even with multiple 3D commands.
+    g_vpResolveCalls = 0;
+    Vertices batch = replay({
+        line3D(-1.0f, 0.0f, 5.0f, 1.0f, 0.0f, 5.0f, 0),
+        marker3D(0.0f, 0.0f, 5.0f, "NPC", 0),
+        sphere3D(0.0f, 0.0f, 5.0f, 1.0f, "Zone", 12),
+        box3D(0.0f, 0.0f, 5.0f, 0.5f, 0.5f, 0.5f, "Box"),
+    });
+    require(g_vpResolveCalls == 1 && g_lastResolvedPlayer == 0,
+            "ViewProjResolver is cached once per frame per playerId");
+    require(batch.count > 0, "3D shape batch emits geometry");
+
+    // Different playerIds resolve separately (and a failing resolver skips cleanly).
+    g_vpResolveCalls = 0;
+    replay({
+        line3D(0.0f, 0.0f, 5.0f, 1.0f, 0.0f, 5.0f, 0),
+        line3D(0.0f, 0.0f, 5.0f, 1.0f, 0.0f, 5.0f, 1),
+        line3D(0.0f, 0.0f, 5.0f, 1.0f, 0.0f, 5.0f, 99),
+    });
+    require(g_vpResolveCalls == 3, "distinct playerIds each resolve once per frame");
+
+    // Horizontal line from (-w, 0, w) to (+w, 0, w) in 16:9 must apply aspectX (720/1280 = 0.5625).
+    // Expected screen X range: [( -0.5625*0.5 + 0.5 )*1280, ( +0.5625*0.5 + 0.5 )*1280] = [280, 1000].
+    Vertices aspectLine = replay({ line3D(-2.0f, 0.0f, 2.0f, 2.0f, 0.0f, 2.0f) });
+    require(aspectLine.count > 0, "aspectX test line draws");
+    const float midX = (aspectLine.minX + aspectLine.maxX) * 0.5f;
+    require(std::fabs(midX - 640.0f) < 2.0f, "aspectX test line is centered at x=640");
+    require(std::fabs(aspectLine.minX - 280.0f) < 3.0f && std::fabs(aspectLine.maxX - 1000.0f) < 3.0f,
+            "ShapeLine3D scales clipX by display aspectX (720/1280)");
+
+    // Near-plane clipping: one endpoint behind camera (z < 0) and one in front still draws.
+    Vertices clipped = replay({ line3D(0.0f, 0.0f, -5.0f, 1.0f, 0.0f, 5.0f) });
+    require(clipped.count > 0, "ShapeLine3D clips segments crossing the near plane instead of dropping them");
+
+    Vertices behindLine = replay({ line3D(-1.0f, 0.0f, -5.0f, 1.0f, 0.0f, -2.0f) });
+    require(behindLine.count == 0, "ShapeLine3D culls segments fully behind the camera");
+
+    // Marker in front emits circle + rounded pill + shadow + text; behind camera emits nothing.
+    Vertices markerFront = replay({ marker3D(0.0f, 0.0f, 5.0f, "Guard") });
+    require(markerFront.count > 20, "ShapeMarker3D emits circle, pill background, and label");
+    const bool hasPillBg = std::find(markerFront.colors.begin(), markerFront.colors.end(),
+                                     IM_COL32(10, 12, 16, 175)) != markerFront.colors.end();
+    require(hasPillBg, "ShapeMarker3D draws a dark translucent pill background behind the label");
+
+    Vertices markerBehind = replay({ marker3D(0.0f, 0.0f, -5.0f, "Hidden") });
+    require(markerBehind.count == 0, "ShapeMarker3D culls markers behind the camera");
+
+    // Sphere centered at (0, 0, 5) with radius 1 should have equal screen width and height.
+    Vertices sphere = replay({ sphere3D(0.0f, 0.0f, 5.0f, 1.0f, "", 24) });
+    const float sphereW = sphere.maxX - sphere.minX;
+    const float sphereH = sphere.maxY - sphere.minY;
+    require(sphere.count > 20 && std::fabs(sphereW - sphereH) < 4.0f,
+            "ShapeSphere3D projects as a round sphere in 16:9");
+
+    // Box centered at (0, 0, 5) emits 12 edges + label.
+    Vertices box = replay({ box3D(0.0f, 0.0f, 5.0f, 0.5f, 0.5f, 0.5f, "Trigger") });
+    require(box.count > 40, "ShapeBox3D emits 12 wireframe edges and label");
+
+    DrawBuffer::setViewProjResolver(nullptr);
+}
+
+void runHeadlessReplay()
+{
+    ImGui::NewFrame();
+    DrawBuffer::get().replay();
+    ImGui::EndFrame();
+}
+
+void testOneShotButtonClickConsumption()
+{
+    DrawBuffer& buffer = DrawBuffer::get();
+    buffer.beginFrame();
+
+    DrawCommand pos;
+    pos.op = DrawOp::SetNextWindowPos;
+    pos.f0 = 0.0f;
+    pos.f1 = 0.0f;
+    buffer.record(pos);
+
+    DrawCommand size;
+    size.op = DrawOp::SetNextWindowSize;
+    size.f0 = 200.0f;
+    size.f1 = 120.0f;
+    buffer.record(size);
+
+    DrawCommand begin;
+    begin.op = DrawOp::Begin;
+    begin.label = "ClickTest";
+    buffer.record(begin);
+
+    DrawCommand button;
+    button.op = DrawOp::Button;
+    button.label = "Fire";
+    button.f0 = 120.0f;
+    button.f1 = 50.0f;
+    const std::uint32_t btnId = buffer.record(button);
+
+    DrawCommand end;
+    end.op = DrawOp::End;
+    buffer.record(end);
+    buffer.endFrame();
+
+    ImGuiIO& io = ImGui::GetIO();
+    // Warm up two frames so ImGui finishes initial window reveal and updates hover state.
+    io.AddMousePosEvent(60.0f, 48.0f);
+    runHeadlessReplay();
+    runHeadlessReplay();
+
+    io.AddMouseButtonEvent(0, true);
+    runHeadlessReplay();
+    io.AddMouseButtonEvent(0, false);
+    runHeadlessReplay();
+
+    WidgetResult first;
+    const bool hasFirst = buffer.tryConsumeFlag(btnId, first);
+    require(hasFirst && first.flag,
+            "button click is reported on first tryConsumeFlag read");
+
+    WidgetResult second;
+    require(buffer.tryConsumeFlag(btnId, second) && !second.flag,
+            "second tryConsumeFlag read before next Present does not double-fire");
+
+    // Replaying the same command list without another click must not resurrect the old click.
+    runHeadlessReplay();
+    WidgetResult afterIdleReplay;
+    require(buffer.tryConsumeFlag(btnId, afterIdleReplay) && !afterIdleReplay.flag,
+            "idle replay preserves consumed click suppression");
+
+    // A genuinely new click on the same button must fire once again.
+    io.AddMouseButtonEvent(0, true);
+    runHeadlessReplay();
+    io.AddMouseButtonEvent(0, false);
+    runHeadlessReplay();
+
+    WidgetResult secondClick;
+    require(buffer.tryConsumeFlag(btnId, secondClick) && secondClick.flag,
+            "fresh click after consumption is delivered");
+
+    WidgetResult secondClickRepeat;
+    require(buffer.tryConsumeFlag(btnId, secondClickRepeat) && !secondClickRepeat.flag,
+            "fresh click is also consumed once");
+}
+
 // ---------------------------------------------------------------------------
 // PadStateStore
 // ---------------------------------------------------------------------------
@@ -404,6 +645,8 @@ int main()
     testText();
     testFonts();
     testFocusIsHarmless();
+    test3DShapes();
+    testOneShotButtonClickConsumption();
     ImGui::DestroyContext();
 
     std::cout << "[PASSED] draw primitives and pad store: " << crabe::testing::defaultContext().checkCount() << " checks" << std::endl;

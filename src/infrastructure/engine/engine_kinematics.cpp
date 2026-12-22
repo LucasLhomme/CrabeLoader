@@ -45,6 +45,7 @@ namespace {
 
     constexpr std::uintptr_t kGetCameraSlot = 0x28;
     constexpr std::uintptr_t kCameraEye = 0x3C;
+    constexpr std::uintptr_t kCameraViewProj = 0x120;
     constexpr std::uintptr_t kStateEntryData = 0x08;
     constexpr std::uintptr_t kStateDataType = 0x06;
     constexpr std::uint16_t kStateDataTypeMask = 0x3FF;
@@ -197,6 +198,86 @@ std::optional<EngineKinematics::Position> EngineKinematics::cameraEye(int player
         },
         "EngineKinematics::cameraEye");
     return completed ? eye : std::nullopt;
+}
+
+EngineKinematics::ScreenPoint EngineKinematics::projectWorldToScreen(const Matrix4x4& viewProj,
+                                                                     const Position& world,
+                                                                     float screenWidth,
+                                                                     float screenHeight,
+                                                                     float aspectX) noexcept
+{
+    const float x = world[0];
+    const float y = world[1];
+    const float z = world[2];
+
+    float clipX = x * viewProj[0] + y * viewProj[4] + z * viewProj[8] + viewProj[12];
+    const float clipY = x * viewProj[1] + y * viewProj[5] + z * viewProj[9] + viewProj[13];
+    const float clipZ = x * viewProj[2] + y * viewProj[6] + z * viewProj[10] + viewProj[14];
+    const float clipW = x * viewProj[3] + y * viewProj[7] + z * viewProj[11] + viewProj[15];
+
+    // Match Camera::ToScreen (RVA 0x14B02A0): m_worldToScreen omits viewport.aspectX (h / w).
+    const float effectiveAspect = (aspectX > 0.0f)
+        ? aspectX
+        : ((screenWidth > 0.0f && screenHeight > 0.0f) ? (screenHeight / screenWidth) : 1.0f);
+    clipX *= effectiveAspect;
+
+    if (clipW <= 0.001f)
+        return ScreenPoint{ 0.0f, 0.0f, clipW, false };
+
+    const float invW = 1.0f / clipW;
+    const float ndcX = clipX * invW;
+    const float ndcY = clipY * invW;
+    const float ndcZ = clipZ * invW;
+
+    const float sx = (ndcX * 0.5f + 0.5f) * screenWidth;
+    const float sy = (0.5f - ndcY * 0.5f) * screenHeight;
+    const bool visible = (ndcZ >= 0.0f && ndcZ <= 1.0f
+                          && ndcX >= -1.0f && ndcX <= 1.0f
+                          && ndcY >= -1.0f && ndcY <= 1.0f);
+
+    return ScreenPoint{ sx, sy, clipW, visible };
+}
+
+std::optional<EngineKinematics::Matrix4x4> EngineKinematics::cameraViewProj(int playerId)
+{
+    resolveOnce();
+    if (!_players)
+        return std::nullopt;
+
+    std::optional<Matrix4x4> matrix;
+    const bool completed = CrashHandler::runGuarded(
+        [&] {
+            void* players = readAt<void*>(_players);
+            if (!players)
+                return;
+            const auto vtable = readAt<std::uintptr_t>(reinterpret_cast<std::uintptr_t>(players));
+            const auto getCamera = readAt<GetCameraFn>(vtable + kGetCameraSlot);
+            void* camera = getCamera(players, playerId, 0);
+            if (!camera)
+                return;
+            const auto cameraAddress = reinterpret_cast<std::uintptr_t>(camera);
+            if (!crabe::memory::isReadable(cameraAddress + kCameraViewProj, sizeof(Matrix4x4)))
+                return;
+            Matrix4x4 m{};
+            for (std::size_t i = 0; i < m.size(); ++i) {
+                m[i] = readAt<float>(cameraAddress + kCameraViewProj + i * sizeof(float));
+            }
+            matrix = m;
+        },
+        "EngineKinematics::cameraViewProj");
+    return completed ? matrix : std::nullopt;
+}
+
+std::optional<EngineKinematics::ScreenPoint> EngineKinematics::worldToScreen(const Position& world,
+                                                                             float screenWidth,
+                                                                             float screenHeight,
+                                                                             int playerId,
+                                                                             float aspectX)
+{
+    const auto viewProj = cameraViewProj(playerId);
+    if (!viewProj)
+        return std::nullopt;
+    return projectWorldToScreen(*viewProj, world, screenWidth, screenHeight, aspectX);
 }
 
 std::optional<EngineKinematics::Position> EngineKinematics::actorPosition(std::uint32_t actorHandle)

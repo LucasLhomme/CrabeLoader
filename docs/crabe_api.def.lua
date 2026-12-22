@@ -798,3 +798,507 @@ function Game.ZoneString(key, zone) end
 --- Changes the active player avatar to the specified SKU ID.
 ---@param skuId number
 function Avatar_ChangeAvatar(skuId) end
+
+--------------------------------------------------------------------------------
+-- World Lights & Sky Blending (src/api/33_lights.lua)
+--------------------------------------------------------------------------------
+
+---@class LightInfo
+---@field public intensity number Current light intensity.
+---@field public r number Diffuse red channel (sRGB by default, linear if requested).
+---@field public g number Diffuse green channel (sRGB by default, linear if requested).
+---@field public b number Diffuse blue channel (sRGB by default, linear if requested).
+---@field public falloff number Light falloff radius.
+---@field public vtableRva number Verified Renderer::Light vtable RVA.
+
+---@class LightPresetEntry
+---@field public intensity? number
+---@field public color? number[] RGB array { r, g, b }
+---@field public falloff? number
+---@field public linear? boolean When true, color values are already in linear space.
+
+---@class SkyBlendOptions
+---@field public from? number Starting blend weight (0..1, default 0).
+---@field public target? number Target blend weight (0..1, default 1).
+---@field public swapAtEnd? boolean Call Game.LoadSkyDome at completion.
+---@field public onComplete? fun(ok: boolean, realmName: string) Completion callback.
+
+--- Sets the intensity of a named world light without reloading the map.
+---@param name string World node name of the light.
+---@param intensity number New intensity value.
+---@return boolean ok
+function Game.SetWorldPointLightIntensity(name, intensity) end
+
+--- Sets the diffuse RGB color of a named world light.
+---@param name string World node name of the light.
+---@param r number Red (0..1 sRGB by default).
+---@param g number Green (0..1 sRGB by default).
+---@param b number Blue (0..1 sRGB by default).
+---@param isLinear? boolean When true, bypasses sRGB-to-linear conversion.
+---@return boolean ok
+function Game.SetWorldLightColor(name, r, g, b, isLinear) end
+
+--- Sets the falloff radius of a named world light.
+---@param name string World node name of the light.
+---@param radius number Non-negative falloff radius.
+---@return boolean ok
+function Game.SetWorldLightFalloff(name, radius) end
+
+--- Reads intensity, RGB color, falloff radius, and vtable RVA of a named world light.
+---@param name string World node name of the light.
+---@param asLinear? boolean When true, returns color channels in linear space.
+---@return LightInfo? info
+function Game.GetWorldLightInfo(name, asLinear) end
+
+--- Applies a batch preset of light settings keyed by node name.
+---@param preset table<string, number|LightPresetEntry>
+---@return number applied Count of successfully updated lights.
+---@return string[] failed Sorted list of light names that could not be updated.
+function Game.ApplyLightPreset(preset) end
+
+--- Sets the blend weight (0..1) of a sky realm without clearing other realms.
+---@param realmName string Realm name under realms/.
+---@param weight number Blend weight clamped to [0..1].
+---@return boolean ok
+function Game.SetSkyBlend(realmName, weight) end
+
+--- Cancels any active Game.BlendToSky transition.
+function Game.CancelSkyBlend() end
+
+--- Smoothly blends a sky realm weight over duration seconds.
+---@param realmName string Realm name under realms/.
+---@param duration number Duration in seconds.
+---@param options? SkyBlendOptions|fun(ok: boolean, realmName: string)
+---@return boolean ok
+function Game.BlendToSky(realmName, duration, options) end
+
+--------------------------------------------------------------------------------
+-- WorldToScreen & Map Debug Overlay (src/api/26_camera.lua, src/api/37_debug.lua)
+--------------------------------------------------------------------------------
+
+--- Projects a 3D world point to normalized screen coordinates (u, v in [0..1]).
+---@param x number
+---@param y number
+---@param z number
+---@param playerId? number
+---@return number? u
+---@return number? v
+---@return boolean? visible
+---@return number? depth
+function Crabe.Camera.WorldToScreenNormalized(x, y, z, playerId) end
+
+--- Projects a 3D world point to screen pixel coordinates using Crabe.ImGui.GetDisplaySize().
+---@param x number
+---@param y number
+---@param z number
+---@param playerId? number
+---@return number? sx
+---@return number? sy
+---@return boolean? visible
+---@return number? depth
+function Crabe.Camera.WorldToScreen(x, y, z, playerId) end
+
+---@class DebugWaypoint
+---@field public name string
+---@field public x number
+---@field public y number
+---@field public z number
+---@field public world string
+---@field public zone string
+
+---@class DebugInspectorProvider
+---@field public title? string
+---@field public drawPanel? fun()
+---@field public drawOverlay? fun()
+
+---@class CrabeDebug
+Crabe.Debug = {}
+
+---@param enabled boolean
+---@return boolean
+function Crabe.Debug.SetOverlayEnabled(enabled) end
+
+---@return boolean
+function Crabe.Debug.IsOverlayEnabled() end
+
+---@param open boolean
+---@return boolean
+function Crabe.Debug.SetPanelOpen(open) end
+
+---@return boolean
+function Crabe.Debug.IsPanelOpen() end
+
+---@param name string
+---@param x? number
+---@param y? number
+---@param z? number
+---@return boolean ok
+---@return DebugWaypoint|string result
+function Crabe.Debug.SaveWaypoint(name, x, y, z) end
+
+---@param name string
+---@return boolean removed
+function Crabe.Debug.RemoveWaypoint(name) end
+
+---@return DebugWaypoint[]
+function Crabe.Debug.ListWaypoints() end
+
+---@param name string
+---@param playerId? number
+---@return boolean ok
+---@return string? err
+function Crabe.Debug.TeleportToWaypoint(name, playerId) end
+
+---@param name string
+---@param intensity? number
+---@param falloff? number
+---@return table
+function Crabe.Debug.AddLightWatch(name, intensity, falloff) end
+
+---@param name string
+---@return boolean
+function Crabe.Debug.RemoveLightWatch(name) end
+
+---@return table[]
+function Crabe.Debug.ListLightWatches() end
+
+---@param id string
+---@param provider DebugInspectorProvider
+---@return DebugInspectorProvider
+function Crabe.Debug.RegisterInspector(id, provider) end
+
+---@param x number
+---@param y number
+---@param z number
+---@param label? string
+---@param color? number
+---@return boolean
+function Crabe.Debug.DrawMarker(x, y, z, label, color) end
+
+---@param cx number
+---@param cy number
+---@param cz number
+---@param radius number
+---@param color? number
+---@param segments? number
+---@param label? string
+---@return number linesDrawn
+function Crabe.Debug.DrawSphereWireframe(cx, cy, cz, radius, color, segments, label) end
+
+---@param cx number
+---@param cy number
+---@param cz number
+---@param hx number
+---@param hy number
+---@param hz number
+---@param color? number
+---@param label? string
+---@return number linesDrawn
+function Crabe.Debug.DrawBoxWireframe(cx, cy, cz, hx, hy, hz, color, label) end
+
+function Crabe.Debug.Draw() end
+
+---@return boolean
+function Crabe.Debug.InstallMenu() end
+
+--------------------------------------------------------------------------------
+-- Zone Triggers & Transitions (src/api/34_zones.lua)
+--------------------------------------------------------------------------------
+
+---@class ZoneActionDef
+---@field public fade? number|{ duration?: number, color?: number }
+---@field public teleport? number[]|{ x: number, y: number, z: number }
+---@field public sky? string|{ realm: string, blend?: number }
+---@field public lights? table<string, number|LightPresetEntry>
+---@field public level? string Target level name for cross-scene Game.LoadLevel transition.
+---@field public message? string Optional Game.ShowMessage text.
+---@field public callback? fun(trigger: table, x: number, y: number, z: number)
+
+---@class ZoneTriggerDef
+---@field public name string Unique trigger name.
+---@field public pos number[]|{ x: number, y: number, z: number }
+---@field public radius? number Sphere trigger radius (default 3.0).
+---@field public box? { hx?: number, hy?: number, hz?: number, x?: number, y?: number, z?: number }|number[]
+---@field public once? boolean Fire only once.
+---@field public cooldown? number Minimum seconds between activations.
+---@field public enabled? boolean Default true.
+---@field public color? number Packed 0xAABBGGRR wireframe color.
+---@field public onEnter? ZoneActionDef|fun(trigger: table, x: number, y: number, z: number)
+---@field public onExit? ZoneActionDef|fun(trigger: table, x: number, y: number, z: number)
+
+---@param def ZoneTriggerDef
+---@return table trigger
+function Game.AddZoneTrigger(def) end
+
+---@param name string
+---@return boolean removed
+function Game.RemoveZoneTrigger(name) end
+
+---@param name string
+---@param enabled boolean
+---@return boolean ok
+function Game.SetZoneTriggerEnabled(name, enabled) end
+
+function Game.ClearZoneTriggers() end
+
+---@return table[]
+function Game.ListZoneTriggers() end
+
+---@param targetPos number[]|{ x: number, y: number, z: number }
+---@param options? ZoneActionDef
+---@return boolean ok
+function Game.TeleportWithFade(targetPos, options) end
+
+--------------------------------------------------------------------------------
+-- Navigation, NavMesh & Patrols (src/api/35_navigation.lua)
+--------------------------------------------------------------------------------
+
+---@class MoveActorOptions
+---@field public speed? number Optional movement speed.
+---@field public useNavMesh? boolean Prefer NavMesh when available (default true).
+---@field public radius? number NavMesh agent radius.
+---@field public goalRange? number NavMesh goal range.
+---@field public mode? "locomotion"|"path"|"waypoint" Preferred fallback mode.
+
+---@class PatrolOptions
+---@field public loop? boolean Loop back to waypoint 1 (default true).
+---@field public speed? number Movement speed.
+---@field public arrivalRadius? number Arrival tolerance (default 2.0).
+---@field public wait? number Seconds to pause at each waypoint.
+---@field public useNavMesh? boolean Prefer NavMesh when available.
+---@field public mode? "locomotion"|"path"|"waypoint"
+---@field public onReach? fun(handle: number, index: number, waypoint: { x: number, y: number, z: number })
+---@field public onComplete? fun(handle: number)
+
+---@param handle number
+---@return boolean
+function Game.NavMeshActivate(handle) end
+
+---@param handle number
+---@return boolean
+function Game.NavMeshDeactivate(handle) end
+
+---@param handle number
+---@return boolean
+function Game.HasNavMesh(handle) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return number? rx, number? ry, number? rz
+function Game.NavMeshFindNearestSafePos(handle, x, y, z) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return number? rx, number? ry, number? rz
+function Game.NavMeshGetPointOnMesh(handle, x, y, z) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return boolean
+function Game.NavMeshTestPointOnMesh(handle, x, y, z) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return boolean
+function Game.NavMeshSetDestination(handle, x, y, z) end
+
+---@param handle number
+---@return boolean
+function Game.NavMeshClearDestination(handle) end
+
+---@param handle number
+---@return boolean
+function Game.NavMeshClearPath(handle) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@param radius? number
+---@return boolean
+function Game.NavMeshCreateObstruction(handle, x, y, z, radius) end
+
+---@param handle number
+---@param radius number
+---@return boolean
+function Game.NavMeshSetRadius(handle, radius) end
+
+---@param handle number
+---@param range number
+---@return boolean
+function Game.NavMeshSetGoalRange(handle, range) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@param speed? number
+---@return boolean
+function Game.MoveToPoint(handle, x, y, z, speed) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@param speed? number
+---@return boolean
+function Game.LocomotionMoveToPoint(handle, x, y, z, speed) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return boolean
+function Game.PathFollowingStartMoveTo(handle, x, y, z) end
+
+---@param handle number
+---@return boolean
+function Game.PathFollowingStopMoveTo(handle) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return boolean
+function Game.MovementSetWaypoint(handle, x, y, z) end
+
+---@param handle number
+---@param speed number
+---@return boolean
+function Game.MovementSetWaypointSpeed(handle, speed) end
+
+---@param handle number
+---@param x number|table
+---@param y? number
+---@param z? number
+---@param opts? MoveActorOptions
+---@return boolean ok, string mode
+function Game.MoveActorTo(handle, x, y, z, opts) end
+
+---@param handle number
+---@param waypoints table[]
+---@param opts? PatrolOptions
+---@return table patrol
+function Game.StartPatrol(handle, waypoints, opts) end
+
+---@param handle number
+---@return boolean removed
+function Game.StopPatrol(handle) end
+
+---@return table[]
+function Game.ListPatrols() end
+
+--------------------------------------------------------------------------------
+-- Particles/VFX, Combat/EnvInfo/Splines & Event Director (src/api/36_events_director.lua)
+--------------------------------------------------------------------------------
+
+---@class WorldEventContext
+---@field public event table
+---@field public spawn fun(parameters: string, x?: number, y?: number, z?: number, heading?: number): any
+---@field public spawnParticle fun(effectName: string, x?: number, y?: number, z?: number): boolean, any
+---@field public complete fun(): boolean
+---@field public cleanup fun(): boolean
+
+---@class WorldEventDef
+---@field public name string Unique event name.
+---@field public pos number[]|{ x: number, y: number, z: number }
+---@field public triggerRadius? number Activation radius (default 20).
+---@field public cleanupDistance? number Auto-cleanup distance when leaving area (default 3x triggerRadius).
+---@field public cooldown? number Cooldown seconds after completion (default 60).
+---@field public enabled? boolean Default true.
+---@field public onStart? fun(ctx: WorldEventContext)
+---@field public onUpdate? fun(ctx: WorldEventContext, px: number, py: number, pz: number)
+---@field public onComplete? fun(ctx: WorldEventContext)
+---@field public onCleanup? fun(ctx: WorldEventContext, reason: string)
+
+---@param effectName string
+---@param x number|table
+---@param y? number
+---@param z? number
+---@return boolean ok, any handle
+function Game.SpawnParticle(effectName, x, y, z) end
+
+---@param effectName string
+---@param handle number
+---@return boolean ok, any handle
+function Game.SpawnParticleOnActor(effectName, handle) end
+
+---@param emitterHandle number
+---@return boolean
+function Game.DestroyParticle(emitterHandle) end
+
+---@param effectName string
+---@param ... any
+---@return boolean
+function Game.TriggerUIParticle(effectName, ...) end
+
+---@param handle number
+---@return boolean
+function Game.AddGlobalEnemy(handle) end
+
+---@param handle number
+---@return boolean
+function Game.RemoveGlobalEnemy(handle) end
+
+---@param teamId any
+---@param message string
+---@param ... any
+---@return boolean
+function Game.SendMessageToTeam(teamId, message, ...) end
+
+---@param handle number
+---@param groupName string
+---@return boolean
+function Game.AddActorToGroup(handle, groupName) end
+
+---@param originHandle number
+---@param groupName string
+---@param maxDist? number
+---@return any
+function Game.FindClosestMatchingActor(originHandle, groupName, maxDist) end
+
+---@param groupName string
+---@return any
+function Game.FindRandomActorInGroup(groupName) end
+
+---@param splineHandle number
+---@param distance number
+---@return number? x, number? y, number? z
+function Game.GetSplinePoint(splineHandle, distance) end
+
+---@param splineHandle number
+---@return string? name
+function Game.GetSplineName(splineHandle) end
+
+---@param def WorldEventDef
+---@return table event
+function Game.RegisterWorldEvent(def) end
+
+---@param name string
+---@return boolean removed
+function Game.UnregisterWorldEvent(name) end
+
+function Game.ClearWorldEvents() end
+
+---@return table[]
+function Game.ListWorldEvents() end
+
+---@param name string
+---@return boolean
+function Game.StartWorldEvent(name) end
+
+---@param name string
+---@return boolean
+function Game.CompleteWorldEvent(name) end
+
+---@param name string
+---@return boolean
+function Game.ResetWorldEvent(name) end

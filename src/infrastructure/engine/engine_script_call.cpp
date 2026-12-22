@@ -31,8 +31,11 @@ namespace {
         Slot*** values;
         std::uint8_t unused1[0x20 - 0x10];
         std::int32_t* top;
+        std::uint8_t unused2[0x34 - 0x24];
+        std::uint32_t ownerHandle;
     };
-    static_assert(offsetof(ScriptFrame, values) == 0x0C && offsetof(ScriptFrame, top) == 0x20);
+    static_assert(offsetof(ScriptFrame, values) == 0x0C && offsetof(ScriptFrame, top) == 0x20 &&
+                  offsetof(ScriptFrame, ownerHandle) == 0x34);
 
     using HandlerFn = void(__cdecl*)(ScriptFrame* frame);
 
@@ -59,7 +62,8 @@ std::uintptr_t EngineScriptCall::resolve(const std::string& name)
     return handler;
 }
 
-bool EngineScriptCall::call(const std::string& name, const std::vector<Value>& args, std::vector<Value>& results)
+bool EngineScriptCall::call(const std::string& name, const std::vector<Value>& args, std::vector<Value>& results,
+                            std::uint32_t ownerHandle)
 {
     results.clear();
     if (args.size() > kCapacity)
@@ -77,6 +81,7 @@ bool EngineScriptCall::call(const std::string& name, const std::vector<Value>& a
     ScriptFrame frame{};
     frame.values = &slotsRef;
     frame.top = &top;
+    frame.ownerHandle = ownerHandle;
 
     const auto fn = reinterpret_cast<HandlerFn>(handler);
     const bool completed = CrashHandler::runGuarded([&] { fn(&frame); }, "EngineScriptCall::call");

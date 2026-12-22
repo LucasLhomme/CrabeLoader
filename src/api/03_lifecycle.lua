@@ -90,10 +90,30 @@ function Crabe.Mod.dispatchInit()
     end
 end
 
--- Updates coroutine scheduler and triggers onUpdate on all active mods.
+-- Updates coroutine scheduler, core API ticks, and triggers onUpdate on all active mods.
 function Crabe.Mod.dispatchUpdate(dt)
     if Crabe.Scheduler and Crabe.Scheduler.update then
         Crabe.Scheduler.update(dt)
+    end
+    -- Core subsystems tick here instead of Game.onTick so mod hot-reload
+    -- (revokeAllMods) cannot permanently silence them.
+    if Crabe.Lights and type(Crabe.Lights._updateSkyBlend) == "function" then
+        pcall(Crabe.Lights._updateSkyBlend, dt)
+    end
+    if Crabe.Zones and type(Crabe.Zones._update) == "function" then
+        pcall(Crabe.Zones._update)
+    end
+    if Crabe.Navigation and type(Crabe.Navigation._update) == "function" then
+        pcall(Crabe.Navigation._update)
+    end
+    if Crabe.EventsDirector and type(Crabe.EventsDirector._update) == "function" then
+        pcall(Crabe.EventsDirector._update)
+    end
+    if Crabe.Crowd and type(Crabe.Crowd._update) == "function" then
+        pcall(Crabe.Crowd._update)
+    end
+    if Crabe.Traffic and type(Crabe.Traffic._update) == "function" then
+        pcall(Crabe.Traffic._update)
     end
     local mods = Crabe.Mod._registered
     for i = 1, #mods do
@@ -112,6 +132,12 @@ function Crabe.Mod.dispatchDraw()
         if type(mod.onDraw) == "function" then
             runLifecycleCallback(ownerOf(mod, i), "onDraw", mod.onDraw)
         end
+    end
+    if Crabe.Debug and type(Crabe.Debug.Draw) == "function" then
+        pcall(Crabe.Debug.Draw)
+    end
+    if Crabe.Zones and type(Crabe.Zones.DrawFade) == "function" then
+        pcall(Crabe.Zones.DrawFade)
     end
 end
 

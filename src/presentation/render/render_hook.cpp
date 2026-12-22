@@ -21,8 +21,10 @@
 
 #include <algorithm>
 #include "imgui/imgui_internal.h"
+#include "infrastructure/engine/engine_kinematics.hpp"
 #include "presentation/render/draw_buffer.hpp"
 #include "presentation/render/texture_cache.hpp"
+#include "presentation/render/world_renderer_3d.hpp"
 #include "application/loader/loader.hpp"
 #include "application/plugins/plugin_api.hpp"
 #include "domain/runtime/config.hpp"
@@ -293,6 +295,10 @@ void RenderHook::uninitialize()
     _hookD3D11CreateDeviceAndSwapChain.remove();
 
     DrawBuffer::setImageResolver(nullptr);
+    DrawBuffer::setViewProjResolver(nullptr);
+    DrawBuffer::setWorldLineSink(nullptr);
+    WorldRenderer3D::setViewProjResolver(nullptr);
+    WorldRenderer3D::get().detach();
     TextureCache::get().release();
 
     if (_backendInitialized) {
@@ -741,6 +747,13 @@ void RenderHook::ensureBackendInit(IDXGISwapChain* swapChain)
     ImGui_ImplDX11_Init(_device, _context);
     TextureCache::get().attach(_device);
     DrawBuffer::setImageResolver(&TextureCache::resolveForDrawBuffer);
+    DrawBuffer::setViewProjResolver([](int playerId, crabe::presentation::ViewProjMatrix& outMatrix) -> bool {
+        const auto vp = crabe::infrastructure::EngineKinematics::get().cameraViewProj(playerId);
+        if (!vp)
+            return false;
+        outMatrix = *vp;
+        return true;
+    });
 
     ImGui::GetIO().ConfigFlags |= ImGuiConfigFlags_NoMouseCursorChange;
     ImGui::GetIO().ConfigInputTrickleEventQueue = false;
@@ -749,6 +762,33 @@ void RenderHook::ensureBackendInit(IDXGISwapChain* swapChain)
         SetWindowLongPtrW(_hwnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&RenderHook::hkWndProc)));
 
     createRenderTarget(swapChain);
+
+    WorldRenderer3D::setViewProjResolver([](int playerId, crabe::presentation::WorldViewProjMatrix& outMatrix) -> bool {
+        const auto vp = crabe::infrastructure::EngineKinematics::get().cameraViewProj(playerId);
+        if (!vp)
+            return false;
+        outMatrix = *vp;
+        return true;
+    });
+    if (WorldRenderer3D::get().attach(_device, _context, _backBufferWidth, _backBufferHeight)) {
+        DrawBuffer::setWorldLineSink([](const std::vector<crabe::presentation::WorldLineSegment>& segments) -> bool {
+            std::vector<crabe::presentation::WorldLineSegment3D> converted;
+            converted.reserve(segments.size());
+            for (const auto& s : segments) {
+                const float r = static_cast<float>((s.color >> 0) & 0xFFu) / 255.0f;
+                const float g = static_cast<float>((s.color >> 8) & 0xFFu) / 255.0f;
+                const float b = static_cast<float>((s.color >> 16) & 0xFFu) / 255.0f;
+                const float a = static_cast<float>((s.color >> 24) & 0xFFu) / 255.0f;
+                converted.push_back(crabe::presentation::WorldLineSegment3D{
+                    crabe::presentation::WorldVertex3D{ s.x1, s.y1, s.z1, r, g, b, a },
+                    crabe::presentation::WorldVertex3D{ s.x2, s.y2, s.z2, r, g, b, a },
+                    s.playerId
+                });
+            }
+            WorldRenderer3D::get().submitLines(std::move(converted));
+            return WorldRenderer3D::get().isScenePassActive();
+        });
+    }
 
     _backendInitialized = true;
     crabe::shared::Logger::getInstance().debug("RenderHook: ImGui DX11/Win32 initialized (hwnd 0x{:X}).",
@@ -1001,6 +1041,7 @@ HRESULT __stdcall RenderHook::hkPresent(IDXGISwapChain* swapChain, UINT syncInte
             if (self._menuOpen)
                 self._overlay.renderOverlay();
 
+            crabe::presentation::WorldRenderer3D::get().onPresent();
             crabe::infrastructure::CrashHandler::runGuarded([]() {
                 crabe::presentation::DrawBuffer::get().replay();
             }, "RenderHook::replayDrawBuffer");
@@ -1083,6 +1124,7 @@ HRESULT __stdcall RenderHook::hkResizeBuffers(IDXGISwapChain* swapChain, UINT bu
 
     if (SUCCEEDED(hr) && self._backendInitialized && self._device) {
         self.createRenderTarget(swapChain);
+        WorldRenderer3D::get().onResize(self._backBufferWidth, self._backBufferHeight);
     }
     return hr;
 }

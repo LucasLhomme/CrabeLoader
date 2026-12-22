@@ -36,6 +36,13 @@ bool recordAndRead(DrawCommand command, WidgetResult& out)
     return DrawBuffer::get().tryResult(id, out);
 }
 
+// Records a one-shot clickable widget and consumes its true flag on the first read.
+bool recordAndConsumeFlag(DrawCommand command, WidgetResult& out)
+{
+    std::uint32_t id = DrawBuffer::get().record(std::move(command));
+    return DrawBuffer::get().tryConsumeFlag(id, out);
+}
+
 // Records `command` without reading any state back.
 void recordOnly(DrawCommand command)
 {
@@ -133,7 +140,7 @@ int __cdecl luaSelectable(void* L)
     command.i0 = static_cast<int>(lua.argToNumber(L, 3, 0.0));
 
     WidgetResult result;
-    recordAndRead(std::move(command), result);
+    recordAndConsumeFlag(std::move(command), result);
     lua.pushBoolean(L, result.flag);
     return 1;
 }
@@ -160,7 +167,7 @@ int __cdecl luaButton(void* L)
     command.f1 = static_cast<float>(lua.argToNumber(L, 3, 0.0));
 
     WidgetResult result;
-    recordAndRead(std::move(command), result);
+    recordAndConsumeFlag(std::move(command), result);
     lua.pushBoolean(L, result.flag);
     return 1;
 }
@@ -393,7 +400,7 @@ int __cdecl luaIsItemClicked(void* L)
     command.i0 = static_cast<int>(lua.argToNumber(L, 1, 0.0));
 
     WidgetResult result;
-    recordAndRead(std::move(command), result);
+    recordAndConsumeFlag(std::move(command), result);
     lua.pushBoolean(L, result.flag);
     return 1;
 }
@@ -525,6 +532,82 @@ int __cdecl luaDrawImage(void* L)
     return 0;
 }
 
+// DrawLine3D(x1, y1, z1, x2, y2, z2, color [, thickness [, playerId]]):
+// projected inside Present using the active camera ViewProjection matrix.
+int __cdecl luaDrawLine3D(void* L)
+{
+    DrawCommand command;
+    command.op = DrawOp::ShapeLine3D;
+    command.f0 = argFloat(L, 1);
+    command.f1 = argFloat(L, 2);
+    command.f2 = argFloat(L, 3);
+    command.f3 = argFloat(L, 4);
+    command.f4 = argFloat(L, 5);
+    command.f5 = argFloat(L, 6);
+    command.c0 = argColor(L, 7);
+    command.f6 = argFloat(L, 8, 1.5);
+    command.i0 = static_cast<int>(argFloat(L, 9, 0.0));
+    recordOnly(std::move(command));
+    return 0;
+}
+
+// DrawMarker3D(x, y, z, label, color [, size [, font [, shadow [, playerId]]]]):
+// world-space crosshair + pill-backed label projected inside Present.
+int __cdecl luaDrawMarker3D(void* L)
+{
+    crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+    DrawCommand command;
+    command.op = DrawOp::ShapeMarker3D;
+    command.f0 = argFloat(L, 1);
+    command.f1 = argFloat(L, 2);
+    command.f2 = argFloat(L, 3);
+    command.text = argText(L, 4);
+    command.c0 = argColor(L, 5);
+    command.f3 = argFloat(L, 6, 16.0);
+    command.i1 = static_cast<int>(argFloat(L, 7, 1.0));
+    command.c1 = lua.getTop(L) >= 8 ? argColor(L, 8) : 0xEE000000u;
+    command.i0 = static_cast<int>(argFloat(L, 9, 0.0));
+    recordOnly(std::move(command));
+    return 0;
+}
+
+// DrawSphere3D(cx, cy, cz, radius, color [, segments [, label [, thickness [, playerId]]]]).
+int __cdecl luaDrawSphere3D(void* L)
+{
+    DrawCommand command;
+    command.op = DrawOp::ShapeSphere3D;
+    command.f0 = argFloat(L, 1);
+    command.f1 = argFloat(L, 2);
+    command.f2 = argFloat(L, 3);
+    command.f3 = argFloat(L, 4, 1.0);
+    command.c0 = argColor(L, 5);
+    command.i1 = static_cast<int>(argFloat(L, 6, 16.0));
+    command.text = argText(L, 7);
+    command.f4 = argFloat(L, 8, 1.2);
+    command.i0 = static_cast<int>(argFloat(L, 9, 0.0));
+    recordOnly(std::move(command));
+    return 0;
+}
+
+// DrawBox3D(cx, cy, cz, hx, hy, hz, color [, label [, thickness [, playerId]]]).
+int __cdecl luaDrawBox3D(void* L)
+{
+    DrawCommand command;
+    command.op = DrawOp::ShapeBox3D;
+    command.f0 = argFloat(L, 1);
+    command.f1 = argFloat(L, 2);
+    command.f2 = argFloat(L, 3);
+    command.f3 = argFloat(L, 4);
+    command.f4 = argFloat(L, 5);
+    command.f5 = argFloat(L, 6);
+    command.c0 = argColor(L, 7);
+    command.text = argText(L, 8);
+    command.f6 = argFloat(L, 9, 1.2);
+    command.i0 = static_cast<int>(argFloat(L, 10, 0.0));
+    recordOnly(std::move(command));
+    return 0;
+}
+
 // Pushes the width and height the render thread saw last frame (0, 0 before it ran).
 int __cdecl luaGetDisplaySize(void* L)
 {
@@ -585,6 +668,10 @@ void ImGuiBindings::registerBindings(void* L)
         { "DrawCircle", &luaDrawCircle },
         { "DrawText", &luaDrawText },
         { "DrawImage", &luaDrawImage },
+        { "DrawLine3D", &luaDrawLine3D },
+        { "DrawMarker3D", &luaDrawMarker3D },
+        { "DrawSphere3D", &luaDrawSphere3D },
+        { "DrawBox3D", &luaDrawBox3D },
         { "GetDisplaySize", &luaGetDisplaySize }
     };
 

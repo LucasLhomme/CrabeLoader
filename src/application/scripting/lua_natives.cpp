@@ -23,6 +23,7 @@
 
 #include "shared/build_info.hpp"
 #include "shared/version.hpp"
+#include "presentation/render/draw_buffer.hpp"
 #include "presentation/render/imgui_bindings.hpp"
 #include "presentation/input/dinput_hook.hpp"
 #include "presentation/input/input_hook.hpp"
@@ -40,6 +41,7 @@
 #include "infrastructure/engine/engine_actors.hpp"
 #include "infrastructure/engine/engine_avatar.hpp"
 #include "infrastructure/engine/engine_kinematics.hpp"
+#include "infrastructure/engine/engine_lights.hpp"
 #include "infrastructure/engine/engine_script_call.hpp"
 #include "infrastructure/engine/engine_sky.hpp"
 #include "infrastructure/hooking/message_hook.hpp"
@@ -187,6 +189,96 @@ namespace {
         return 1;
     }
 
+    // Crabe._skyGetRealmCrc(realmName) -> numeric CRC of the sky realm, or nil.
+    int __cdecl nativeSkyGetRealmCrc(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        if (!lua.hasReturnSupport()) return 0;
+
+        const char* raw = lua.argToString(L, 1);
+        const auto crc = crabe::infrastructure::EngineSky::get().getRealmCrc(raw ? raw : "");
+        if (!crc) return 0;
+
+        lua.pushNumber(L, static_cast<double>(*crc));
+        return 1;
+    }
+
+    // Crabe._skySetBlendAmount(crc, amount, clampMax) -> true when applied.
+    int __cdecl nativeSkySetBlendAmount(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        const auto crc = static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0));
+        const auto amount = static_cast<float>(lua.argToNumber(L, 2, 0.0));
+        const auto clampMax = static_cast<float>(lua.argToNumber(L, 3, 1.0));
+        const bool ok = crabe::infrastructure::EngineSky::get().setBlendAmount(crc, amount, clampMax);
+        if (!lua.hasReturnSupport()) return 0;
+
+        lua.pushBoolean(L, ok);
+        return 1;
+    }
+
+    // Crabe._lightSetIntensity(nodeName, intensity) -> true when updated.
+    int __cdecl nativeLightSetIntensity(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        const char* raw = lua.argToString(L, 1);
+        const auto intensity = static_cast<float>(lua.argToNumber(L, 2, 0.0));
+        const bool ok = crabe::infrastructure::EngineLights::get().setIntensity(raw ? raw : "", intensity);
+        if (!lua.hasReturnSupport()) return 0;
+
+        lua.pushBoolean(L, ok);
+        return 1;
+    }
+
+    // Crabe._lightSetColor(nodeName, r, g, b, isLinear) -> true when updated.
+    int __cdecl nativeLightSetColor(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        const char* raw = lua.argToString(L, 1);
+        const auto r = static_cast<float>(lua.argToNumber(L, 2, 1.0));
+        const auto g = static_cast<float>(lua.argToNumber(L, 3, 1.0));
+        const auto b = static_cast<float>(lua.argToNumber(L, 4, 1.0));
+        const bool isLinear = lua.argToBoolean(L, 5, false);
+        const bool ok = crabe::infrastructure::EngineLights::get().setColor(raw ? raw : "", r, g, b, isLinear);
+        if (!lua.hasReturnSupport()) return 0;
+
+        lua.pushBoolean(L, ok);
+        return 1;
+    }
+
+    // Crabe._lightSetFalloffRadius(nodeName, radius) -> true when updated.
+    int __cdecl nativeLightSetFalloffRadius(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        const char* raw = lua.argToString(L, 1);
+        const auto radius = static_cast<float>(lua.argToNumber(L, 2, 0.0));
+        const bool ok = crabe::infrastructure::EngineLights::get().setFalloffRadius(raw ? raw : "", radius);
+        if (!lua.hasReturnSupport()) return 0;
+
+        lua.pushBoolean(L, ok);
+        return 1;
+    }
+
+    // Crabe._lightGetInfo(nodeName, asLinear) -> intensity, r, g, b, falloff, vtableRva, or nil.
+    int __cdecl nativeLightGetInfo(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        if (!lua.hasReturnSupport()) return 0;
+
+        const char* raw = lua.argToString(L, 1);
+        const bool asLinear = lua.argToBoolean(L, 2, false);
+        const auto info = crabe::infrastructure::EngineLights::get().getLightInfo(raw ? raw : "", asLinear);
+        if (!info) return 0;
+
+        lua.pushNumber(L, static_cast<double>(info->intensity));
+        lua.pushNumber(L, static_cast<double>(info->r));
+        lua.pushNumber(L, static_cast<double>(info->g));
+        lua.pushNumber(L, static_cast<double>(info->b));
+        lua.pushNumber(L, static_cast<double>(info->falloffRadius));
+        lua.pushNumber(L, static_cast<double>(info->vtableRva));
+        return 6;
+    }
+
     // Crabe._engineFreeCameraActive(playerId) -> true/false (is that player's current
     // camera the free camera), or nil when the player has no camera scene.
     int __cdecl nativeEngineFreeCameraActive(void* L)
@@ -227,6 +319,39 @@ namespace {
         lua.pushNumber(L, (*eye)[1]);
         lua.pushNumber(L, (*eye)[2]);
         return 3;
+    }
+
+    // Crabe._worldToScreen(x, y, z, width, height, playerId) -> sx, sy, visible, depth, or nil.
+    int __cdecl nativeWorldToScreen(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        if (!lua.hasReturnSupport()) return 0;
+
+        const crabe::infrastructure::EngineKinematics::Position world{
+            static_cast<float>(lua.argToNumber(L, 1, 0.0)),
+            static_cast<float>(lua.argToNumber(L, 2, 0.0)),
+            static_cast<float>(lua.argToNumber(L, 3, 0.0)),
+        };
+        const auto width = static_cast<float>(lua.argToNumber(L, 4, 1.0));
+        const auto height = static_cast<float>(lua.argToNumber(L, 5, 1.0));
+        const int playerId = static_cast<int>(lua.argToNumber(L, 6, 0.0));
+
+        float displayWidth = 0.0f;
+        float displayHeight = 0.0f;
+        crabe::presentation::DrawBuffer::get().displaySize(displayWidth, displayHeight);
+        const float aspectX = (displayWidth > 0.0f && displayHeight > 0.0f)
+            ? (displayHeight / displayWidth)
+            : ((width > 0.0f && height > 0.0f) ? (height / width) : 1.0f);
+
+        const auto projected =
+            crabe::infrastructure::EngineKinematics::get().worldToScreen(world, width, height, playerId, aspectX);
+        if (!projected) return 0;
+
+        lua.pushNumber(L, static_cast<double>(projected->x));
+        lua.pushNumber(L, static_cast<double>(projected->y));
+        lua.pushBoolean(L, projected->visible);
+        lua.pushNumber(L, static_cast<double>(projected->depth));
+        return 4;
     }
 
     // Crabe._actorPosition(actorHandle) -> x, y, z of that actor, or nothing when the
@@ -297,6 +422,19 @@ namespace {
         if (!result) return 0;
 
         lua.pushBoolean(L, *result);
+        return 1;
+    }
+
+    // Crabe._actorDismount(actorHandle) -> bool. Force-dismounts an AiAvatarDriver actor
+    // from its current vehicle/mount (clears LockedToMount + triggers ForceDismountHash 0x5D6).
+    int __cdecl nativeActorDismount(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        const auto handle = static_cast<std::uint32_t>(lua.argToNumber(L, 1, 0.0));
+        const bool ok = crabe::infrastructure::EngineActors::get().dismountActor(handle);
+        if (!lua.hasReturnSupport()) return 0;
+
+        lua.pushBoolean(L, ok);
         return 1;
     }
 
@@ -1014,19 +1152,16 @@ namespace {
     }
 
 
-    // Crabe._callNative(name, ...) -> ok, results... : calls a Script VM native with the Lua arguments.
-    // Integral numbers go as script ints (handles stay exact), other numbers as floats, strings as strings,
-    // booleans and nil as 0/1. Results come back in push order: ints, floats and handles as numbers, strings as strings.
-    int __cdecl nativeCallNative(void* L)
+    int invokeScriptNative(void* L, int nameIndex, std::uint32_t ownerHandle)
     {
         crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
         using crabe::infrastructure::EngineScriptCall;
-        const char* name = lua.argToString(L, 1);
+        const char* name = lua.argToString(L, nameIndex);
         if (!name || !lua.hasReturnSupport()) return 0;
 
         std::vector<EngineScriptCall::Value> args;
         const int top = lua.getTop(L);
-        for (int i = 2; i <= top; ++i) {
+        for (int i = nameIndex + 1; i <= top; ++i) {
             EngineScriptCall::Value value;
             if (lua.isNumber(L, i)) {
                 const double number = lua.argToNumber(L, i);
@@ -1050,7 +1185,7 @@ namespace {
         }
 
         std::vector<EngineScriptCall::Value> results;
-        const bool ok = EngineScriptCall::get().call(name, args, results);
+        const bool ok = EngineScriptCall::get().call(name, args, results, ownerHandle);
         lua.pushBoolean(L, ok);
         for (const EngineScriptCall::Value& value : results) {
             switch (value.type) {
@@ -1078,6 +1213,22 @@ namespace {
         }
         return 1 + static_cast<int>(results.size());
     }
+
+    // Crabe._callNative(name, ...) -> ok, results...
+    int __cdecl nativeCallNative(void* L)
+    {
+        return invokeScriptNative(L, 1, 0);
+    }
+
+    // Crabe._callNativeForActor(ownerHandle, name, ...) -> ok, results...
+    // Sets ScriptFrame+0x34 to ownerHandle before calling actor-scoped Script VM natives.
+    int __cdecl nativeCallNativeForActor(void* L)
+    {
+        crabe::infrastructure::LuaCall& lua = crabe::infrastructure::LuaCall::get();
+        const double raw = lua.argToNumber(L, 1, 0.0);
+        const auto ownerHandle = static_cast<std::uint32_t>(static_cast<std::int64_t>(raw));
+        return invokeScriptNative(L, 2, ownerHandle);
+    }
 } // namespace
 
 // Registers all Crabe native C functions into the game Lua state.
@@ -1099,15 +1250,24 @@ bool crabe::lua_runtime::registerNatives(void* L)
         { "_moduleBase",            &nativeModuleBase },
         { "_engineFreeCamera",      &nativeEngineFreeCamera },
         { "_loadSkyDome",           &nativeLoadSkyDome },
+        { "_skyGetRealmCrc",        &nativeSkyGetRealmCrc },
+        { "_skySetBlendAmount",     &nativeSkySetBlendAmount },
+        { "_lightSetIntensity",     &nativeLightSetIntensity },
+        { "_lightSetColor",         &nativeLightSetColor },
+        { "_lightSetFalloffRadius", &nativeLightSetFalloffRadius },
+        { "_lightGetInfo",          &nativeLightGetInfo },
         { "_callNative",            &nativeCallNative },
+        { "_callNativeForActor",    &nativeCallNativeForActor },
         { "_engineFreeCameraActive", &nativeEngineFreeCameraActive },
         { "_engineSceneGeneration", &nativeEngineSceneGeneration },
         { "_cameraEye",             &nativeCameraEye },
+        { "_worldToScreen",         &nativeWorldToScreen },
         { "_actorPlace",            &nativeActorPlace },
         { "_actorPosition",         &nativeActorPosition },
         { "_actorCreate",           &nativeActorCreate },
         { "_actorSetState",         &nativeActorSetState },
         { "_actorTestState",        &nativeActorTestState },
+        { "_actorDismount",         &nativeActorDismount },
         { "_avatarSetLevel",        &nativeAvatarSetLevel },
         { "_actorSetSpeedScale",    &nativeActorSetSpeedScale },
         { "_actorSpeedScale",       &nativeActorSpeedScale },

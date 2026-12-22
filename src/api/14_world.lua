@@ -56,6 +56,27 @@ function Game.CreateActor(parameters, x, y, z, heading)
     return Crabe._actorCreate(parameters, x, y, z, heading or 0)
 end
 
+-- Kills/removes an actor via the Kill Script VM native.
+-- Default damageType=15 bypasses invincibility, health checks, and death drops.
+function Game.KillActor(handle, damageType)
+    if type(handle) ~= "number" or handle == 0 then
+        return false
+    end
+    if type(Crabe._callNative) ~= "function" then
+        return false
+    end
+    if type(Crabe._actorPosition) == "function" then
+        local okP, ax = pcall(Crabe._actorPosition, handle)
+        if not okP or ax == nil then
+            return false
+        end
+    end
+    local dt = damageType == nil and 15 or math.floor(tonumber(damageType) or 15)
+    if dt < 0 then dt = 0 elseif dt > 15 then dt = 15 end
+    local ok, res = pcall(Crabe._callNative, "Kill", handle, dt)
+    return ok and res == true
+end
+
 -- Sets or clears a named ActorState bit on an actor.
 function Game.SetActorState(handle, state, on)
     if type(Crabe._actorSetState) ~= "function" then

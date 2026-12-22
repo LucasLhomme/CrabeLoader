@@ -36,8 +36,10 @@ public:
     static EngineScriptCall& get();
 
     // Calls the native registered under name with args pushed in order, and fills results in push order.
+    // When ownerHandle is non-zero, populates ScriptFrame+0x34 for actor-scoped natives (UseNavMesh_*, MoveToPoint, particles).
     // Returns false when no native has that name, the call faulted or the frame overflowed. Script thread only.
-    [[nodiscard]] bool call(const std::string& name, const std::vector<Value>& args, std::vector<Value>& results);
+    [[nodiscard]] bool call(const std::string& name, const std::vector<Value>& args, std::vector<Value>& results,
+                            std::uint32_t ownerHandle = 0);
 
 private:
     EngineScriptCall() = default;

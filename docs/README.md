@@ -16,6 +16,7 @@ A dedicated suite of structured guides in plain English explaining every modding
 * **[Character & Figurine Guide](guides/characters.md)** — The 5-stage actor resolution pipeline (`SKU -> AvatarData -> Name -> ActorList -> DNA`), adding cosmetic variants (`addCharacter`), exposing standalone unreleased heroes (`exposeCharacter`, e.g. Mace Windu, Thanos), and SKU numbering ranges.
 * **[Wwise Audio Guide](guides/audio_wwise.md)** — Wwise `.bnk` / `.wem` layout on PC 1.03, supported codecs (PCM `0xFFFE`, ADPCM `0x0002`, Vorbis `0xFFFF`), the 48 MiB audio pool ceiling, and the custom music seek-starvation pitfall.
 * **[Native `.asi` Plugins](guides/asi_plugins.md)** — Where native 32-bit `.asi` plugins load from and when, `[plugins]` in `crabe.toml`, `Crabe.Plugins`, and the C plugin API (`include/sdk/crabe_plugin.h`) for logging, hooks, Lua and values shared with mods.
+* **[World Map Tools Guide](guides/world_map_tools.md)** — World lights & sky blending, zone triggers & transitions, NavMesh & patrols, particles/VFX, dynamic world events, and the in-game `Crabe.Debug` overlay.
 * **[Guides Overview](guides/README.md)** — Summary index of all modding guides.
 
 ### 2. Getting Started

@@ -168,6 +168,38 @@ function Camera.GetPosition(playerId)
     return Crabe._cameraEye(Crabe.hostPlayer(playerId))
 end
 
+-- Projects a 3D world point to normalized viewport coordinates (u, v in [0..1]).
+-- Returns u, v, visible, depth, or nil when no camera is available.
+function Camera.WorldToScreenNormalized(x, y, z, playerId)
+    if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+        error("Crabe.Camera.WorldToScreenNormalized: expected x, y, z as numbers", 2)
+    end
+    if type(Crabe._worldToScreen) ~= "function" then
+        error("Crabe.Camera.WorldToScreenNormalized: this loader has no world-to-screen native", 2)
+    end
+    return Crabe._worldToScreen(x, y, z, 1.0, 1.0, Crabe.hostPlayer(playerId))
+end
+
+-- Projects a 3D world point to pixel screen coordinates using Crabe.ImGui.GetDisplaySize().
+-- Returns sx, sy, visible, depth, or nil when no camera is available.
+function Camera.WorldToScreen(x, y, z, playerId)
+    if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
+        error("Crabe.Camera.WorldToScreen: expected x, y, z as numbers", 2)
+    end
+    if type(Crabe._worldToScreen) ~= "function" then
+        error("Crabe.Camera.WorldToScreen: this loader has no world-to-screen native", 2)
+    end
+    local width, height = 1.0, 1.0
+    local imgui = Crabe.ImGui
+    if type(imgui) == "table" and type(imgui.GetDisplaySize) == "function" then
+        local dw, dh = imgui.GetDisplaySize()
+        if type(dw) == "number" and type(dh) == "number" and dw > 0 and dh > 0 then
+            width, height = dw, dh
+        end
+    end
+    return Crabe._worldToScreen(x, y, z, width, height, Crabe.hostPlayer(playerId))
+end
+
 -- Teleports player avatar to current camera position.
 function Camera.MovePlayerToCamera(playerId)
     playerId = Crabe.hostPlayer(playerId)
