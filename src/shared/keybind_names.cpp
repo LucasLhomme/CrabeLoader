@@ -3,7 +3,7 @@
 ** File description:
 ** Maps a config key name to a Win32 virtual-key code, case-insensitively.
 ** Covers the keys an overlay toggle is realistically bound to, not a full keyboard layout.
-** Chooses no fallback for an unknown name; src/application/loader.cpp does that and warns.
+** Chooses no fallback for an unknown name; src/application/loader/loader.cpp does that and warns.
 **
 ** Authors: @LucasLhomme
 */

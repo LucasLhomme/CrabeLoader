@@ -201,4 +201,88 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "core API subsystems keep ticking after mod reload",
+    function(state)
+        local Crabe, Game = state.Crabe, state.Game
+        state._G = state
+
+        local px, py, pz = 100, 0, 0
+        local nextHandle = 500
+        local positions = {}
+        local blendWeights = {}
+        local now = 0.0
+        local zoneEntered = 0
+        local eventStarted = 0
+        local patrolDispatched = 0
+
+        state.os = { clock = function() return now end }
+        state.Game.GetAvatarHandle = function() return 1 end
+        state.Crabe._actorPosition = function(h)
+            if h == 1 then return px, py, pz end
+            local p = positions[h]
+            if not p then return nil end
+            return p[1], p[2], p[3]
+        end
+        state.Crabe._actorCreate = function(_, x, y, z)
+            nextHandle = nextHandle + 1
+            positions[nextHandle] = { x, y, z }
+            return nextHandle
+        end
+        state.Crabe._actorPlace = function(h, x, y, z)
+            positions[h] = { x, y, z }
+            return true
+        end
+        state.Crabe._skyGetRealmCrc = function() return 42 end
+        state.Crabe._skySetBlendAmount = function(_, w)
+            blendWeights[#blendWeights + 1] = w
+            return true
+        end
+        state.Crabe._callNative = function(name)
+            if name == "MoveToPoint" then patrolDispatched = patrolDispatched + 1 end
+            return true
+        end
+
+        -- Register all 5 subsystems while owned by a mod that reload() revokes.
+        Crabe.Registry.setCurrentOwner("modWorld")
+        Game.AddZoneTrigger({
+            name = "ReloadZone",
+            pos = { 0, 0, 0 },
+            radius = 5.0,
+            onEnter = function() zoneEntered = zoneEntered + 1 end,
+        })
+        Game.RegisterWorldEvent({
+            name = "ReloadEvent",
+            pos = { 0, 0, 0 },
+            triggerRadius = 5.0,
+            onStart = function() eventStarted = eventStarted + 1 end,
+        })
+        Game.StartPatrol(900, { { 1, 0, 0 }, { 5, 0, 0 } }, { useNavMesh = false })
+        positions[900] = { 0, 0, 0 }
+        Game.RegisterCrowdGroup({
+            name = "ReloadCrowd",
+            model = "civilian_a",
+            waypoints = { { 0, 0, 0 }, { 10, 0, 0 } },
+            count = 2,
+            maxActive = 2,
+            updatesPerTick = 2,
+        })
+        Game.BlendToSky("tbx_basic_skydome", 1.0, { from = 0.0, target = 1.0 })
+        Crabe.Registry.setCurrentOwner(nil)
+
+        Crabe.Mod.reload()
+
+        -- Move player into zone/event and advance time across the blend.
+        px, py, pz = 0, 0, 0
+        now = 0.5
+        Game._runTicks(0.5)
+
+        assertEquals(zoneEntered, 1, "Zones kept ticking after reload")
+        assertEquals(eventStarted, 1, "EventsDirector kept ticking after reload")
+        assertTrue(patrolDispatched >= 1, "Navigation kept ticking after reload")
+        assertEquals(Game.GetCrowdStats().active, 2, "Crowd kept ticking after reload")
+        assertTrue(blendWeights[#blendWeights] > 0.4, "Sky blend kept ticking after reload")
+    end,
+}
+
 return suite

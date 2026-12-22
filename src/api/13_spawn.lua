@@ -16,11 +16,16 @@ local CATALOG_PATHS = {
     "spawn_catalog.lua",
 }
 
-local function requireName(value, caller, what)
-    if type(value) ~= "string" or value == "" then
-        error(caller .. ": " .. what .. " must be a non-empty string", 3)
+local requireName = Crabe._util.requireName
+
+local function resolveItemRro(invName, playerId, caller)
+    requireName(invName, caller, "invName")
+    playerId = Crabe.hostPlayer(playerId)
+    local rro = Game.ResolveItemFile(invName, playerId)
+    if not rro then
+        error(caller .. ": no rrofile for '" .. invName .. "'", 3)
     end
-    return value
+    return rro, playerId
 end
 
 -- Helper to place an object ghost in editor object mode.
@@ -71,14 +76,8 @@ end
 
 -- Spawns an inventory item multiple times in one editor session.
 function Game.SpawnItemMany(invName, count, playerId)
-    requireName(invName, "Game.SpawnItemMany", "invName")
-    playerId = Crabe.hostPlayer(playerId)
-
-    local rro = Game.ResolveItemFile(invName, playerId)
-    if not rro then
-        error("Game.SpawnItemMany: no rrofile for '" .. invName .. "'", 2)
-    end
-    return Game.SpawnByFile(rro, count or 1, playerId)
+    local rro, resolvedPlayer = resolveItemRro(invName, playerId, "Game.SpawnItemMany")
+    return Game.SpawnByFile(rro, count or 1, resolvedPlayer)
 end
 
 -- Spawns an inventory item at an absolute world position.
@@ -87,15 +86,10 @@ function Game.SpawnItemAt(invName, x, y, z, playerId)
     if type(x) ~= "number" or type(y) ~= "number" or type(z) ~= "number" then
         error("Game.SpawnItemAt: x, y and z must be numbers", 2)
     end
-    playerId = Crabe.hostPlayer(playerId)
-
-    local rro = Game.ResolveItemFile(invName, playerId)
-    if not rro then
-        error("Game.SpawnItemAt: no rrofile for '" .. invName .. "'", 2)
-    end
+    local rro, resolvedPlayer = resolveItemRro(invName, playerId, "Game.SpawnItemAt")
     Crabe.native("Place_CreateGhostAtLocation", "Game.SpawnItemAt")
 
-    local placed, err = runPlacement(playerId, 1, x, y, z, rro)
+    local placed, err = runPlacement(resolvedPlayer, 1, x, y, z, rro)
     if err then error("Game.SpawnItemAt: " .. tostring(err), 2) end
     return placed
 end
@@ -221,34 +215,30 @@ function Game.ListVehicles(playerId, meta)
     return out
 end
 
--- Returns true if the vehicle item can currently be summoned.
-function Game.CanSummonVehicle(invName, summonTag, playerId, meta)
-    requireName(invName, "Game.CanSummonVehicle", "invName")
-
+local function resolveSummonTag(invName, summonTag, playerId, meta, caller, suffix)
+    requireName(invName, caller, "invName")
     if not summonTag then
         local row = Game.GetInventoryEntry(invName, playerId, meta)
         summonTag = row and row.summonTag
     end
     if not summonTag then
-        error("Game.CanSummonVehicle: '" .. invName .. "' has no summonTag", 2)
+        error(caller .. ": '" .. invName .. "' has no summonTag" .. (suffix or ""), 3)
     end
-    return Crabe.native("Place_CanSummonVehicle", "Game.CanSummonVehicle")(invName, summonTag)
+    return summonTag
+end
+
+-- Returns true if the vehicle item can currently be summoned.
+function Game.CanSummonVehicle(invName, summonTag, playerId, meta)
+    local tag = resolveSummonTag(invName, summonTag, playerId, meta, "Game.CanSummonVehicle")
+    return Crabe.native("Place_CanSummonVehicle", "Game.CanSummonVehicle")(invName, tag)
 end
 
 -- Summons a rideable vehicle using engine summon native.
 function Game.SummonVehicle(invName, summonTag, playerId, meta)
-    requireName(invName, "Game.SummonVehicle", "invName")
     playerId = Crabe.hostPlayer(playerId)
-
-    if not summonTag then
-        local row = Game.GetInventoryEntry(invName, playerId, meta)
-        summonTag = row and row.summonTag
-    end
-    if not summonTag then
-        error("Game.SummonVehicle: '" .. invName .. "' has no summonTag; "
-              .. "it is a placeable prop, use Game.SpawnItemMany", 2)
-    end
-    return Crabe.native("Place_SummonVehicle", "Game.SummonVehicle")(playerId, invName, summonTag)
+    local tag = resolveSummonTag(invName, summonTag, playerId, meta, "Game.SummonVehicle",
+        "; it is a placeable prop, use Game.SpawnItemMany")
+    return Crabe.native("Place_SummonVehicle", "Game.SummonVehicle")(playerId, invName, tag)
 end
 
 Game._spawnCatalog = Game._spawnCatalog or nil
@@ -324,26 +314,14 @@ end
 
 -- Returns true if limit manager allows placing one more item.
 function Game.CanPlaceItem(invName, playerId)
-    requireName(invName, "Game.CanPlaceItem", "invName")
-    playerId = Crabe.hostPlayer(playerId)
-
-    local rro = Game.ResolveItemFile(invName, playerId)
-    if not rro then
-        error("Game.CanPlaceItem: no rrofile for '" .. invName .. "'", 2)
-    end
-    return Crabe.native("Place_LimitManagerCanPlace", "Game.CanPlaceItem")(playerId, rro)
+    local rro, resolvedPlayer = resolveItemRro(invName, playerId, "Game.CanPlaceItem")
+    return Crabe.native("Place_LimitManagerCanPlace", "Game.CanPlaceItem")(resolvedPlayer, rro)
 end
 
 -- Returns placement budget cost value for the item.
 function Game.GetPlacementValue(invName, playerId)
-    requireName(invName, "Game.GetPlacementValue", "invName")
-    playerId = Crabe.hostPlayer(playerId)
-
-    local rro = Game.ResolveItemFile(invName, playerId)
-    if not rro then
-        error("Game.GetPlacementValue: no rrofile for '" .. invName .. "'", 2)
-    end
-    return Crabe.native("Place_LimitManagerTotalValue", "Game.GetPlacementValue")(playerId, rro)
+    local rro, resolvedPlayer = resolveItemRro(invName, playerId, "Game.GetPlacementValue")
+    return Crabe.native("Place_LimitManagerTotalValue", "Game.GetPlacementValue")(resolvedPlayer, rro)
 end
 
 -- Returns the total count of placed objects in the world.

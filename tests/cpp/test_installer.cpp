@@ -11,26 +11,20 @@
 
 #include <windows.h>
 
-#include "infrastructure/loader_instance.hpp"
+#include "infrastructure/runtime/loader_instance.hpp"
 #include "installer/game_installer.hpp"
 #include "installer/install_plan.hpp"
 #include "installer/sha256.hpp"
 #include "installer/steam_locator.hpp"
 #include "shared/loader_marker.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
 using namespace crabe::installer;
 namespace fs = std::filesystem;
 
-/// Asserts that a boolean condition is satisfied or exits immediately.
-void require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << "[FAIL] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 /// Builds deterministic bytes, optionally starting like a Windows executable.
 std::vector<std::byte> makeBytes(std::size_t size, unsigned char seed, bool windowsExecutable)

@@ -3,8 +3,8 @@
 #include <string>
 #include <string_view>
 
-#include "application/update_checker.hpp"
-#include "infrastructure/update_services.hpp"
+#include "application/updates/update_checker.hpp"
+#include "infrastructure/runtime/update_services.hpp"
 #include "shared/version.hpp"
 
 namespace {

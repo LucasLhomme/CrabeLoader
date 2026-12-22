@@ -22,9 +22,8 @@ flowchart TD
     end
 
     subgraph READWRITE["2. Safe Memory Operations"]
-        ADDR --> PTR["resolvePointer(base, offsets)"]
         ADDR --> RW["readFloat / writeFloat<br/>readU32 / writeU32"]
-        ADDR --> PATCH["patchBytes(addr, '90 90')"]
+        ADDR --> PATCH["patchBytes(addr, '90 90')<br/>installCodeCave(addr, hex, len)"]
     end
 ```
 
@@ -80,16 +79,13 @@ local gravity = Memory.readFloat(gravityAddr)
 Memory.writeFloat(gravityAddr, gravity * 2.0)
 ```
 
-### 3.3. Multi-Level Pointer Resolution
-Game engines frequently organize objects into pointer graphs (`Entity -> Controller -> Transform`). CrabeLoader can resolve deep pointer chains in one step:
+### 3.3. Code Caves & Shared Memory Blocks
+* **`Crabe.Memory.installCodeCave(address, hexBody, stolenLength)`**: Installs an x86 code cave with automatic instruction boundary calculation via HDE32 (returns `true` on success).
+* **`Crabe.Memory.sharedBlock(name, size)`**: Allocates or acquires a named zeroed memory block that survives hot reloads (`F4`), returning its address or `nil`.
 
 ```lua
--- Resolves: [[[0x00A45B20] + 0x14] + 0x8] + 0x30
-local resolvedAddr = Memory.resolvePointer(0x00A45B20, { 0x14, 0x8, 0x30 })
-if resolvedAddr then
-    local health = Memory.readFloat(resolvedAddr)
-    print("Resolved health:", health)
-end
+local sharedAddr = Memory.sharedBlock("my_mod_bus", 64)
+local caveOk = Memory.installCodeCave(hookAddr, "90 90 90", 0)
 ```
 
 ---
@@ -122,14 +118,14 @@ if Input.isKeyDown(0x20) then -- VK_SPACE
     -- Spacebar is down
 end
 
--- Check if a key was just pressed this frame
-if Input.isKeyPressed(0x46) then -- 'F' key
+-- Run a callback when a key is pressed down (edge-triggered)
+Input.bindKey(0x46, function() -- 'F' key
     print("F key pressed!")
-end
+end)
 
 -- Check Gamepad button states (XInput format)
--- Button 0x1000 = A Button, 0x2000 = B Button
-if Input.isGamepadButtonPressed(0x1000) then
-    print("Gamepad 'A' Button pressed!")
+local pad = Input.padState(0)
+if pad and Input.padHas(pad.buttons, Input.PAD.A) then
+    print("Gamepad 'A' Button held!")
 end
 ```

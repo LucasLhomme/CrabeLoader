@@ -115,7 +115,7 @@ flowchart TD
     end
 
     subgraph L2["Layer 2: Contract Interface & API (src/api/)"]
-        EMBED_API["24 Lua Modules Embedded Directly in DLL Binary"]
+        EMBED_API["31 Lua Modules Embedded Directly in DLL Binary"]
         CRABE_SURFACE["Crabe.* Namespace (Memory, Hooks, Events, ImGui, VirtualReader)"]
         GAME_SURFACE["Game.* Namespace (Guarded Facade over ~1,200 Engine Natives)"]
         TYPES["EmmyLua Typing (crabe_api.def.lua) for IDE Autocomplete"]

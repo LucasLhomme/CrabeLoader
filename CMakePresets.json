@@ -50,6 +50,21 @@
         "CMAKE_CONFIGURATION_TYPES": "Debug;Release",
         "CRABELOADER_AS_SHARED": "ON"
       }
+    },
+    {
+      "name": "lint",
+      "displayName": "clang-tidy (Ninja x86, compile_commands.json), run via scripts/lint.py",
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/lint",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_EXPORT_COMPILE_COMMANDS": "ON",
+        "CRABELOADER_AS_SHARED": "ON",
+        "CRABELOADER_BUILD_TESTS": "ON",
+        "CRABELOADER_BUILD_CLI": "ON",
+        "CRABELOADER_BUILD_INSTALLER": "ON",
+        "CRABELOADER_INSTALLER_EMBED_DLL": "OFF"
+      }
     }
   ],
   "buildPresets": [

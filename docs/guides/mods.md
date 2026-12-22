@@ -226,12 +226,12 @@ CrabeLoader V2 provides clean Lua primitives for interacting directly with the g
 Temporarily or permanently overwrite binary instructions (e.g., removing level restrictions):
 
 ```lua
--- Unlock Toy Box Editor everywhere (Nop out conditional jump at 0x00A8FB32)
-local ok, err = Crabe.Memory.patchBytes(0x00A8FB32, { 0x90, 0x90 })
+-- Unlock Toy Box Editor everywhere (NOP out conditional jump at 0x00A8FB32)
+local ok = Crabe.Memory.patchBytes(0x00A8FB32, "90 90")
 if ok then
     Crabe.write("Toy Box Editor unlocked everywhere!")
 else
-    Crabe.write("Patch failed: " .. tostring(err))
+    Crabe.write("Patch failed.")
 end
 ```
 
@@ -245,14 +245,12 @@ if address ~= 0 then
 end
 ```
 
-### Installing Code Caves (`Crabe.Hooks.installCodeCave`)
+### Installing Code Caves (`Crabe.Memory.installCodeCave`)
 Divert execution at any instruction with **dynamic instruction boundary analysis** (using the internal HDE32 disassembler to ensure instructions are never split):
 
 ```lua
 -- Install a code cave that automatically steals the required full instructions (>= 5 bytes)
-local caveAddr = Crabe.Hooks.installCodeCave(0x00B1A2C0, {
-    0x90, 0x90, 0x90  -- Your custom shellcode / hook logic
-})
+local ok = Crabe.Memory.installCodeCave(0x00B1A2C0, "90 90 90", 0)
 ```
 
 ---
@@ -283,3 +281,20 @@ You do not need to restart the game to test your code changes!
 3. Switch back to *Disney Infinity 3.0* and press **`F4`**.
 4. CrabeLoader cleanly invokes `onShutdown` on all active mods, flushes the registry, and re-initializes all mods from disk in less than 50 milliseconds.
 5. Press **`Insert`** at any time to open the developer debug console and test live Lua snippets.
+
+---
+
+## 9. Testing Against an Isolated Clean Install
+
+To test a packaged mod without touching your main game folder, build an isolated copy with `tools/build_clean_install.py`. It uses NTFS hard links (falling back to copying across volumes), writes `steam_appid.txt`, and optionally overlays a mod archive while checking for unsafe paths:
+
+```text
+python tools/build_clean_install.py --src <vanilla_game_dir> --dest <clean_install_dir>
+python tools/build_clean_install.py --src <vanilla_game_dir> --dest <clean_install_dir> --mod-zip <mod.zip>
+python tools/build_clean_install.py --src <vanilla_game_dir> --dest <clean_install_dir> --dry-run
+```
+
+Useful options:
+* `--steam-appid <id>`: App ID written to `steam_appid.txt` (default `541670`).
+* `--force`: Allow writing into a non-empty destination directory (overwrites colliding files while breaking hard links so `--src` stays untouched).
+* `--dry-run`: Validate inputs and preview counts without modifying the filesystem.

@@ -10,12 +10,13 @@ Disney Infinity 3.0 uses Avalanche Software's proprietary **Octane engine**. In 
 * **Textures**: `.tbody` files (Direct3D DDS containers) packed into 256 indexed archives (`assets/textures/00.zip` through `ff.zip`).
 * **3D Geometry**: Vertex stream buffers (`.vbuf`) and index buffers (`.ibuf`) packaged alongside Octane scene graphs (`.oct`) and skeletons (`.bent`).
 * **Materials**: `.mtb` descriptor bundles linking shaders, render states, and 64-bit texture hashes.
-* **Audio**: FMOD sound events and sample banks (`.fev` and `.fsb`).
+* **Audio**: Wwise soundbanks and streamed media (`.bnk` and `.wem`) under `assets/sound/`.
 
 ### Zero-Touch Modding with CrabeLoader
-With CrabeLoader, you **never** modify or overwrite the original vanilla `.zip` archives. Instead, CrabeLoader operates at two complementary levels:
-1. **Engine Asset Loader Hook (VFS for Textures)**: Intercepts texture requests by 64-bit hash directly in memory before the engine reads from `assets/textures/<xx>.zip`. Loose `.tbody` files in `mods/<mod>/textures/` are served with zero latency and can be hot-reloaded live with **`F4`**.
-2. **Win32 File System Shadowing**: Intercepts `CreateFile`, `GetFileAttributes`, and archive access. Placing a file or sub-archive inside `mods/<mod>/` shadows the corresponding game path.
+With CrabeLoader, you **never** modify or overwrite the original vanilla `.zip` archives. Instead, CrabeLoader operates at three complementary levels:
+1. **Engine Asset Loader Hook (VFS for Textures)**: Intercepts texture requests by 64-bit hash directly in memory before the engine reads from `assets/textures/<xx>.zip`. Loose `.tbody` files in `mods/<mod>/textures/` are served with zero latency.
+2. **Engine `OpenGenieFile` Hook (Priority-0 Loose Overrides)**: Hooks `OpenGenieFile` (RVA `0x1CB10`) to serve readable loose mod files ahead of packed `.zip` archives (`[vfs].loose_over_packed = true` in `Crabe/crabe.toml`, enabled by default).
+3. **Win32 File System Shadowing**: Intercepts `CreateFile`, `GetFileAttributes`, and archive access. Placing a file or sub-archive inside `mods/<mod>/` shadows the corresponding game path.
 
 ```mermaid
 flowchart TD
@@ -151,27 +152,31 @@ If you are authoring an icon manually:
 
 ## 5. Replacing Audio & Sound Effects
 
-Disney Infinity 3.0 uses the **FMOD Ex** audio engine:
-* **`.fev` (FMOD Event File)**: Defines sound events, volume envelopes, pitch randomization, and 3D falloff parameters.
-* **`.fsb` (FMOD Sound Bank)**: Contains the compressed audio sample waveforms (IMA ADPCM, MP3, or Vorbis).
+Disney Infinity 3.0 uses the **Audiokinetic Wwise** audio engine on PC:
+* **`.bnk` (Wwise SoundBank)**: Contains event definitions, sound structures, routing metadata, and optionally embedded media.
+* **`.wem` (Wwise Encoded Media)**: Contains streamed audio waveforms referenced by numeric media ID (music, ambience, and long SFX).
+
+For codec requirements (PCM `0xFFFE`, ADPCM `0x0002`, Vorbis `0xFFFF`), the 48 MiB Windows audio pool ceiling, and the custom music seek-starvation pitfall on non-Vorbis streams, see the dedicated **[Wwise Audio Guide](audio_wwise.md)**.
 
 ### 5.1. Audio File Locations
-Vanilla audio banks reside in `assets/audio/`:
-* `assets/audio/characters/`: Voice lines, grunts, special move sound effects.
-* `assets/audio/music/`: Playset ambient music and combat themes.
-* `assets/audio/sfx/`: Weapon impacts, lightsaber hums, explosion effects.
+Vanilla audio banks and streams reside in `assets/sound/`:
+* `assets/sound/init.bnk`: Master Wwise initialization bank.
+* `assets/sound/<name>.bnk`: Character, prop, level, and split router soundbanks (`<prefix>__<group>.bnk`).
+* `assets/sound/streams/<media_id>.wem`: Non-localized streamed media (and `streams/<locale>/` for localized streams).
+* `assets/sound/dialog/<locale>/`: Localized dialogue banks and archives.
 
-### 5.2. Shadowing Audio Banks
-1. Identify the target soundbank (e.g. `assets/audio/characters/emp_luke.fsb`).
-2. Use FMOD SoundBank Generator or FMOD Event Player 4.44 to build a replacement `.fsb` with matching event names and sound IDs.
-3. Place your modified `.fsb` into your mod directory mirroring the relative game path:
+### 5.2. Shadowing Audio Banks & Streams
+1. Identify the target bank or stream (for example, `assets/sound/emp_luke.bnk` or `assets/sound/streams/<media_id>.wem`).
+2. Build a PC-compatible replacement using a supported codec — prefer **Vorbis (`0xFFFF`)** for streamed music.
+3. Place your modified file in your mod directory mirroring the path beneath `assets/`:
    ```text
    mods/<my_mod>/
-   └── audio/
-       └── characters/
-           └── emp_luke.fsb
+   └── sound/
+       ├── emp_luke.bnk
+       └── streams/
+           └── <media_id>.wem
    ```
-4. CrabeLoader's Win32 file hook intercepts the open call and delivers your custom soundbank to the FMOD driver.
+4. CrabeLoader's Win32 file hook intercepts the open call and delivers your custom bank or stream to the Wwise driver without modifying vanilla files.
 
 ---
 
@@ -184,6 +189,13 @@ Vanilla audio banks reside in `assets/audio/`:
 | **Skeletons** | `.bent` | `mods/<mod>/characters/<actor>/` | Win32 file hook / Actor clone registry |
 | **Materials** | `.mtb` | `mods/<mod>/characters/<actor>/` or `textures/` | Win32 file hook / VFS |
 | **HUD Icons** | `.tbody` + `.mtb` | `mods/<mod>/textures/` | VFS texture & material descriptor |
-| **Audio Banks** | `.fsb`, `.fev` | `mods/<mod>/audio/...` | Win32 file hook shadowing |
+| **Audio Banks & Streams** | `.bnk`, `.wem` | `mods/<mod>/sound/...` | Win32 file hook shadowing |
 | **World Props** | `.zip` or loose | `mods/<mod>/props/...` or `assets/...` | Win32 file hook shadowing |
+
+---
+
+## 7. VFS Caveats
+
+* **Root files without `/` bypass `_root_.zip`:** Loose root-level data files queried without a directory separator (such as `tips.lua` or `namedcameras.lua`) are resolved outside `_root_.zip` (for example from `assets/data.zip`). Do not expect packing them into `_root_.zip` to override them; shadow them via loose file hooks at their root path instead.
+* **Nested `.zip` archives inside `_root_.zip` are not mounted:** The engine does not automatically mount a `.zip` placed inside `_root_.zip`. Place unpacked files directly at their expected internal paths inside `_root_.zip`.
 

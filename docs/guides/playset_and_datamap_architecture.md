@@ -71,11 +71,12 @@ To guarantee 100% compatibility across all playsets (vanilla, custom, and Update
 
 Because the engine **always** executes `DataMap.Playset._loadforallplaysets_.Files` for every loaded level regardless of S13, any extra files added to this table are loaded natively by Octane's C++ parser.
 
-### Implementation Pattern (`Crabe.Hooks.patchChunk`)
+### Implementation Pattern (`Crabe.Hooks.patchChunk`, `src/api/24_memory.lua`)
+
+`Crabe.Hooks.patchChunk(matchSubstring, luaSource)` is defined in `src/api/24_memory.lua` and intercepts matching chunks loaded **after** mods initialize (such as level DataMaps). Use core Lua loops (`while i <= #tbl`) without `type`, `pairs`, `ipairs`, or `getfenv`, in case the target chunk executes inside a stripped Lua state without the base library:
 
 ```lua
 Crabe.Hooks.patchChunk("DataMap", [[
-local _G_root = (type(getfenv) == "function" and getfenv(0)) or _G or {}
 if DataMap and DataMap.Playset then
     local extraFiles = {
         "GameDB|gamedb/core/munitions_toybox.lua|1|munitions",
@@ -90,16 +91,25 @@ if DataMap and DataMap.Playset then
     }
     local function addExtra(tbl)
         if not (tbl and tbl.Files) then return end
+        local files = tbl.Files
         local seen = {}
-        for _, f in ipairs(tbl.Files) do seen[f] = true end
-        for _, f in ipairs(extraFiles) do
-            if not seen[f] then tbl.Files[#tbl.Files + 1] = f end
+        local i = 1
+        while i <= #files do
+            seen[files[i]] = true
+            i = i + 1
+        end
+        i = 1
+        while i <= #extraFiles do
+            local f = extraFiles[i]
+            if not seen[f] then
+                files[#files + 1] = f
+            end
+            i = i + 1
         end
     end
 
     -- Inject into the universal engine loader
     addExtra(DataMap.Playset._loadforallplaysets_)
-    for _, ps in pairs(DataMap.Playset) do addExtra(ps) end
 end
 ]])
 ```

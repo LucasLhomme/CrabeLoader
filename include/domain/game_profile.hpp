@@ -3,7 +3,7 @@
 ** File description:
 ** Declares the supported game builds and every RVA the loader hooks or patches.
 ** An address applied to the wrong build is silently wrong, so each one belongs to a profile.
-** Reads no process memory; detection is src/infrastructure/game_profile_detect.cpp.
+** Reads no process memory; detection is src/infrastructure/engine/game_profile_detect.cpp.
 **
 ** Authors: @LucasLhomme
 */
@@ -58,6 +58,21 @@ namespace crabe::domain {
 
         // Returns the RVA for an engine symbol, or kUnmeasured if absent.
         [[nodiscard]] std::uint32_t engineSymbolRva(std::string_view name) const noexcept;
+
+        // Returns the RVA for GetIGPType, or kUnmeasured if absent.
+        [[nodiscard]] std::uint32_t getIgpTypeRva() const noexcept;
+
+        // Returns the RVA for OpenGenieFile, or kUnmeasured if absent.
+        [[nodiscard]] std::uint32_t openGenieFileRva() const noexcept;
+
+        // Returns the RVA for the CAkMusicPBI starvation seek handler, or kUnmeasured if absent.
+        [[nodiscard]] std::uint32_t wwiseMusicSeekRva() const noexcept;
+
+        // Returns the RVA for the CAkVPLSrcCbxNode seek return site, or kUnmeasured if absent.
+        [[nodiscard]] std::uint32_t wwiseMusicSeekCallerRva() const noexcept;
+
+        // Returns the RVA for the CRT _purecall handler (R6025), or kUnmeasured if absent.
+        [[nodiscard]] std::uint32_t pureCallRva() const noexcept;
     };
 
     enum class LoadDecision : std::uint8_t {

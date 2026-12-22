@@ -17,10 +17,10 @@
 namespace crabe::version {
 
     constexpr uint32_t Major = 1;
-    constexpr uint32_t Minor = 1;
-    constexpr uint32_t Patch = 1;
+    constexpr uint32_t Minor = 2;
+    constexpr uint32_t Patch = 0;
 
-    constexpr std::string_view String = "1.1.1";
+    constexpr std::string_view String = "1.2.0";
     constexpr std::string_view BuildDate = __DATE__;
     constexpr std::string_view BuildTime = __TIME__;
 

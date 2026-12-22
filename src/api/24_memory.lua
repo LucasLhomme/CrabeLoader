@@ -36,35 +36,27 @@ function Memory.patchBytes(address, hexBytes)
     return Crabe._patchBytes(address, hexBytes)
 end
 
--- Reads a 32-bit floating point number from memory.
-function Memory.readFloat(address)
-    if type(address) ~= "number" or address == 0 then return nil end
-    if not Crabe._readFloat then return nil end
-    return Crabe._readFloat(address)
+local function makeScalarReader(field)
+    return function(address)
+        local fn = Crabe[field]
+        if type(address) ~= "number" or address == 0 or not fn then return nil end
+        return fn(address)
+    end
 end
 
--- Writes a 32-bit floating point number to memory.
-function Memory.writeFloat(address, value)
-    if type(address) ~= "number" or address == 0 then return false end
-    if type(value) ~= "number" then return false end
-    if not Crabe._writeFloat then return false end
-    return Crabe._writeFloat(address, value)
+local function makeScalarWriter(field)
+    return function(address, value)
+        local fn = Crabe[field]
+        if type(address) ~= "number" or address == 0 or type(value) ~= "number" or not fn then return false end
+        return fn(address, value)
+    end
 end
 
--- Reads a 32-bit unsigned integer from memory.
-function Memory.readU32(address)
-    if type(address) ~= "number" or address == 0 then return nil end
-    if not Crabe._readU32 then return nil end
-    return Crabe._readU32(address)
-end
-
--- Writes a 32-bit unsigned integer to memory.
-function Memory.writeU32(address, value)
-    if type(address) ~= "number" or address == 0 then return false end
-    if type(value) ~= "number" then return false end
-    if not Crabe._writeU32 then return false end
-    return Crabe._writeU32(address, value)
-end
+-- Reads or writes 32-bit floating point and unsigned integer scalars in memory.
+Memory.readFloat = makeScalarReader("_readFloat")
+Memory.writeFloat = makeScalarWriter("_writeFloat")
+Memory.readU32 = makeScalarReader("_readU32")
+Memory.writeU32 = makeScalarWriter("_writeU32")
 
 -- Installs an x86 code cave with auto HDE32 calculation.
 function Memory.installCodeCave(address, hexBody, stolenLength)
@@ -82,28 +74,116 @@ function Memory.sharedBlock(name, size)
     return Crabe._sharedBlock(name, size)
 end
 
--- Registers a Lua patch executing after a matching chunk.
-function Hooks.patchChunk(matchSubstring, luaSource)
-    if type(matchSubstring) ~= "string" or type(luaSource) ~= "string" then return end
-    if Crabe._registerChunkPatch then
-        Crabe._registerChunkPatch(matchSubstring, luaSource)
+local function makeChunkHook(field)
+    return function(key, source)
+        local fn = Crabe[field]
+        if type(key) == "string" and type(source) == "string" and fn then
+            fn(key, source)
+        end
     end
 end
 
--- Registers a Lua patch keyed on exact loadbuffer chunk name.
-function Hooks.patchNamedChunk(exactChunkName, luaSource)
-    if type(exactChunkName) ~= "string" or type(luaSource) ~= "string" then return end
-    if Crabe._registerNamedPatch then
-        Crabe._registerNamedPatch(exactChunkName, luaSource)
+-- Registers Lua chunk post-patches and pre-compilation source overrides.
+Hooks.patchChunk = makeChunkHook("_registerChunkPatch")
+Hooks.patchNamedChunk = makeChunkHook("_registerNamedPatch")
+Hooks.overrideChunk = makeChunkHook("_registerLoadOverride")
+
+Hooks._wrappedGlobals = Hooks._wrappedGlobals or {}
+
+local function resolveGlobalParent(path)
+    local parts = {}
+    for part in string.gmatch(path, "[^%.]+") do
+        parts[#parts + 1] = part
+    end
+    if #parts == 0 then
+        return nil, nil
+    end
+    local parent = _G
+    for i = 1, #parts - 1 do
+        local nextTable = parent[parts[i]]
+        if type(nextTable) ~= "table" then
+            return nil, nil
+        end
+        parent = nextTable
+    end
+    return parent, parts[#parts]
+end
+
+local function rebuildWrappedGlobal(path)
+    local state = Hooks._wrappedGlobals[path]
+    if not state then
+        return
+    end
+    local current = state.original
+    for i = 1, #state.entries do
+        local nextWrapper = state.entries[i].wrapper
+        local prev = current
+        current = function(...)
+            return nextWrapper(prev, ...)
+        end
+    end
+    state.parent[state.key] = current
+    if #state.entries == 0 then
+        Hooks._wrappedGlobals[path] = nil
     end
 end
 
--- Replaces chunk source before compilation.
-function Hooks.overrideChunk(matchSubstring, replacementSource)
-    if type(matchSubstring) ~= "string" or type(replacementSource) ~= "string" then return end
-    if Crabe._registerLoadOverride then
-        Crabe._registerLoadOverride(matchSubstring, replacementSource)
+-- Wraps a global Lua function (dotted path supported), refusing to overwrite Crabe or Crabe.*.
+-- `wrapper` receives (originalFn, ...). Automatically restored on mod reload or via the returned unwrap().
+function Hooks.wrapGlobal(path, wrapper)
+    if type(path) ~= "string" or path == "" then
+        error("Crabe.Hooks.wrapGlobal: expected non-empty string path", 2)
     end
+    if type(wrapper) ~= "function" then
+        error("Crabe.Hooks.wrapGlobal: expected wrapper function", 2)
+    end
+    if path == "Crabe" or string.sub(path, 1, 6) == "Crabe." then
+        error("Crabe.Hooks.wrapGlobal: refusing to overwrite protected path '" .. path .. "'", 2)
+    end
+
+    local parent, key = resolveGlobalParent(path)
+    if not parent or not key then
+        error("Crabe.Hooks.wrapGlobal: parent table not found for '" .. path .. "'", 2)
+    end
+
+    local state = Hooks._wrappedGlobals[path]
+    if not state then
+        local original = parent[key]
+        if type(original) ~= "function" then
+            error("Crabe.Hooks.wrapGlobal: '" .. path .. "' is not a function", 2)
+        end
+        state = { parent = parent, key = key, original = original, entries = {} }
+        Hooks._wrappedGlobals[path] = state
+    end
+
+    local entry = { wrapper = wrapper }
+    state.entries[#state.entries + 1] = entry
+    rebuildWrappedGlobal(path)
+
+    local removed = false
+    local function unwrap()
+        if removed then
+            return false
+        end
+        removed = true
+        local active = Hooks._wrappedGlobals[path]
+        if not active then
+            return false
+        end
+        for i = #active.entries, 1, -1 do
+            if active.entries[i] == entry then
+                table.remove(active.entries, i)
+                rebuildWrappedGlobal(path)
+                return true
+            end
+        end
+        return false
+    end
+
+    if Crabe.Registry and Crabe.Registry.track then
+        Crabe.Registry.track(unwrap)
+    end
+    return unwrap
 end
 
 -- Stops the game from seeing given keys, capturing them for mods.
@@ -141,17 +221,16 @@ function Input.isKeyDown(vk)
     return Crabe._keyDown(vk) == 1
 end
 
--- Toggles gamepad capture state for mods.
-function Input.capturePad(captured)
-    if Crabe._setPadCaptured then Crabe._setPadCaptured(captured == true) end
+local function makeCaptureSetter(field)
+    return function(captured)
+        local fn = Crabe[field]
+        if fn then fn(captured == true) end
+    end
 end
 
--- Toggles DirectInput capture state (keyboard and mouse) for mods.
-function Input.captureDirectInput(captured)
-    if Crabe._setDirectInputCaptured then Crabe._setDirectInputCaptured(captured == true) end
-end
-
--- Toggles all gameplay input capture (gamepad, keyboard, and mouse).
+-- Toggles gamepad, DirectInput (keyboard/mouse), or all gameplay input capture for mods.
+Input.capturePad = makeCaptureSetter("_setPadCaptured")
+Input.captureDirectInput = makeCaptureSetter("_setDirectInputCaptured")
 function Input.captureAll(captured)
     Input.capturePad(captured)
     Input.captureDirectInput(captured)
@@ -159,26 +238,17 @@ end
 
 Input.DEVICE = { KEYBOARD = 0, MOUSE = 1, PAD = 2 }
 
--- Remaps physical keyboard key to another DirectInput scan code.
-function Input.remapKey(from, to)
-    if type(from) ~= "number" or type(to) ~= "number" then return false end
-    if not Crabe._inputRemap then return false end
-    return Crabe._inputRemap(Input.DEVICE.KEYBOARD, from, to)
+local function makeRemapper(device)
+    return function(from, to)
+        if type(from) ~= "number" or type(to) ~= "number" or not Crabe._inputRemap then return false end
+        return Crabe._inputRemap(device, from, to)
+    end
 end
 
--- Remaps physical mouse button to another button index.
-function Input.remapMouseButton(from, to)
-    if type(from) ~= "number" or type(to) ~= "number" then return false end
-    if not Crabe._inputRemap then return false end
-    return Crabe._inputRemap(Input.DEVICE.MOUSE, from, to)
-end
-
--- Remaps physical gamepad button to another Input.PAD bit.
-function Input.remapPadButton(from, to)
-    if type(from) ~= "number" or type(to) ~= "number" then return false end
-    if not Crabe._inputRemap then return false end
-    return Crabe._inputRemap(Input.DEVICE.PAD, from, to)
-end
+-- Remaps physical keyboard scan code, mouse button index, or gamepad button bit.
+Input.remapKey = makeRemapper(Input.DEVICE.KEYBOARD)
+Input.remapMouseButton = makeRemapper(Input.DEVICE.MOUSE)
+Input.remapPadButton = makeRemapper(Input.DEVICE.PAD)
 
 -- Clears remaps for specified device, or for every device when none is given.
 -- The native reads a missing device as the keyboard, so "all" is spelled out one device at a time.

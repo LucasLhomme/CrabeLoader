@@ -50,7 +50,9 @@ Disney Infinity 3.0 Gold Edition/
             └── tcw_macewindu.lua     <- Mod-bundled override for Mace Windu
 ```
 
-CrabeLoader automatically scans `<GameRoot>/mods/*/skilltrees/` on startup. You can also register patches dynamically from any Lua mod using `Crabe.Hooks.patchChunk()` or `Crabe.Hooks.overrideChunk()`.
+CrabeLoader automatically scans `<GameRoot>/mods/*/skilltrees/` (and `<GameRoot>/skilltrees/` if present) on startup, **before** the game's Lua state is ready and before `gamedb/core/*.lua` progression chunks compile.
+
+> **Timing caveat:** `Crabe.Hooks.patchChunk()`, `Crabe.Hooks.patchNamedChunk()`, and `Crabe.Hooks.overrideChunk()` exist in `src/api/24_memory.lua` and can register chunk rules dynamically from a Lua mod, **but** they run only after mods initialize — too late for early-boot `gamedb/core/*.lua` chunks. Always use `skilltrees/*.patch` or `skilltrees/*.lua` files for `gamedb` data; see [`examples/skilltrees/README.md`](../../examples/skilltrees/README.md) for full details.
 
 ---
 
@@ -64,32 +66,27 @@ You do **not** need to search for memory addresses or encrypted archive paths. C
 
 ## 4. Writing a Chunk Patch (`.patch`)
 
-A `.patch` file contains standard Lua 5.1 code that modifies the tables constructed by the target chunk.
+A `.patch` file runs immediately after the matched chunk finishes executing, against the globals that chunk defined.
 
-### Example: Doubling Hulk's Health & Reducing Costs
+> **No standard library in `gamedb` chunks:** The Lua state that loads `gamedb/core/*.lua` has no base library. Globals such as `type`, `pairs`, `ipairs`, `string.lower`, `string.find`, and `print` are all `nil` — calling any of them aborts the patch with `attempt to call global '...' (a nil value)`. Use core Lua syntax only (indexing, comparisons, `while`, `#`, `local`), and guard every table lookup so the patch is safe and idempotent.
+
+### Example: Editing Hulk's `ProgressionTable`
 Create `skilltrees/HULK_BASEHEALTH.patch`:
 
 ```lua
 -- HULK_BASEHEALTH.patch
--- Modifies Hulk's initial health and makes upgrades cost 1 coin
-
-if type(SkillTree) == "table" and SkillTree.Nodes then
-    for id, node in pairs(SkillTree.Nodes) do
-        -- Check node type
-        if node.StatType == "Health" or node.StatType == "Durability" then
-            node.BonusMultiplier = (node.BonusMultiplier or 1.0) * 2.0
-            node.Cost = 1 -- Reduce cost to 1 spark
-        end
-    end
+-- Core Lua syntax only (no type/pairs/ipairs/print in gamedb chunks)
+if ProgressionTable and ProgressionTable.BaseValues and ProgressionTable.BaseValues.HULK_BASEHEALTH then
+    ProgressionTable.BaseValues.HULK_BASEHEALTH.Value = 1000
 end
-
--- Modify base stats table
-if type(CharacterStats) == "table" and CharacterStats.Hulk then
-    CharacterStats.Hulk.BaseHealth = 2000.0
+if ProgressionTable and ProgressionTable.Upgrades and ProgressionTable.Upgrades.HULK_RANGED_DMG2 then
+    ProgressionTable.Upgrades.HULK_RANGED_DMG2.PCCoreAbility = 1
 end
 ```
 
-Because this runs immediately after the chunk executes, the modified stats and nodes are already loaded before the player opens the Skill Tree UI in-game.
+See [`docs/reference/skilltrees/README.md`](../reference/skilltrees/README.md) for the auto-generated `BaseValues` and `Upgrades` reference covering 105 shipped characters (for example `docs/reference/skilltrees/AVG_Hulk.md`).
+
+For a non-progression example walking `Data.Records` (`ActorList`) with core `while` syntax, see [`examples/skilltrees/tcw_macewindu.patch`](../../examples/skilltrees/tcw_macewindu.patch).
 
 ---
 
@@ -139,14 +136,14 @@ return Tree
 ## 6. Discovering Target Chunks
 
 To find the matching keys and internal variable names for existing characters:
-1. Search the game's decrypted data files with a plain-text search (any `grep`-like tool works):
+1. Check the auto-generated per-character tables under [`docs/reference/skilltrees/`](../reference/skilltrees/README.md), or search the game's decrypted data files with a plain-text search (any `grep`-like tool works):
    ```powershell
-   rg "SkillTree" <path-to-decrypted-game-data>
+   rg "ProgressionTable" <path-to-decrypted-game-data>
    rg "tcw_ahsoka" <path-to-decrypted-game-data>
    ```
 2. Or use the CrabeLoader developer console (`Insert` in-game) to inspect active tables while a character is loaded:
    ```lua
-   for k, v in pairs(SkillTree.Nodes) do print(k, v.Name) end
+   for k, v in pairs(ProgressionTable.Upgrades) do print(k, v.PCCoreAbility) end
    ```
 
 ---

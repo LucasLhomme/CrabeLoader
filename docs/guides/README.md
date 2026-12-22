@@ -11,13 +11,27 @@ This directory contains in-depth, structured guides in plain English covering ev
 | Guide | Description | Target Audience |
 | :--- | :--- | :--- |
 | **[Mod Development Guide](mods.md)** | Learn how to build standalone and folder-based Lua mods, hook lifecycle events (`onInit`, `onUpdate`, `onDraw`, `onShutdown`), design Dear ImGui interfaces, apply memory patches, and leverage live hot-reloading (`F4`). | Beginner to Advanced Modders |
-| **[Skill Tree Modding Guide](skilltrees.md)** | Comprehensive breakdown of how character abilities and progression trees are loaded. Learn how to write chunk patches (`.patch`) and full source overrides (`.lua`) to customize combat stats, reduce costs, or build brand-new skill branches. | Intermediate Modders |
+| **[Events & Lifecycle](events_and_lifecycle.md)** | Register lifecycle hooks, use the pub/sub event bus (`Crabe.Events`), and understand fault quarantine. | All Modders |
+| **[Async Coroutines & Timers](coroutines_and_timers.md)** | Write non-blocking fibers, delays, and polling loops with `Crabe.spawn` and `Crabe.wait`. | All Modders |
+| **[Storage & Persistence](storage_and_persistence.md)** | Save and load JSON mod settings and state across sessions via `Crabe.Storage`. | All Modders |
+| **[Drawing & Dear ImGui UI](drawing_and_ui.md)** | Build thread-safe ImGui windows and 2D viewport overlays through the `DrawBuffer` pipeline. | All Modders |
+| **[Skill Tree Modding Guide](skilltrees.md)** | Comprehensive breakdown of how character abilities and progression trees are loaded. Learn how to write chunk patches (`.patch`) and full source overrides (`.lua`) to customize `ProgressionTable`. | Intermediate Modders |
 | **[Character & Figurine Guide](characters.md)** | Master the game's figurine resolution pipeline (`SKU -> AvatarData -> Name -> ActorList -> DNA`). Learn how to expose unreleased figures (Mace Windu, Thanos) and register custom character variants using `Crabe.VirtualReader`. | All Modders & Roster Creators |
-| **[crabe-cli Reference](cli.md)** | Scaffold a new mod, validate a manifest, run the real dependency resolver, and catch Lua API typos -- all offline, without launching the game. | All Modders & CI Pipelines |
-| **[Loose Texture Overrides & VFS](vfs_textures.md)** | Intercept asset and texture loading via the Virtual File System (VFS), override textures with loose `.tbody` files, and hot-reload in real-time (`F4`). | Texture Artists & Modders |
-| **[Native `.asi` Plugins](asi_plugins.md)** | Load native 32-bit `.asi` plugins from the game folder, `scripts/`, `plugins/` or a mod's folder, before the game's own code runs. Turn them off in `crabe.toml`, read what loaded from Lua with `Crabe.Plugins`, and write your own with the C plugin API (log, hooks, Lua, values shared with mods). | Native Plugin Authors & Players |
-| **[Update Check & CrabeInstaller](updates_and_installer.md)** | How the launch-time update prompt works and how to turn it off, plus the one-click installer that adds `dinput8.dll` (a small bootstrap) and `CrabeLoader.asi` (the loader), and the rule that it never overwrites a game file or a `dinput8.dll` or `CrabeLoader.asi` that is not CrabeLoader's. | Players & Maintainers |
-| **[Disney Infinity Base & Figure Registry](portal.md)** | Use a physical Disney Infinity base (Xbox One, Xbox 360, PS3/PS4/Wii/Wii U/PC) from Lua with `Crabe.Portal`, and add figures to the engine's own registry with `Crabe.Gateway` so each figure keeps its own progression. | Modders & Hardware Tinkerers |
+| **[Character Creation Tutorial](character_creation.md)** | Step-by-step workflow to clone, retarget, and deploy a standalone custom character mod. | Roster Creators |
+| **[Virtual Reader Guide](virtual_reader.md)** | Technical reference for `Crabe.VirtualReader`, SKU allocation (`1000340`–`1000999`), `findSkuForName` vs `skuForName`, and runtime swapping. | Roster Creators |
+| **[Avatar Control & Combat](avatar_and_combat.md)** | Manipulate avatar handles, coordinates, speed scaling, `ActorState` flags, sparks, levels, and `Game.DamageRadius`. | Gameplay Modders |
+| **[Camera & Freecam](camera_and_freecam.md)** | Control the native 6-DOF free camera, editor camera, and cinematic helpers via `Crabe.Camera`. | Gameplay Modders |
+| **[Spawners, Weapons & Vehicles](spawners_and_weapons.md)** | Place Toy Box objects, summon vehicles, and equip weapons/gadgets via `Game.Spawn*` and `Game.SetActiveTool`. | Gameplay Modders |
+| **[Enemy & Boss Creation](enemy_creation.md)** | Build custom hostile enemies, bosses, and NPCs via archetype reskins or scripted spawning. | Gameplay Modders |
+| **[Playset & DataMap Architecture](playset_and_datamap_architecture.md)** | Technical deep-dive into `CoreDataMap.lua`, munitions loading, and dynamic DataMap injection. | Advanced Modders |
+| **[Memory Scanning & Hooks](memory_and_hooks.md)** | Pattern scanning (AOB), safe byte patching, code caves, shared memory blocks, and `Crabe.Input` queries. | Advanced Modders |
+| **[crabe-cli Reference](cli.md)** | Scaffold a new mod, validate a manifest, `.asi` plugins, and `.ini` encoding, run the real dependency resolver, and catch Lua API typos -- all offline. | All Modders & CI Pipelines |
+| **[Repository Tools & Build Utilities](internal_tools.md)** | Reference for `tools/` scripts (RVA verifier, log summarizer, asset validator, DCT converter, clean install builder, Steam manifest verifier, symbol indexer, QA runner). | Maintainers & Tool Authors |
+| **[Asset Replacement Guide](asset_replacement.md)** | Overview of replacing textures, 3D meshes, UI icons, and Wwise audio without modifying game archives. | Asset Artists & Modders |
+| **[Loose Texture Overrides & VFS](vfs_textures.md)** | Intercept asset and texture loading via the Virtual File System (VFS) and `OpenGenieFile`, override textures with loose `.tbody` files, and understand reload rules. | Texture Artists & Modders |
+| **[Wwise Audio Guide](audio_wwise.md)** | Wwise `.bnk` / `.wem` layout on PC 1.03, supported codecs (`0xFFFE` PCM, `0x0002` ADPCM, `0xFFFF` Vorbis), 48 MiB audio pool ceiling, and non-Vorbis music seek-starvation fix. | Audio Modders & Plugin Authors |
+| **[Native `.asi` Plugins](asi_plugins.md)** | Load native 32-bit `.asi` plugins from the game folder, `scripts/`, `plugins/` or a mod's folder, before the game's own code runs. Turn them off in `crabe.toml`, read what loaded from Lua with `Crabe.Plugins`, and write your own with the C plugin API v3. | Native Plugin Authors & Players |
+| **[Update Check & CrabeInstaller](updates_and_installer.md)** | How the launch-time update prompt works and how to turn it off, plus the one-click installer that adds `dinput8.dll` (a small bootstrap) and `CrabeLoader.asi` (the loader). | Players & Maintainers |
 | **[Key Bindings](key_bindings.md)** | In-game key and controller rebinding: rebind the game's own keys, mouse and controller buttons from Options > Controls, built natively into CrabeLoader and saved to `Crabe/keybinds.json`. | Players & Modders |
 
 ---
@@ -36,7 +50,7 @@ flowchart TD
 
     subgraph LOADER["CrabeLoader V2 (C++23, CrabeLoader.asi started by a dinput8.dll bootstrap)"]
         HOOKS["D3D11 & luaL_loadbuffer MinHook"]
-        EMBED["Embedded API (24 Modules)"]
+        EMBED["Embedded API (31 Modules)"]
         CRASH_GUARD["Crash Guard (Guarded Execution)"]
         SANDBOX["Deep-Frozen Mod Sandbox"]
         MEM_PRIMS["Generic Memory Primitives (AOB, CodeCaves, Patches)"]

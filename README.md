@@ -1,4 +1,4 @@
-# CrabeLoader v1.1.1
+# CrabeLoader v1.2.0
 
 [![CI - Build & Test](https://github.com/LucasLhomme/CrabeLoader/actions/workflows/ci.yml/badge.svg)](https://github.com/LucasLhomme/CrabeLoader/actions/workflows/ci.yml)
 [![Docs](https://img.shields.io/badge/Docs-GitHub%20Pages-blue.svg)](https://lucaslhomme.github.io/CrabeLoader/)
@@ -14,7 +14,7 @@ CrabeLoader is a native plugin, `CrabeLoader.asi`, started by a small bootstrap 
 
 ## Architecture Overview
 
-CrabeLoader v1.1.1 follows a strict **decoupled, layered architecture**:
+CrabeLoader v1.2.0 follows a strict **decoupled, layered architecture**:
 
 * **Core Platform (C++23):** Operates strictly as a neutral infrastructure layer. It contains **zero gameplay logic, zero cheats, and zero hardcoded menus**. Its responsibilities are limited to DirectX 11 hooks, Structured Exception Handling (SEH) crash guards, a multi-buffer UI command pipeline, and generic memory primitives.
 * **Modding Layer (Lua 5.1):** All gameplay mechanics, user interfaces (such as [CrabeMenu](https://github.com/LucasLhomme/CrabeMenu)), camera modifications, custom characters, and skill trees execute as sandboxed Lua modules.
@@ -76,6 +76,7 @@ profile   = "default"  # Active mod profile from [profiles.*]
 
 [display]
 windowMode = "borderless" # "borderless" | "windowed" (hot-toggle with Alt+Enter)
+frameLimit = 0            # max frames per second, 0 = unlimited
 
 [keybinds]
 hotReload  = "F4"      # Reloads every active mod from disk
@@ -83,6 +84,22 @@ devOverlay = "Insert"  # Toggles the ImGui developer overlay / console
 
 [updates]
 check = true           # Checks GitHub at launch for new stable releases (non-blocking)
+
+[startup]
+skipLogos = false      # true = skip the Avalanche, Disney, Lucasfilm and Marvel logo movies
+
+[fixes]
+igp_custom_skus = true # Classify registered custom character SKUs as avatar figures
+watch_purecall  = true # Log caller RVA and backtrace when CRT _purecall (R6025) fires
+
+[vfs]
+loose_over_packed = true # Serve loose mod files ahead of packed .zip archives
+
+[audio]
+fix_music_streams = true # Prevent seek-starvation silence on custom PCM/ADPCM music streams
+
+[render]
+fix_bone_palette = true # Widen compute skinning bone palette cb4[400] -> cb4[1024] (256 bones)
 
 [plugins]
 asi  = true            # Loads native .asi plugins before the game starts
@@ -109,11 +126,23 @@ enabled = ["*"]
   * `profile`: Active profile key (`"default"`). References a matching `[profiles.<name>]` section.
 * **`[display]`**
   * `windowMode`: Window presentation mode (`"borderless"` or `"windowed"`). Pressing `Alt + Enter` in-game toggles between them and persists the choice.
+  * `frameLimit`: Maximum frames per second (`0` = unlimited).
 * **`[keybinds]`**
   * `hotReload`: Virtual key name for reloading all scripts and VFS overrides in real-time (default: `"F4"`).
   * `devOverlay`: Virtual key name for toggling the native ImGui developer console (default: `"Insert"`).
 * **`[updates]`**
   * `check`: When `true`, CrabeLoader queries the GitHub Releases API in the background on startup. If a newer stable release is found, a non-blocking prompt is shown. Set to `false` to disable network access entirely.
+* **`[startup]`**
+  * `skipLogos`: When `true`, skips the Avalanche, Disney, Lucasfilm, and Marvel logo movies at launch (default: `false`).
+* **`[fixes]`**
+  * `igp_custom_skus`: Classifies registered custom character SKUs as avatar figures (default: `true`).
+  * `watch_purecall`: Logs caller RVA and backtrace when CRT `_purecall` (`R6025`) fires (default: `true`).
+* **`[vfs]`**
+  * `loose_over_packed`: Serves loose mod files ahead of packed `.zip` archives via `OpenGenieFile` (default: `true`).
+* **`[audio]`**
+  * `fix_music_streams`: Prevents seek-starvation silence on custom PCM/ADPCM music streams (default: `true`).
+* **`[render]`**
+  * `fix_bone_palette`: Widens the compute skinning bone palette from `cb4[400]` to `cb4[1024]` (256 bones, default: `true`).
 * **`[plugins]`**
   * `asi`: When `false`, no `.asi` plugin is loaded; each one found is still listed in `loader.log` as skipped.
   * `skip`: Array of `.asi` file names never to load, compared without regard to case or folder. A `crabe.toml` without a `[plugins]` section loads every plugin.
@@ -133,7 +162,7 @@ Read the full documentation online at **[https://lucaslhomme.github.io/CrabeLoad
 | **[Character & Figurine Guide](docs/guides/characters.md)** | Figurine resolution pipeline, custom character registration, and costume variants. |
 | **[Native `.asi` Plugins](docs/guides/asi_plugins.md)** | Where `.asi` plugins load from and when, `[plugins]`, `Crabe.Plugins`, and the C plugin API (`include/sdk/crabe_plugin.h`). |
 | **[Update Check & Installer](docs/guides/updates_and_installer.md)** | The launch-time update prompt (and how to disable it), `CrabeInstaller.exe` and the two files it installs, and what each sends or changes. |
-| **[Engine RVA Reference](docs/rva_reference.md)** | 271 verified Relative Virtual Addresses (RVAs) in `DisneyInfinity3.exe`, organized by engine subsystem. |
+| **[Engine RVA Reference](docs/rva_reference.md)** | 272 verified Relative Virtual Addresses (RVAs) in `DisneyInfinity3.exe`, organized by engine subsystem. |
 | **[API Type Definitions](docs/crabe_api.def.lua)** | EmmyLua annotations providing full IntelliSense and autocomplete for IDEs. |
 | **[Architecture Blueprint](docs/ARCHITECTURE_BLUEPRINT.md)** | Core architectural invariants, threading rules, and layer definitions. |
 
@@ -185,6 +214,29 @@ cmake --build build --config Release
 ```
 
 The loader is built as `build/Release/CrabeLoader.asi` and the bootstrap as `build/Release/dinput8.dll`. Add `-DCRABELOADER_BUILD_INSTALLER=ON` to also build `build/Release/CrabeInstaller.exe` with both files embedded.
+
+You can also use the preset wrapper script [`scripts/build.ps1`](scripts/build.ps1) to configure, build, and copy the outputs into `Release/`.
+
+## Repository Layout
+
+```text
+CrabeLoader/
+├── src/                  <- C++23 loader, bootstrap, CLI, installer, and embedded Lua API
+├── include/              <- Public headers and C plugin SDK (include/sdk/crabe_plugin.h)
+├── docs/                 <- Guides, architecture blueprint, RVA/NativeDB references
+│   ├── reference/
+│   │   └── skilltrees/   <- Auto-generated ProgressionTable references (105 characters)
+│   └── site/             <- Starlight documentation site (built & deployed via GitHub Pages)
+├── examples/             <- Worked example mods and skill tree patches
+│   ├── mods/             <- Reference mods (crabe_heroes/, tick_demo.lua)
+│   └── skilltrees/       <- Sample .patch files and load-time patching notes
+├── templates/
+│   └── mod/              <- Starter mod template (packaged as mods/_template/ in releases)
+├── scripts/
+│   └── build.ps1         <- Preset build helper script
+├── tests/                <- C++ unit tests, Lua test suite, and in-game PowerShell harnesses
+└── tools/                <- Python maintenance, validation, and build helper scripts
+```
 
 ## Contributing
 

@@ -18,17 +18,14 @@
 #include <string>
 #include <vector>
 
-#include "infrastructure/vfs_override_manager.hpp"
+#include "domain/runtime/config.hpp"
+#include "domain/game_profile.hpp"
+#include "infrastructure/vfs/vfs_override_manager.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
-void require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << "[FAILED] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 void createDummyFile(const std::filesystem::path& path, const char* content = "test content")
 {
@@ -63,6 +60,26 @@ int main()
                 "Normalization 7 failed");
         require(VfsOverrideManager::normalizeVirtualPath("D:\\Games\\Disney Infinity\\mods\\mod_a\\main.lua").empty(),
                 "Normalization 8 failed: a mod's own file must never resolve to another mod");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/_root_.zip") == "_root_.zip",
+                "Normalization 9 failed: root archive key mismatch");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/bundles/_root_.zip") == "bundles/_root_.zip",
+                "Normalization 10 failed: bundles/_root_.zip must not collapse to _root_.zip");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/assets/_root_.zip") == "_root_.zip",
+                "Normalization 11 failed: assets/_root_.zip key mismatch");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/assets/bundles/_root_.zip") == "bundles/_root_.zip",
+                "Normalization 12 failed: assets/bundles/_root_.zip key mismatch");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/sound/Init.bnk") == "sound/init.bnk",
+                "Normalization 13 failed: sound/init.bnk must preserve sound/ prefix");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/sound/dialog/en/line.bnk") == "sound/dialog/en/line.bnk",
+                "Normalization 14 failed: sound/dialog/ must preserve sound/ prefix");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/sound/streams/12345.wem") == "sound/streams/12345.wem",
+                "Normalization 15 failed: sound/streams/ must preserve sound/ prefix");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/dialog/en/line.bnk") == "dialog/en/line.bnk",
+                "Normalization 16 failed: dialog/ must preserve relative prefix");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity/streams/12345.wem") == "streams/12345.wem",
+                "Normalization 17 failed: streams/ must preserve relative prefix");
+        require(VfsOverrideManager::normalizeVirtualPath("D:/Games/Disney Infinity//assets//bundles///_root_.zip") == "bundles/_root_.zip",
+                "Normalization 18 failed: repeated slashes before assets token must normalize");
         std::cout << "[Test] Path normalization passed.\n";
     }
 
@@ -193,6 +210,178 @@ int main()
         require(!vfs.readOverrideBytes("ui/icons/hud_playericons_probe.mtb", true), "Rescan revokes material opt-in");
         require(vfs.readOverrideBytes("textures/eb09ed7830de9976.tbody") == bytesCanonical, "Texture overrides retain previous behavior");
         std::cout << "[Test] Opt-in, in-place updates and fallback passed.\n";
+
+        std::cout << "[Test] 6. _root_.zip vs bundles/_root_.zip isolation...\n";
+        std::filesystem::path zipTestRoot = tempDir / "zip_isolation";
+        std::filesystem::path zipMod = zipTestRoot / "mods" / "mod_zip";
+        createDummyFile(zipMod / "_root_.zip", "ROOT_ZIP");
+        createDummyFile(zipMod / "bundles" / "_root_.zip", "BUNDLES_ROOT_ZIP");
+        createDummyFile(zipMod / "sound" / "init.bnk", "INIT_BNK");
+        createDummyFile(zipMod / "sound" / "events.hash", "EVENTS_HASH");
+        createDummyFile(zipMod / "sound" / "bankloads.bdp", "BANKLOADS_BDP");
+        createDummyFile(zipMod / "sound" / "dialog" / "en" / "vo_probe.bnk", "DIALOG_BNK");
+        createDummyFile(zipMod / "sound" / "streams" / "987654321.wem", "STREAM_WEM");
+
+        vfs.clear();
+        require(!vfs.isInitialized(), "clear() must reset initialized flag");
+        vfs.initialize(zipTestRoot);
+        require(vfs.isInitialized(), "initialize() must set initialized flag");
+        require(vfs.getOverrideCount() == 7, "Expected 7 distinct overrides without key collisions");
+
+        auto rootZip = vfs.readOverrideBytes("_root_.zip");
+        auto bundlesRootZip = vfs.readOverrideBytes("bundles/_root_.zip");
+        require(rootZip && std::string(rootZip->begin(), rootZip->end()) == "ROOT_ZIP",
+                "Expected _root_.zip to resolve to root archive");
+        require(bundlesRootZip && std::string(bundlesRootZip->begin(), bundlesRootZip->end()) == "BUNDLES_ROOT_ZIP",
+                "Expected bundles/_root_.zip to resolve to bundles archive");
+
+        auto absRootZip = vfs.readOverrideBytes((zipTestRoot / "_root_.zip").string());
+        auto absBundlesRootZip = vfs.readOverrideBytes((zipTestRoot / "bundles" / "_root_.zip").string());
+        require(absRootZip && std::string(absRootZip->begin(), absRootZip->end()) == "ROOT_ZIP",
+                "Expected absolute game-root _root_.zip to resolve to root archive");
+        require(absBundlesRootZip && std::string(absBundlesRootZip->begin(), absBundlesRootZip->end()) == "BUNDLES_ROOT_ZIP",
+                "Expected absolute game-root bundles/_root_.zip to resolve to bundles archive");
+
+        auto assetsBundlesZip = vfs.readOverrideBytes("D:/Games/Disney Infinity/assets/bundles/_root_.zip");
+        require(assetsBundlesZip && std::string(assetsBundlesZip->begin(), assetsBundlesZip->end()) == "BUNDLES_ROOT_ZIP",
+                "Expected assets/bundles/_root_.zip to stay isolated from _root_.zip");
+
+        std::filesystem::path modOnlyRoot = zipTestRoot / "mods_only_root";
+        createDummyFile(modOnlyRoot / "mod_a" / "_root_.zip", "ONLY_ROOT");
+        vfs.clear();
+        vfs.scanModsDirectory(modOnlyRoot);
+        require(vfs.resolve("_root_.zip").has_value(), "Expected _root_.zip to resolve");
+        require(!vfs.resolve("bundles/_root_.zip").has_value(),
+                "bundles/_root_.zip must NOT fall back to _root_.zip");
+        require(!vfs.resolve("D:/Games/Disney Infinity/bundles/_root_.zip").has_value(),
+                "Absolute bundles/_root_.zip must NOT collide with _root_.zip");
+
+        std::cout << "[Test] 7. sound/dialog/ and sound/streams/ alias resolution...\n";
+        vfs.clear();
+        vfs.initialize(zipTestRoot);
+        auto initBnk = vfs.readOverrideBytes("assets/sound/Init.bnk");
+        auto eventsHash = vfs.readOverrideBytes((zipTestRoot / "sound" / "Events.hash").string());
+        auto bankLoads = vfs.readOverrideBytes("D:/Games/Disney Infinity/assets/sound/BankLoads.bdp");
+        require(initBnk && std::string(initBnk->begin(), initBnk->end()) == "INIT_BNK",
+                "Expected sound/Init.bnk to resolve");
+        require(eventsHash && std::string(eventsHash->begin(), eventsHash->end()) == "EVENTS_HASH",
+                "Expected sound/Events.hash to resolve");
+        require(bankLoads && std::string(bankLoads->begin(), bankLoads->end()) == "BANKLOADS_BDP",
+                "Expected sound/BankLoads.bdp to resolve");
+
+        auto dialogCanonical = vfs.readOverrideBytes("assets/sound/dialog/en/vo_probe.bnk");
+        auto dialogAlias = vfs.readOverrideBytes("dialog/en/vo_probe.bnk");
+        auto dialogAssetsAlias = vfs.readOverrideBytes("assets\\dialog\\en\\vo_probe.bnk");
+        auto dialogAbsAlias = vfs.readOverrideBytes((zipTestRoot / "dialog" / "en" / "vo_probe.bnk").string());
+        require(dialogCanonical && std::string(dialogCanonical->begin(), dialogCanonical->end()) == "DIALOG_BNK",
+                "Expected canonical sound/dialog/ lookup to succeed");
+        require(dialogAlias && *dialogAlias == *dialogCanonical,
+                "Expected dialog/ alias to resolve to sound/dialog/");
+        require(dialogAssetsAlias && *dialogAssetsAlias == *dialogCanonical,
+                "Expected assets/dialog/ alias to resolve to sound/dialog/");
+        require(dialogAbsAlias && *dialogAbsAlias == *dialogCanonical,
+                "Expected absolute game-root dialog/ alias to resolve to sound/dialog/");
+
+        auto streamCanonical = vfs.readOverrideBytes("assets/sound/streams/987654321.wem");
+        auto streamAlias = vfs.readOverrideBytes("streams/987654321.wem");
+        auto streamAssetsAlias = vfs.readOverrideBytes("D:/Games/Disney Infinity/assets/streams/987654321.wem");
+        auto streamAbsAlias = vfs.readOverrideBytes((zipTestRoot / "streams" / "987654321.wem").string());
+        require(streamCanonical && std::string(streamCanonical->begin(), streamCanonical->end()) == "STREAM_WEM",
+                "Expected canonical sound/streams/ lookup to succeed");
+        require(streamAlias && *streamAlias == *streamCanonical,
+                "Expected streams/ alias to resolve to sound/streams/");
+        require(streamAssetsAlias && *streamAssetsAlias == *streamCanonical,
+                "Expected assets/streams/ alias to resolve to sound/streams/");
+        require(streamAbsAlias && *streamAbsAlias == *streamCanonical,
+                "Expected absolute game-root streams/ alias to resolve to sound/streams/");
+
+        require(!vfs.resolve("dialog/en/missing.bnk").has_value(),
+                "Missing dialog alias must not match");
+        require(!vfs.resolve("streams/000000000.wem").has_value(),
+                "Missing stream alias must not match");
+
+        // Exact dialog/ key must take precedence over sound/dialog/ alias when both exist.
+        createDummyFile(zipMod / "dialog" / "en" / "vo_probe.bnk", "EXACT_DIALOG_BNK");
+        vfs.scanModsDirectory(zipTestRoot / "mods");
+        auto dialogExact = vfs.readOverrideBytes("dialog/en/vo_probe.bnk");
+        auto soundDialogExact = vfs.readOverrideBytes("sound/dialog/en/vo_probe.bnk");
+        require(dialogExact && std::string(dialogExact->begin(), dialogExact->end()) == "EXACT_DIALOG_BNK",
+                "Exact dialog/ override must take precedence over sound/dialog/ alias");
+        require(soundDialogExact && std::string(soundDialogExact->begin(), soundDialogExact->end()) == "DIALOG_BNK",
+                "Canonical sound/dialog/ override must stay intact");
+
+        // Mod-owned files under <gameRoot>/mods/ must never resolve even via game-root stripping.
+        require(!vfs.resolve((zipMod / "_root_.zip").string()).has_value(),
+                "Mod-owned file under gameRoot/mods/ must never redirect");
+        std::cout << "[Test] _root_.zip isolation and sound aliases passed.\n";
+
+        std::cout << "[Test] 8. OpenGenieFile loose-open decision and config/profile gates...\n";
+        std::filesystem::path looseModFile = zipMod / "characters" / "hero.oct";
+        createDummyFile(looseModFile, "HERO_OCT");
+        vfs.scanModsDirectory(zipTestRoot / "mods");
+
+        const auto readDecision = vfs.decideLooseOpen("ASSETS\\CHARACTERS\\HERO.OCT", 0x00u, true);
+        require(readDecision.redirect, "Read open must redirect to readable loose override");
+        require(readDecision.resolvedPath == looseModFile,
+                "Read open must resolve normalized path to the loose override file");
+        require(readDecision.openFlags == VfsOverrideManager::kOpenFlagLoose,
+                "Read open with flags 0x00 must force loose flag 0x08");
+
+        const auto readExtraFlags = vfs.decideLooseOpen("characters/hero.oct", 0x04u, true);
+        require(readExtraFlags.redirect && readExtraFlags.openFlags == (0x04u | 0x08u),
+                "Read open must preserve non-write flags while setting 0x08");
+
+        for (const std::uint32_t writeFlag : {0x01u, 0x03u, 0x09u}) {
+            const auto writeDecision = vfs.decideLooseOpen("characters/hero.oct", writeFlag, true);
+            require(!writeDecision.redirect, "Write open (openFlags & 0x01) must never redirect");
+            require(writeDecision.resolvedPath.empty(), "Skipped write open must leave path empty");
+            require(writeDecision.openFlags == writeFlag, "Skipped write open must preserve flags");
+        }
+
+        const auto disabledDecision = vfs.decideLooseOpen("characters/hero.oct", 0x00u, false);
+        require(!disabledDecision.redirect && disabledDecision.openFlags == 0x00u,
+                "Disabled loose_over_packed gate must skip redirection");
+
+        const auto missingDecision = vfs.decideLooseOpen("characters/missing.oct", 0x00u, true);
+        require(!missingDecision.redirect && missingDecision.openFlags == 0x00u,
+                "Non-overridden path must fall through with original flags");
+
+        const auto emptyDecision = vfs.decideLooseOpen("", 0x00u, true);
+        require(!emptyDecision.redirect && emptyDecision.openFlags == 0x00u,
+                "Empty path must fall through with original flags");
+
+        std::filesystem::remove(looseModFile, ec);
+        const auto deletedDecision = vfs.decideLooseOpen("characters/hero.oct", 0x00u, true);
+        require(!deletedDecision.redirect && deletedDecision.openFlags == 0x00u,
+                "Deleted loose override must not force flag 0x08");
+
+        const auto profiles = crabe::domain::knownProfiles();
+        require(!profiles.empty() && profiles[0].openGenieFileRva() == 0x0001CB10u,
+                "di3-gold profile must expose OpenGenieFile RVA 0x0001CB10");
+
+        const auto defaultCfg = crabe::domain::Config::parse("", "crabe.toml");
+        require(defaultCfg.has_value() && defaultCfg->looseOverPacked(),
+                "[vfs].loose_over_packed must default to true");
+
+        const auto disabledCfg = crabe::domain::Config::parse("[vfs]\nloose_over_packed = false\n", "crabe.toml");
+        require(disabledCfg.has_value() && !disabledCfg->looseOverPacked(),
+                "[vfs].loose_over_packed must parse false");
+        require(disabledCfg->getIgnoredKeys().empty(),
+                "[vfs].loose_over_packed must be a known key");
+
+        const auto typoCfg = crabe::domain::Config::parse("[vfs]\nloose_over_pack = false\n", "crabe.toml");
+        require(typoCfg.has_value() && typoCfg->looseOverPacked(),
+                "typo in [vfs] must leave loose_over_packed at default true");
+        require(typoCfg->getIgnoredKeys().size() == 1,
+                "typo in [vfs] must be reported as an ignored key");
+
+        const auto generatedCfg = crabe::domain::Config::parse(
+            crabe::domain::buildDefaultConfigText(), "crabe.toml");
+        require(generatedCfg.has_value() && generatedCfg->looseOverPacked(),
+                "generated default crabe.toml must enable loose_over_packed");
+        require(generatedCfg->getIgnoredKeys().empty(),
+                "generated default crabe.toml must contain no unknown keys");
+        std::cout << "[Test] OpenGenieFile loose-open decisions and config/profile gates passed.\n";
 
     } catch (...) {
         std::filesystem::remove_all(tempDir, ec);

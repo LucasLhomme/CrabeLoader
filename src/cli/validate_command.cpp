@@ -10,16 +10,171 @@
 
 #include "cli/validate_command.hpp"
 
-#include "domain/mod_entry.hpp"
-#include "domain/mod_id.hpp"
-#include "domain/mod_manifest.hpp"
+#include "domain/runtime/asi_plugins.hpp"
+#include "domain/mods/mod_entry.hpp"
+#include "domain/mods/mod_id.hpp"
+#include "domain/mods/mod_manifest.hpp"
+#include "sdk/crabe_plugin.h"
+#include "shared/text_utils.hpp"
 #include "third_party/json.hpp"
 
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
 #include <format>
+#include <fstream>
+#include <optional>
+#include <string_view>
+#include <system_error>
 
 namespace crabe::cli {
 
     namespace {
+
+        constexpr std::size_t kPeHeaderReadBytes = 4096;
+        constexpr std::uintmax_t kMaxAsiFileBytes = 64ull * 1024 * 1024;
+        constexpr std::uintmax_t kMaxIniFileBytes = 16ull * 1024 * 1024;
+        constexpr std::string_view kPluginInitSymbol = CRABE_PLUGIN_INIT_SYMBOL;
+
+        using crabe::shared::lowercaseAscii;
+        using crabe::shared::pathToUtf8;
+
+        // Reads up to maxBytes from a binary file; returns nullopt if it cannot be opened or read.
+        [[nodiscard]] std::optional<std::vector<std::byte>> readBinaryFile(const std::filesystem::path& path,
+                                                                           std::size_t maxBytes)
+        {
+            std::ifstream stream(path, std::ios::binary);
+            if (!stream)
+                return std::nullopt;
+
+            std::vector<std::byte> bytes(maxBytes);
+            if (maxBytes > 0) {
+                stream.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(maxBytes));
+                if (stream.bad())
+                    return std::nullopt;
+                bytes.resize(static_cast<std::size_t>(stream.gcount()));
+            }
+            return bytes;
+        }
+
+        // Checks every top-level .asi binary for valid Win32 PE32 format and the optional CrabePluginInit export.
+        void validateAsiPlugins(const std::vector<std::filesystem::path>& asiPlugins,
+                                std::vector<ValidateFinding>& findings)
+        {
+            for (const std::filesystem::path& plugin : asiPlugins) {
+                const std::string name = pathToUtf8(plugin.filename());
+                std::error_code sizeEc;
+                const std::uintmax_t fileSize = std::filesystem::file_size(plugin, sizeEc);
+                if (sizeEc) {
+                    findings.push_back(ValidateFinding{
+                        Severity::Error,
+                        std::format(".asi plugin '{}' could not be inspected", name) });
+                    continue;
+                }
+
+                const bool truncatedForExport = fileSize > kMaxAsiFileBytes;
+                const std::size_t readLimit = truncatedForExport
+                    ? kPeHeaderReadBytes
+                    : static_cast<std::size_t>(fileSize);
+                const std::optional<std::vector<std::byte>> bytes = readBinaryFile(plugin, readLimit);
+                if (!bytes) {
+                    findings.push_back(ValidateFinding{
+                        Severity::Error,
+                        std::format(".asi plugin '{}' could not be read", name) });
+                    continue;
+                }
+
+                const crabe::domain::PluginBinary kind = crabe::domain::classifyPluginBinary(*bytes);
+                if (kind != crabe::domain::PluginBinary::Win32Dll) {
+                    findings.push_back(ValidateFinding{
+                        Severity::Error,
+                        std::format(".asi plugin '{}' is invalid: {}",
+                                    name, crabe::domain::pluginBinaryProblem(kind)) });
+                    continue;
+                }
+
+                if (truncatedForExport) {
+                    findings.push_back(ValidateFinding{
+                        Severity::Warning,
+                        std::format(".asi plugin '{}' exceeds 64 MiB; export table check for '{}' was skipped",
+                                    name, kPluginInitSymbol) });
+                    continue;
+                }
+
+                if (!crabe::domain::pe32ExportsSymbol(*bytes, kPluginInitSymbol)) {
+                    findings.push_back(ValidateFinding{
+                        Severity::Warning,
+                        std::format(".asi plugin '{}' does not export '{}'; it will load as a legacy ASI plugin",
+                                    name, kPluginInitSymbol) });
+                }
+            }
+        }
+
+        // Checks all .ini files under modDir for non-ASCII bytes that GetPrivateProfileStringA corrupts.
+        void validateIniEncoding(const std::filesystem::path& modDir,
+                                 std::vector<ValidateFinding>& findings)
+        {
+            std::vector<std::filesystem::path> iniFiles;
+            std::error_code iterEc;
+            for (std::filesystem::recursive_directory_iterator it(modDir, iterEc), end;
+                 !iterEc && it != end; it.increment(iterEc)) {
+                std::error_code typeEc;
+                if (it->is_regular_file(typeEc) && lowercaseAscii(pathToUtf8(it->path().extension())) == ".ini")
+                    iniFiles.push_back(it->path());
+            }
+
+            std::ranges::sort(iniFiles, {}, [&](const std::filesystem::path& file) {
+                std::error_code relEc;
+                const std::filesystem::path rel = std::filesystem::relative(file, modDir, relEc);
+                return lowercaseAscii(pathToUtf8(relEc ? file.filename() : rel.generic_string()));
+            });
+
+            for (const std::filesystem::path& iniPath : iniFiles) {
+                std::error_code relEc;
+                const std::filesystem::path rel = std::filesystem::relative(iniPath, modDir, relEc);
+                const std::string displayName = relEc ? pathToUtf8(iniPath.filename()) : rel.generic_string();
+
+                std::error_code sizeEc;
+                const std::uintmax_t fileSize = std::filesystem::file_size(iniPath, sizeEc);
+                if (sizeEc || fileSize > kMaxIniFileBytes) {
+                    findings.push_back(ValidateFinding{
+                        Severity::Warning,
+                        std::format(".ini file '{}' could not be scanned for ASCII encoding", displayName) });
+                    continue;
+                }
+
+                std::ifstream stream(iniPath, std::ios::binary);
+                if (!stream) {
+                    findings.push_back(ValidateFinding{
+                        Severity::Warning,
+                        std::format(".ini file '{}' could not be read", displayName) });
+                    continue;
+                }
+
+                std::string lineText;
+                std::size_t lineNumber = 0;
+                while (std::getline(stream, lineText)) {
+                    ++lineNumber;
+                    bool found = false;
+                    for (std::size_t col = 0; col < lineText.size(); ++col) {
+                        const unsigned char byte = static_cast<unsigned char>(lineText[col]);
+                        if (byte >= 0x80) {
+                            findings.push_back(ValidateFinding{
+                                Severity::Warning,
+                                std::format(".ini file '{}' contains non-ASCII byte 0x{:02X} on line {}; "
+                                            "GetPrivateProfileStringA may corrupt UTF-8 characters",
+                                            displayName, byte, lineNumber),
+                                lineNumber,
+                                col + 1 });
+                            found = true;
+                            break;
+                        }
+                    }
+                    if (found)
+                        break;
+                }
+            }
+        }
 
         // Formats a list of ignored JSON keys into a comma-separated string.
         [[nodiscard]] std::string joinIgnoredKeys(const std::vector<std::string>& keys)
@@ -91,14 +246,19 @@ namespace crabe::cli {
             report.entryScript = plan.entryScript;
             report.entryScriptExists = !plan.isEmpty();
             report.contentDirectories = plan.contentDirectories;
+            report.asiPlugins = plan.asiPlugins;
+            report.vfsOverrideCount = plan.vfsOverrideCount;
             report.contentOnly = plan.isContentOnly();
             if (plan.isEmpty()) {
                 report.findings.push_back(ValidateFinding{
                     Severity::Error,
-                    std::format("entry script '{}' does not exist, and '{}' holds no .lua file "
-                                "either",
+                    std::format("entry script '{}' does not exist, and '{}' holds no .lua file, "
+                                ".asi plugin, or VFS override asset either",
                                 plan.entryScript.string(), modDir.string()) });
             }
+
+            validateAsiPlugins(report.asiPlugins, report.findings);
+            validateIniEncoding(modDir, report.findings);
 
             return report;
         }
@@ -116,6 +276,10 @@ namespace crabe::cli {
                 });
             }
 
+            nlohmann::json asiPluginNames = nlohmann::json::array();
+            for (const std::filesystem::path& plugin : report.asiPlugins)
+                asiPluginNames.push_back(plugin.filename().generic_string());
+
             return nlohmann::json{
                 { "target", report.target.generic_string() },
                 { "hasManifest", report.hasManifest },
@@ -125,6 +289,8 @@ namespace crabe::cli {
                 { "entryScript", report.entryScript.generic_string() },
                 { "entryScriptExists", report.entryScriptExists },
                 { "contentDirectories", report.contentDirectories },
+                { "asiPlugins", asiPluginNames },
+                { "vfsOverrideCount", report.vfsOverrideCount },
                 { "contentOnly", report.contentOnly },
                 { "exitCode", report.exitCode() },
                 { "ok", report.exitCode() == 0 },
@@ -181,13 +347,20 @@ namespace crabe::cli {
             report.entryScript = plan.entryScript;
             report.entryScriptExists = !plan.isEmpty();
             report.contentDirectories = plan.contentDirectories;
+            report.asiPlugins = plan.asiPlugins;
+            report.vfsOverrideCount = plan.vfsOverrideCount;
             report.contentOnly = plan.isContentOnly();
             if (plan.isEmpty()) {
                 report.findings.push_back(ValidateFinding{
                     Severity::Warning,
-                    "no mod.json, no .lua file directly inside this folder, and no characters/ "
-                    "or skilltrees/ either; nothing will load" });
+                    "no mod.json, no .lua file or .asi plugin directly inside this folder, and "
+                    "no characters/, skilltrees/, or VFS override assets either; nothing will "
+                    "load" });
             }
+
+            validateAsiPlugins(report.asiPlugins, report.findings);
+            validateIniEncoding(path, report.findings);
+
             return report;
         }
 
@@ -231,6 +404,19 @@ namespace crabe::cli {
                 joined += dir;
             }
             out << "  content: " << joined << "/ (read by the loader at startup)\n";
+        }
+        if (!report.asiPlugins.empty()) {
+            std::string joined;
+            for (const std::filesystem::path& plugin : report.asiPlugins) {
+                if (!joined.empty())
+                    joined += ", ";
+                joined += plugin.filename().string();
+            }
+            out << "  plugins: " << joined << " (loaded as native .asi plugins)\n";
+        }
+        if (report.vfsOverrideCount > 0) {
+            out << "  vfs:     " << report.vfsOverrideCount
+                << " override file(s) (served by the VFS at runtime)\n";
         }
 
         if (report.contentOnly) {

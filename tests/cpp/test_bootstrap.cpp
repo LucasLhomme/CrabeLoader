@@ -19,19 +19,13 @@
 #include "bootstrap/load_loader.hpp"
 #include "shared/loader_marker.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
 using crabe::bootstrap::LoaderStart;
 namespace fs = std::filesystem;
 
-/// Asserts that a boolean condition is satisfied or exits immediately.
-void require(bool condition, const std::string& message)
-{
-    if (!condition) {
-        std::cerr << "[FAIL] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 /// Copies a probe into its own folder under a given name, as the bootstrap would find it.
 fs::path placeAs(const fs::path& probe, std::string_view folderName, const wchar_t* fileName)

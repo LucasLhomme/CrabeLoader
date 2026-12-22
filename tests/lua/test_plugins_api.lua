@@ -92,4 +92,55 @@ suite.cases[#suite.cases + 1] = {
     end,
 }
 
+suite.cases[#suite.cases + 1] = {
+    "take returns nil without the bridge and atomically consumes a value",
+    function(state)
+        state.Crabe._pluginTakeValue = nil
+        assertEquals(state.Crabe.Plugins.take("k"), nil, "no native")
+
+        local store = { ["mod.token"] = "abc" }
+        state.Crabe._pluginTakeValue = function(key)
+            local v = store[key]
+            store[key] = nil
+            return v
+        end
+        assertEquals(state.Crabe.Plugins.take(""), nil, "empty key")
+        assertEquals(state.Crabe.Plugins.take(nil), nil, "nil key")
+        assertEquals(state.Crabe.Plugins.take("mod.token"), "abc", "first take returns value")
+        assertEquals(state.Crabe.Plugins.take("mod.token"), nil, "second take returns nil")
+    end,
+}
+
+suite.cases[#suite.cases + 1] = {
+    "watch matches prefix, unwatch removes by identity, and reload revokes owned watchers",
+    function(state)
+        local seen = {}
+        local w = state.Crabe.Plugins.watch("portal.", function(k, v)
+            seen[#seen + 1] = k .. "=" .. tostring(v)
+        end)
+        state.Crabe.Plugins._notifyChanged("portal.state", "ready")
+        state.Crabe.Plugins._notifyChanged("other.key", "ignored")
+        state.Crabe.Plugins._notifyChanged("portal.state", nil)
+        assertEquals(#seen, 2, "two matching notifications")
+        assertEquals(seen[1], "portal.state=ready", "set notification")
+        assertEquals(seen[2], "portal.state=nil", "erase notification")
+
+        assertTrue(state.Crabe.Plugins.unwatch(w), "unwatch removes registered watcher")
+        assertFalse(state.Crabe.Plugins.unwatch(w), "second unwatch returns false")
+        state.Crabe.Plugins._notifyChanged("portal.state", "after")
+        assertEquals(#seen, 2, "no call after unwatch")
+
+        state.Crabe.Registry.setCurrentOwner("mod.test")
+        state.Crabe.Plugins.watch("", function(k, v)
+            seen[#seen + 1] = "all:" .. k .. "=" .. tostring(v)
+        end)
+        state.Crabe.Registry.setCurrentOwner(nil)
+        state.Crabe.Plugins._notifyChanged("x.y", "1")
+        assertEquals(#seen, 3, "empty prefix matches all")
+        state.Crabe.Registry.revokeAllMods()
+        state.Crabe.Plugins._notifyChanged("x.y", "2")
+        assertEquals(#seen, 3, "watcher revoked on reload")
+    end,
+}
+
 return suite

@@ -138,12 +138,29 @@ thread, before the game's own code runs. It passes a table of functions that sta
 | Function | What it does |
 | :--- | :--- |
 | `log(api, level, message)` | Writes a line to `loader.log`, prefixed with your plugin's file name. |
-| `installHook(api, target, detour, &original, name)` | Hooks a function through CrabeLoader's hook registry. A target another owner already hooks is refused instead of silently corrupted, and crash reports name your plugin. Returns 1 or 0. |
+| `installHook(api, target, detour, &original, name)` | Hooks a function through CrabeLoader's hook registry. A target another owner already hooks or that CrabeLoader reserved is refused instead of silently corrupted, and crash reports name your plugin. Returns 1 or 0. |
 | `removeHooks(api)` | Removes every hook your plugin installed. |
 | `runLua(api, code)` | Queues a Lua chunk for the game's Lua state, with `Crabe` and `Game` available. It runs on the next loader tick, and errors are logged under your plugin's name. |
 | `setValue(api, key, value)` / `getValue(api, key, buffer, size)` | Share text values with Lua mods (`Crabe.Plugins.get` / `Crabe.Plugins.set`) and with other plugins. |
 | `onPresent(api, callback, user)` | *(API v2)* Calls `callback(swapChain, flags, user)` on the render thread in every `IDXGISwapChain::Present`, before CrabeLoader's overlay. `NULL` removes it. |
 | `onBeforeResize(api, callback, user)` | *(API v2)* Calls `callback(swapChain, user)` in `IDXGISwapChain::ResizeBuffers`, before the buffers are released. Drop every back-buffer reference there. `NULL` removes it. |
+| `guardedCall(api, fn, user, label, outFault)` | *(API v3)* Runs `fn(user)` under `CrashHandler::runGuarded` (SEH) with no C++ unwinding across the C ABI boundary. Returns `1` on clean exit, `0` on fault (filling `outFault` when non-`NULL`). |
+| `breadcrumb(api, message)` | *(API v3)* Appends a UTF-8 diagnostic breadcrumb tagged with the plugin's name to the crash reporter ring buffer. |
+| `onFrame(api, callback, user)` | *(API v3)* Calls `callback(dt, user)` on the game script thread from `Loader::runTicks` (falling back to `onPresent` when no main-loop tick is active). `NULL` removes it. A faulting callback is logged once and disabled. |
+| `onEvent(api, eventName, callback, user)` | *(API v3)* Subscribes `callback(eventName, payload, user)` to lifecycle events (`"lua_ready"`, `"world_loaded"`, `"world_unloading"`, or `"*"` for all events). `NULL` removes the subscription. |
+| `takeValue(api, key, buffer, size)` | *(API v3)* Atomically reads and erases a shared value under the same lock as `getValue`/`setValue`. Returns the full length in bytes, or `-1` when unset. |
+| `onValueChanged(api, keyPrefix, callback, user)` | *(API v3)* Fires `callback(key, value, user)` (`value == NULL` on erase/take) for shared keys matching `keyPrefix` (`""` or `NULL` matches all). Invoked outside the lock. `NULL` removes the watcher. |
+| `runLuaEx(api, code, onResult, user)` | *(API v3)* Queues a Lua chunk like `runLua` and delivers `(ok, result, user)` on the script thread. |
+| `registerLuaNative(api, tableName, fieldName, fn)` | *(API v3)* Registers a Lua C function as `tableName.fieldName` via `LuaCall::registerNativeFunction` (queued if Lua is not ready yet). |
+| `getEnvInfo(api, outInfo)` | *(API v3)* Fills `CrabeEnvInfo` (caller sets `size = sizeof(CrabeEnvInfo)`) with game root path, active profile id/name, and executable PE identity (`TimeDateStamp`, `SizeOfImage`, `CheckSum`). |
+| `getConfigValue(api, key, buffer, size)` | *(API v3)* Reads a scalar value from `Crabe/crabe.toml` by dotted key (e.g. `"display.windowMode"`). Returns full length or `-1`. |
+
+API v3 is strictly append-only and binary compatible with v1 and v2 plugins. On Win32 (x86), the prefix sizes are **v1 = 40 bytes** (`CRABE_PLUGIN_API_V1_SIZE`), **v2 = 48 bytes** (`CRABE_PLUGIN_API_V2_SIZE`), and **v3 = 88 bytes** (`sizeof(CrabePluginApi)`). Plugins built against an older header continue to load unchanged; v3-aware plugins should check `api->version >= 3` and `api->size >= sizeof(CrabePluginApi)` before calling v3 entries.
+
+A plugin may also export the optional `CrabePluginShutdown(const CrabePluginApi* api)` function (API v3).
+CrabeLoader calls it in **reverse load order** under SEH from `Loader::uninitialize()`, at most once per
+plugin. Because normal `ExitProcess()` terminates secondary threads before `DLL_PROCESS_DETACH`, keep
+shutdown fast and avoid blocking `join()` calls under the loader lock.
 
 Every function takes the table first and can be called from any thread. Strings are UTF-8.
 
@@ -220,6 +237,54 @@ extern "C" __declspec(dllexport) void __cdecl CrabePluginInit(const CrabePluginA
     api->onBeforeResize(api, &onBeforeResize, nullptr);
 }
 ```
+
+## Reserved core hook targets
+
+Before `.asi` plugins start, CrabeLoader reserves the game's core Lua entry points in the hook registry
+under the owner `CrabeLoader:LuaCore`:
+
+* `lua_pcall`
+* `luaL_loadbuffer`
+* `luaL_loadfile`
+
+CrabeLoader's Lua modding runtime relies on these three detours to observe script loads, apply chunk
+overrides and patches, and run mod ticks. Letting a plugin hook them first would silently break Lua
+modding.
+
+If a plugin calls `api->installHook` on any reserved address (or an overlapping byte range), the registry
+refuses the hook, `installHook` returns `0`, and `loader.log` records an error naming the plugin and the
+reservation owner. Plugins that want to interact with Lua should use `api->runLua` instead of hooking
+these core Lua functions directly.
+
+During initialization, `LuaCall` requires both the `luaL_loadbuffer` and `lua_pcall` hooks to succeed;
+if an external loader hooked either function before CrabeLoader started, initialization fails loudly and
+logs the blocking owner in `loader.log`.
+
+## PC 1.03 x86 ABI & Hooking Pitfalls
+
+Before installing a native hook on `DisneyInfinity3.exe`, verify the target's register usage and stack cleanup (`ret N`) directly. Several PC 1.03 subsystems differ from naive assumptions:
+
+* **`UI_*` Lua handlers are `__thiscall(self, L)` (`ret 4`), not `__cdecl(L)`:** The dispatcher (`0x741530`) passes the bound object in `ECX` before calling handlers such as `UI_LaunchLevel` (`0x781350`) and `UI_TriggerEvent` (`0x74FBC0`). Declaring a detour as `__cdecl(lua_State* L)` clobbers `ECX` and crashes inside the Lua binding layer.
+* **`AgentDataInit` callbacks are `__cdecl`:** `AgentData` initialization functions accept `(void* data, const void* dnaTable)` using `__cdecl`, never `__thiscall`.
+* **LIFO ScriptVM stack discipline:** Engine ScriptVM `Push*` and `Pop*` helpers operate strictly last-in, first-out. Always pop arguments in the exact reverse order and type in which they were pushed; mismatched types or ordering silently corrupt subsequent stack slots and caller arguments.
+* **`SurgeHandlerInitialize` (`0x2B0C40`) takes a 0-based ordinal:** Unlike `ImpulseHandlerInitialize` (which takes a 32-bit hash), the third parameter to `SurgeHandlerInitialize` is the node's 0-based Surge port ordinal (e.g. `0`, `1`). It is truncated to a single byte and used as a table index; passing a 32-bit hash grows the internal array out of bounds and corrupts adjacent stack data.
+* **`Event_Base::CloseEvent` (`0x116C7B0`, `ret 4`) vs `Terminate` (`0x116C820`, `ret 0`):** To close a screen event cleanly, call `CloseEvent(bool clearSender)` (`0x116C7B0`, `__thiscall`, `ret 4`) with `false`. Calling `Terminate()` (`0x116C820`, `ret 0`) destroys the event without notifying screen consumers, causing a crash on the next level launch. Always resolve event handles via `EventManager::FindEventFromHandle` (`0x74A710`, `__stdcall`) rather than reading `+0x04` (the handle is stored at `event + 0x2C`).
+
+## Shutdown & Threads (`ExitProcess`)
+
+During a normal exit (`WM_CLOSE` / `ExitProcess()`), Windows terminates all secondary threads **before** invoking `DllMain` with `DLL_PROCESS_DETACH` and `lpReserved != nullptr`, and before running CRT static destructors.
+
+* **Never call `join()` under the loader lock:** Waiting on a thread handle inside `DLL_PROCESS_DETACH` deadlocks or fails because the OS has already stopped the thread.
+* **Call `detach()` on running `std::thread` instances:** When `lpReserved != nullptr`, detach any still-joinable `std::thread` objects (or avoid blocking teardown in static destructors). Otherwise, `std::thread::~thread()` calls `std::terminate()` and the process exits with fail-fast code `0xC0000409` (`STATUS_STACK_BUFFER_OVERRUN`).
+* Do not rely on optional plugin shutdown callbacks executing during a normal `ExitProcess()` sequence (when `Loader::uninitialize()` runs cleanly, `CrabePluginShutdown` is dispatched in reverse load order under SEH).
+
+## Actor & Zone Lifetime
+
+Never cache raw `AgentData*` or `NodeState*` pointers across frames, callbacks, or zone transitions. Objects may be destroyed and their memory reused whenever an actor despawns, a gadget deactivates, or a zone unloads.
+
+* **Store `AgentHandle` (`uint32_t`) instead:** Treat the handle strictly as an opaque ID (values look like `0x3000xxxx`), never as a dereferenceable pointer.
+* **Resolve every frame via `AgentSystem::GetData` (`0x29ECD0`, `__cdecl`):** Always check the returned pointer for `nullptr` before use.
+* Clear stored handles and detach references from any independent helper object on actor deactivation and destruction.
 
 ## Other ASI loaders
 

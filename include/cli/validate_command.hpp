@@ -38,6 +38,8 @@ namespace crabe::cli {
         std::filesystem::path entryScript;
         bool entryScriptExists{false};
         std::vector<std::string> contentDirectories;
+        std::vector<std::filesystem::path> asiPlugins;
+        std::size_t vfsOverrideCount{0};
         bool contentOnly{false};
         std::vector<ValidateFinding> findings;
 

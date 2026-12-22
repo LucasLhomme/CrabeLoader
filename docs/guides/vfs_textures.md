@@ -71,10 +71,15 @@ The loose file is read each time the engine requests that texture. A texture the
 
 ## 3b. Scope & Safety
 
-* Only `.tbody` requests are served from loose files. Other asset types (models, materials, scripts) keep going through the Win32 hooks and archives as before.
+* Loose `.tbody` texture requests are served through `EngineAssetLoader`. Additionally, CrabeLoader hooks `OpenGenieFile` (RVA `0x1CB10`) to serve readable loose mod overrides ahead of packed `.zip` archives at priority 0. Toggle the `OpenGenieFile` hook in `Crabe/crabe.toml` with `[vfs].loose_over_packed = true` (default).
 * If anything fails while serving a loose file (unreadable file, empty file, allocation failure), the engine silently falls back to the archive version and a warning is written to `loader.log`.
 * Each served texture is logged once per request in `loader.log` as `EngineAssetLoader: served loose override '<path>'` (capped at 500 lines).
 * Next to `DisneyInfinity3.exe`, an empty file named `crabe_disable_asset_override.txt` turns the substitution off, and `crabe_probe_asset_loader.txt` logs every texture request the engine makes (for diagnosing a texture that does not show up).
+
+### VFS Caveats
+
+* **Root files without `/` bypass `_root_.zip`:** Files requested without a directory separator (such as `tips.lua` or `namedcameras.lua`) are resolved outside `_root_.zip` (from `assets/data.zip`). Override them via loose file shadowing rather than placing them inside `_root_.zip`.
+* **Nested `.zip` archives inside `_root_.zip` are not mounted automatically:** Packing a `.zip` archive inside `_root_.zip` leaves its contents invisible to the engine. Store unpacked loose files directly at their expected internal paths.
 
 ---
 

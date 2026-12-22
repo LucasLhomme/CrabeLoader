@@ -20,10 +20,10 @@
 #include <string_view>
 #include <vector>
 
-#include "domain/dependency_resolver.hpp"
-#include "domain/mod_manifest.hpp"
-#include "domain/semver.hpp"
-#include "infrastructure/vfs_override_manager.hpp"
+#include "domain/mods/dependency_resolver.hpp"
+#include "domain/mods/mod_manifest.hpp"
+#include "domain/mods/semver.hpp"
+#include "infrastructure/vfs/vfs_override_manager.hpp"
 
 namespace {
 

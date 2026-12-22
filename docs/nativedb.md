@@ -36,17 +36,9 @@ What differs is game-side Lua (890 vs 622 functions) and which **UI screen objec
 
 Everything below is a native the *game engine* registered in `_G` — CrabeLoader only wraps it. `Crabe.*` is different: it is CrabeLoader's own API, and most of it (`Crabe.dump.*`, `Crabe.log`, …) is pure Lua with no engine involvement at all.
 
-One exception: `Crabe.SetWindowMode`/`Crabe.GetWindowMode` (`src/api/05_window.lua`) wrap `Crabe._setWindowModeNative`, a real C++ function registered with `lua_pushcclosure` (`LuaRuntime::registerNatives`, `src/lua_runtime.cpp`) — not a wrapper around a game native, because no native anywhere in this dump exposes window/fullscreen/display state (exhaustive search: zero hits for `window`/`fullscreen`/`display`/`borderless`). It exists because Win32 window styling can only happen from C++, where `RenderHook` already holds the real `HWND`. Any future loader-side (as opposed to game-side) capability follows the same `_underscorePrefixed` native + ergonomic Lua wrapper pattern.
+One exception: `Crabe.SetWindowMode`/`Crabe.GetWindowMode` (`src/api/00_core.lua`) wrap `Crabe._setWindowModeNative`, a real C++ function registered with `lua_pushcclosure` (`LuaRuntime::registerNatives`, `src/application/scripting/lua_runtime.cpp`) — not a wrapper around a game native, because no native anywhere in this dump exposes window/fullscreen/display state (exhaustive search: zero hits for `window`/`fullscreen`/`display`/`borderless`). It exists because Win32 window styling can only happen from C++, where `RenderHook` already holds the real `HWND`. Any future loader-side (as opposed to game-side) capability follows the same `_underscorePrefixed` native + ergonomic Lua wrapper pattern.
 
-`Crabe.inspect.*` (`src/api/40_inspect.lua`) follows that same pattern over a second set of C++ natives, and answers a question this database cannot: *what does a native actually compile to*. It reads the game's own memory — find a string, find the code that pushes it, read bytes, list a function's `call` targets — so the binary can be explored from the console instead of rebuilding the loader per question:
-
-```
-=Crabe.inspect.dumpNative("System_StartButtonPushed")  -- address, RVA, bytes, callees
-=string.format("%X", Crabe.inspect.native("RemovePlayer"))
-=#Crabe.inspect.xrefs(Crabe._findString("DropInBlocked"))  -- code sites using that string
-```
-
-Note `inspect.native()` uses a different lookup from the Lua standard library's `{ name, fn }` table: the game emits `mov eax, <fn>` / `xor ecx, ecx` / `push <name>` per native, so the function pointer sits 6 bytes before the push. It is read-only — nothing in `Crabe.inspect` writes to game memory. See [modding.md](modding.md) for the general workflow this enables; the splitscreen mod (separate repo) is a full worked example built on exactly this toolkit.
+*(Note: an earlier `src/api/40_inspect.lua` / `Crabe.inspect.*` helper module is no longer part of `src/api/`; use `tools/symbol_indexer.py` offline for PE32 RTTI/VFTable lookup and `docs/rva_reference.md` for verified engine RVAs.)*
 
 ## Confirmed natives
 
@@ -86,7 +78,7 @@ Called with zero or `(playerID)` and returned without error — tested from the 
 
 | Native                      | Signature                | Notes                                                                                                        |
 | --------------------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------ |
-| `UI_CurrentWorldName`     | `() -> string`         | tested:`"TBX_Onboard"`                                                                                     |
+| `UI_CurrentWorldName`     | `() -> string`         | Returns the active **MasterZone** name (not necessarily the sub-level name); tested: `"TBX_Onboard"`        |
 | `UI_GetPlayerZoneName`    | `(playerID) -> string` | tested:`"TBX_Onboard"`, same as the world name at the hub                                                  |
 | `UI_GetInventoryToyCount` | `(playerID) -> number` | tested:`0` (no toys owned in this save)                                                                    |
 | `UI_GetGamerTag`          | `(playerID) -> string` | tested: empty string — no error, plausibly not signed into a platform identity                              |
@@ -143,7 +135,7 @@ Low-level engine diagnostics and time management (`0x114ebe0` direct C-closure).
 | `System_SendMessage`                   | `(message: string)`                 | Dispatches system-level event string                     |
 | `System_SendMessageFromPlayer`         | `(playerID: number, msg: string)`   | Sends message routed from specific player slot           |
 | `System_StartButtonPushed`             | `(playerID: number) -> bool`        | Checks if Start/Menu button was pressed this tick        |
-| `System_LockController`                | `(controllerIndex: number)`         | Restricts input to specified gamepad                     |
+| `System_LockController`                | `(controllerIndex: string)`         | Pass string `'0'` (not integer `0`) before launching a level from the title screen |
 | `System_UnlockAllControllers`          | `()`                                | Clears input lock across all gamepads                    |
 
 ### Pause and Game Lifecycle
@@ -152,7 +144,7 @@ Game flow and screen transitions.
 
 | Native                                 | Signature                           | Notes                                                    |
 | -------------------------------------- | ----------------------------------- | -------------------------------------------------------- |
-| `Pause_PauseGame`                      | `()`                                | Freezes gameplay ticks and opens pause overlay           |
+| `Pause_PauseGame`                      | `()`                                | Freezes gameplay ticks and opens pause overlay (see PC 1.03 pitfalls below) |
 | `Pause_UnPauseFromPausedScreen`        | `()`                                | Resumes execution from pause state                       |
 | `Pause_ExitGame`                       | `()`                                | Triggers graceful teardown and exits to OS               |
 | `Pause_OKToSaveInPause`                | `() -> bool`                        | Validates if save state write is permitted at pause      |
@@ -161,6 +153,15 @@ Game flow and screen transitions.
 | `UI_LaunchLevel`                       | `(worldName: string)`               | Loads requested zone or playset map (e.g. `"DOR_Reef"`)  |
 | `UI_LaunchMainMenu`                    | `()`                                | Loads root frontend menu                                 |
 | `UI_IsSteamGame`                       | `() -> bool`                        | `true` on Gold Edition Steam releases                    |
+
+#### PC 1.03 Behavioral Pitfalls
+
+* **`UI_CurrentWorldName` returns the active MasterZone:** On multi-zone worlds, `UI_CurrentWorldName()` reports the parent MasterZone name rather than the individual sub-level name. Match against the MasterZone name when detecting which world is loaded.
+* **`UI_LaunchLevel` from the title screen needs `System_LockController('0')`:** Call `System_LockController('0')` — passing the **string `'0'`**, not integer `0` — before calling `UI_LaunchLevel` from the frontend/title screen. Without a locked controller, the player slot is not flagged as a local player and initial avatar creation is skipped.
+* **`Pause_PauseGame` return value and controller lock behavior:**
+  * A `true` return value from `Pause_PauseGame` does **not** guarantee that the pause screen actually opened; an active pause-hide event can suppress it.
+  * When player `0` has no locked controller on PC (`lockedControllerIndex[0] == -1`), calling pause with a non-null controller causes the engine's player-index lookup to return `-1` and abort before dispatching the `"Pause"` message.
+  * Avoid opening a blocking pause screen synchronously inside a presentation-finished callback before active frames (`dt > 0`) allow mission/unlock state transitions to tick.
 
 ### Audio and Sound Effects
 

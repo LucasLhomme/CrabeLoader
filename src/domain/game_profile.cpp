@@ -3,12 +3,13 @@
 ** File description:
 ** Holds every supported build profile, its measured RVAs, and the pure half of identifying one.
 ** PE field offsets come from the PE/COFF specification; the identity is read from a byte span.
-** Reads no process; the running image is fetched by src/infrastructure/game_profile_detect.cpp.
+** Reads no process; image fetch is in src/infrastructure/engine/game_profile_detect.cpp.
 **
 ** Authors: @LucasLhomme
 */
 
 #include "domain/game_profile.hpp"
+#include "shared/text_utils.hpp"
 
 #include <cstddef>
 #include <cstdint>
@@ -42,25 +43,6 @@ namespace {
                             std::size_t offset, std::size_t size) noexcept
     {
         return offset <= image.size() && size <= image.size() - offset;
-    }
-
-    // Reads a 16-bit little-endian unsigned integer from the image.
-    [[nodiscard]] std::uint16_t readU16(std::span<const unsigned char> image,
-                                        std::size_t offset) noexcept
-    {
-        return static_cast<std::uint16_t>(static_cast<std::uint16_t>(image[offset])
-                                         | static_cast<std::uint16_t>(
-                                             static_cast<std::uint16_t>(image[offset + 1]) << 8));
-    }
-
-    // Reads a 32-bit little-endian unsigned integer from the image.
-    [[nodiscard]] std::uint32_t readU32(std::span<const unsigned char> image,
-                                        std::size_t offset) noexcept
-    {
-        return static_cast<std::uint32_t>(image[offset])
-             | (static_cast<std::uint32_t>(image[offset + 1]) << 8)
-             | (static_cast<std::uint32_t>(image[offset + 2]) << 16)
-             | (static_cast<std::uint32_t>(image[offset + 3]) << 24);
     }
 
     constexpr crabe::domain::SymbolRva kDi3GoldLuaSymbols[] = {
@@ -153,6 +135,27 @@ namespace {
         { "MifareMini::WriteAction",                0x00026DF0 },
         { "MifareMini::WriteOwner",                 0x00026E70 },
         { "MifareMini::WriteProgressionData",       0x00026F40 },
+        { "GetIGPType",                             0x009AB7B0 },
+        { "OpenGenieFile",                          0x0001CB10 },
+        { "CAkMusicPBI::SeekOnStarvation",          0x0152C560 },
+        { "CAkVPLSrcCbxNode::SeekReturnSite",       0x015745F2 },
+        { "_purecall",                              0x00EB9B85 },
+        { "g_ZoneMgr",                              0x01E5F548 },
+        { "ZoneManager::FindWorldNodeByName",       0x00F9F1F0 },
+        { "RefCountedPtr::Release",                 0x0023DA40 },
+        { "Renderer::Light::SetIntensity",          0x0023CA30 },
+        { "Renderer::Light::SetFalloffRadius",      0x0023CC90 },
+        { "LightingMgr::s_Revision",                0x01C16CF0 },
+        { "g_RealmManager",                         0x01E035B4 },
+        { "RealmManager::GetRealmCrc",              0x002F32F0 },
+        { "RealmManager::SetBlendAmountAll",        0x002F3440 },
+        { "Actor::GetActiveComponentInClass",       0x00347410 },
+        { "AiAvatarDriver::TriggerLocalAction",     0x0089D510 },
+        { "g_ActionEventPool",                      0x01E5F7E8 },
+        { "ActionEventPool::Alloc",                 0x01134050 },
+        { "EventParamWriter::Instance",             0x00F3C310 },
+        { "EventParamWriter::SetInt",               0x00F47FE0 },
+        { "GenieString::Ctor",                      0x00018310 },
     };
 
     constexpr crabe::domain::GameProfile kKnownProfiles[] = {
@@ -199,6 +202,36 @@ namespace crabe::domain {
         return kUnmeasured;
     }
 
+    // Resolves the RVA of GetIGPType for this profile, or kUnmeasured if absent.
+    std::uint32_t GameProfile::getIgpTypeRva() const noexcept
+    {
+        return engineSymbolRva("GetIGPType");
+    }
+
+    // Resolves the RVA of OpenGenieFile for this profile, or kUnmeasured if absent.
+    std::uint32_t GameProfile::openGenieFileRva() const noexcept
+    {
+        return engineSymbolRva("OpenGenieFile");
+    }
+
+    // Resolves the RVA of the CAkMusicPBI seek handler for this profile, or kUnmeasured if absent.
+    std::uint32_t GameProfile::wwiseMusicSeekRva() const noexcept
+    {
+        return engineSymbolRva("CAkMusicPBI::SeekOnStarvation");
+    }
+
+    // Resolves the RVA of the CAkVPLSrcCbxNode seek return site, or kUnmeasured if absent.
+    std::uint32_t GameProfile::wwiseMusicSeekCallerRva() const noexcept
+    {
+        return engineSymbolRva("CAkVPLSrcCbxNode::SeekReturnSite");
+    }
+
+    // Resolves the RVA of the CRT _purecall handler (R6025), or kUnmeasured if absent.
+    std::uint32_t GameProfile::pureCallRva() const noexcept
+    {
+        return engineSymbolRva("_purecall");
+    }
+
     // Finds a patch site specification by its descriptive name.
     const PatchSite* GameProfile::patchSite(std::string_view name) const noexcept
     {
@@ -231,21 +264,22 @@ namespace crabe::domain {
     // Reads PE identity fields from a memory or file image byte buffer.
     std::optional<PeIdentity> readPeIdentity(std::span<const unsigned char> image) noexcept
     {
+        const std::span<const std::byte> imageBytes = std::as_bytes(image);
         if (!fits(image, kDosMagicOffset, kDosHeaderSize))
             return std::nullopt;
-        if (readU16(image, kDosMagicOffset) != kDosMagic)
+        if (crabe::shared::readU16LE(imageBytes, kDosMagicOffset) != kDosMagic)
             return std::nullopt;
 
-        const std::uint32_t lfanew = readU32(image, kLfanewOffset);
+        const std::uint32_t lfanew = crabe::shared::readU32LE(imageBytes, kLfanewOffset);
         const auto peOffset = static_cast<std::size_t>(lfanew);
 
         if (!fits(image, peOffset, kFileHeaderOffset + kFileHeaderSize))
             return std::nullopt;
-        if (readU32(image, peOffset) != kPeSignature)
+        if (crabe::shared::readU32LE(imageBytes, peOffset) != kPeSignature)
             return std::nullopt;
 
         const std::uint16_t sizeOfOptionalHeader =
-            readU16(image, peOffset + kSizeOfOptionalHeaderOffset);
+            crabe::shared::readU16LE(imageBytes, peOffset + kSizeOfOptionalHeaderOffset);
         if (sizeOfOptionalHeader < kOptionalHeaderNeeded)
             return std::nullopt;
 
@@ -253,14 +287,15 @@ namespace crabe::domain {
         if (!fits(image, optionalHeader, kOptionalHeaderNeeded))
             return std::nullopt;
 
-        const std::uint16_t optionalMagic = readU16(image, optionalHeader + kOptionalMagicOffset);
+        const std::uint16_t optionalMagic =
+            crabe::shared::readU16LE(imageBytes, optionalHeader + kOptionalMagicOffset);
         if (optionalMagic != kOptionalMagicPe32 && optionalMagic != kOptionalMagicPe32Plus)
             return std::nullopt;
 
         PeIdentity identity;
-        identity.timeDateStamp = readU32(image, peOffset + kTimeDateStampOffset);
-        identity.sizeOfImage = readU32(image, optionalHeader + kSizeOfImageOffset);
-        identity.checkSum = readU32(image, optionalHeader + kCheckSumOffset);
+        identity.timeDateStamp = crabe::shared::readU32LE(imageBytes, peOffset + kTimeDateStampOffset);
+        identity.sizeOfImage = crabe::shared::readU32LE(imageBytes, optionalHeader + kSizeOfImageOffset);
+        identity.checkSum = crabe::shared::readU32LE(imageBytes, optionalHeader + kCheckSumOffset);
         return identity;
     }
 

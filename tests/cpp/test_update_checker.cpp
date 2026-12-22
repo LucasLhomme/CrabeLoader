@@ -4,22 +4,16 @@
 #include <string_view>
 #include <utility>
 
-#include "application/update_checker.hpp"
-#include "domain/config.hpp"
-#include "domain/update_check.hpp"
+#include "application/updates/update_checker.hpp"
+#include "domain/runtime/config.hpp"
+#include "domain/runtime/update_check.hpp"
 
+#include "test_harness.hpp"
 namespace {
 
 using namespace crabe;
 
-/// Asserts that a boolean condition is satisfied or exits immediately.
-void require(bool condition, const char* message)
-{
-    if (!condition) {
-        std::cerr << "[FAIL] " << message << std::endl;
-        std::exit(1);
-    }
-}
+using crabe::testing::require;
 
 class FakeSource final : public domain::IReleaseSource {
 public:

@@ -41,11 +41,11 @@ flowchart TD
 ## 2. Spawning Objects and Vehicles
 
 ### 2.1. Spawning via the Toy Box Placer
-In the Toy Box or Toy Box Hub, use `Game.SpawnItem` or `Game.SpawnItemMany`:
+In the Toy Box or Toy Box Hub, use `Game.SpawnItemMany`, `Game.SpawnItemAt`, or `Game.SpawnByFile`:
 
 ```lua
--- Spawns 1 standard vehicle or prop in front of Player 1
-Game.SpawnItem("Vehicle_Landspeeder")
+-- Spawns 1 standard prop or enemy in front of Player 1
+Game.SpawnItemMany("INV_NPC_TCW_BattleDroid_Blaster", 1)
 
 -- Spawns multiple enemies or objects at once
 local count = Game.SpawnItemMany("INV_NPC_TCW_BattleDroid_Blaster", 5)
@@ -55,11 +55,11 @@ print(string.format("Spawned %d battle droids!", count))
 Game.SpawnItemAt("Toy_CinderellaCoach", 25.0, 10.0, -15.0)
 ```
 
-### 2.2. Spawning Vehicles Directly
-To summon a driveable vehicle right next to the player:
+### 2.2. Summoning Vehicles
+To summon a driveable vehicle using the engine vehicle summoner:
 
 ```lua
-Game.SpawnVehicle("Vehicle_GrievousWheelBike")
+Game.SummonVehicle("Vehicle_GrievousWheelBike")
 ```
 
 ---
@@ -126,7 +126,7 @@ To inspect available toys and tools in the current world context:
 
 ```lua
 -- List all classic category items
-local items = Game.ListInventory("MCAT_Classic")
+local items = Game.GetInventoryItems("MCAT_Classic")
 for i, item in ipairs(items) do
     print(string.format("[%d] %s", i, item))
 end

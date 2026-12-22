@@ -100,8 +100,7 @@ We follow a structured GitFlow-inspired model:
 
 Every non-vendored, non-generated file under `src/` and `include/` opens with this
 header, and `python tools/check_headers.py` fails the build if one is missing,
-malformed, or says nothing (the multiplayer subsystem is excluded for now, see
-`DEFERRED_DIRS` in the script):
+malformed, or says nothing:
 
 ```cpp
 /*
@@ -129,13 +128,13 @@ Good, because none of it can be read off the code:
 ```cpp
 ** Discovers mods, filters by profile, assigns ids, resolves order, then runs each chunk.
 ** Mod names come from unpacked archives, so both Lua chunks are constants fed values as arguments.
-** Decides no order itself -- the rules are in src/domain/dependency_resolver.cpp.
+** Decides no order itself -- the rules are in src/domain/mods/dependency_resolver.cpp.
 ```
 
 Line 3 is the one people skip and the one that saves the most time; prefer naming
 the file that owns the adjacent concern. Where a file encodes reverse-engineering
 knowledge, line 2 carries the empirical fact rather than restating the mechanism —
-`src/infrastructure/lua_symbols.cpp` is the model.
+`src/infrastructure/scripting/lua_symbols.cpp` is the model.
 
 Three *physical* lines, each at most 100 characters including the `** ` prefix.
 A wrapping brief cannot be told from a four-line one by a script, so the line is
@@ -174,6 +173,7 @@ Do not put comments inside a function body.
    * Direct3D 11 API calls are **only** permitted on the render thread inside `RenderHook::hkPresent`.
    * Lua VM calls are **only** permitted on the engine script thread inside `Loader::runTicks`.
    * Never invoke the Lua VM directly from `Present` — use the decoupled `DrawBuffer` command pipeline.
+5. **Static analysis:** `python scripts/lint.py [paths...]` runs clang-tidy with the repo's [`.clang-tidy`](.clang-tidy) (bugs, modernize, RAII, `explicit`/`override`, cognitive complexity > 25). It needs Visual Studio's *C++ CMake tools* and a clang-tidy (VS's *C++ Clang tools* component, or LLVM on `PATH`); the first run configures `build/lint` (a few minutes), `--no-configure` reuses it.
 
 ### Lua Runtime & Embedded API (`src/api/`)
 
@@ -203,6 +203,7 @@ Before submitting your PR, ensure:
 - [ ] Target branch is set to **`dev`** (not `main`).
 - [ ] Code builds without warnings under MSVC (`/W4` or equivalent).
 - [ ] No raw `new`/`delete` or unmanaged Win32 memory handles.
+- [ ] `python scripts/lint.py <the files you touched>` adds no new finding.
 - [ ] If `src/api/` was edited, `python tools/embed_api.py` was executed and `embedded_api.hpp` was updated.
 - [ ] `python tools/check_headers.py` passes, and any file you created carries the header.
 - [ ] Commits follow Conventional Commits formatting (`feat:`, `fix:`, `refactor:`, `docs:`, `chore:`).

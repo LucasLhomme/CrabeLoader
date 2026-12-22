@@ -2,12 +2,47 @@
 -- File description:
 -- The engine's own figure registry (Gateway), still complete in the PC build: primitives only.
 -- A tag added here is a figure the game sees as if a reader had reported it, under its own UID.
--- Reference: docs/guides/portal.md.
+-- Keeps skill bit encoding local so no external portal helper is required.
 --
 -- Authors: @LucasLhomme
 
 Crabe = Crabe or {}
 Crabe.Gateway = Crabe.Gateway or {}
+
+-- Set skill bit numbers ({ n, ... }) from the tag's 8 skill bytes in hex.
+-- Bit n is byte[n / 8] & (1 << (n % 8)), the layout the engine and the figure share.
+local function decodeSkillBits(hex)
+    local bits = {}
+    for i = 0, 7 do
+        local byte = tonumber(string.sub(hex, i * 2 + 1, i * 2 + 2), 16) or 0
+        for b = 0, 7 do
+            if math.floor(byte / 2 ^ b) % 2 == 1 then
+                bits[#bits + 1] = i * 8 + b
+            end
+        end
+    end
+    return bits
+end
+
+-- The tag's 8 skill bytes in hex from set skill bit numbers ({ n, ... }).
+-- Numbers outside 0..63 are ignored.
+local function encodeSkillBits(bits)
+    local bytes = { 0, 0, 0, 0, 0, 0, 0, 0 }
+    for _, n in ipairs(bits or {}) do
+        if n >= 0 and n < 64 then
+            local i = math.floor(n / 8) + 1
+            local mask = 2 ^ (n % 8)
+            if math.floor(bytes[i] / mask) % 2 == 0 then
+                bytes[i] = bytes[i] + mask
+            end
+        end
+    end
+    local hex = {}
+    for i = 1, 8 do
+        hex[i] = string.format("%02x", bytes[i])
+    end
+    return table.concat(hex)
+end
 
 -- True when this build carries the bridge to the engine's registry.
 -- Without it, every other Crabe.Gateway call fails and returns false or nil.
@@ -39,7 +74,7 @@ function Crabe.Gateway.addTag(uid, characterId, antenna, options)
         return false
     end
     options = options or {}
-    local bits = options.skillBits and Crabe.Portal.encodeSkillBits(options.skillBits) or nil
+    local bits = options.skillBits and encodeSkillBits(options.skillBits) or nil
     return Crabe._gatewayAddTag(uid, characterId or 0, antenna or 0, options.watch == true,
         options.experience or 0, options.level or 0, options.lastPlayed or 0, options.actionFlags or 0,
         options.owner or 0, bits)
@@ -67,7 +102,7 @@ function Crabe.Gateway.update()
             break
         end
         if field == "progression" then
-            value = Crabe.Portal.decodeSkillBits(value or "")
+            value = decodeSkillBits(value or "")
         end
         Crabe.Events.emit("gatewayTagWrite", uid, field, value)
     end

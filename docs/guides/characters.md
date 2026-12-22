@@ -103,18 +103,25 @@ Disney Infinity figurines occupy specific SKU ranges based on release era:
 | **Disney Infinity 1.0** | `1000001` – `1000038` | Jack Sparrow, Sulley, Mr. Incredible |
 | **Disney Infinity 2.0** | `1000100` – `1000140` | Iron Man, Thor, Spider-Man, Maleficent |
 | **Disney Infinity 3.0** | `1000200` – `1000339` | Ahsoka, Anakin, Luke, Hulkbuster, Rey |
-| **Community Mods (Safe Range)** | `2000000`+ | Custom characters created by players |
+| **Community Mods (Safe Range)** | `1000340` – `1000999` | Custom characters allocated by CrabeLoader |
 
-When using `Crabe.VirtualReader.exposeCharacter()`, if you do not specify a `sku_id`, CrabeLoader automatically assigns a free ID from the safe range `2000000`+, avoiding conflicts with vanilla figurines.
+When using `Crabe.VirtualReader.exposeCharacter()`, if you do not specify a `sku_id`, CrabeLoader automatically assigns a free ID from `1000340`–`1000999`, avoiding conflicts with vanilla figurines.
+
+To ensure the engine recognizes dynamically registered custom character SKUs as avatar figures, CrabeLoader hooks `GetIGPType` (`0x9AB7B0`) and returns the avatar classification (`12`) for SKUs registered at load time while delegating all other IDs to the original function. This behavior is enabled by default and can be toggled in `Crabe/crabe.toml`:
+
+```toml
+[fixes]
+igp_custom_skus = true
+```
 
 ---
 
 ## 6. How Character Swapping Works in Mods
 
-In mod menus such as **CrabeMenu**, characters can be spawned or swapped using two engine routes:
+In Lua mods and mod menus such as **CrabeMenu**, use **`Game.SetCharacter(sku, method, playerId)`** (`src/api/11_avatar.lua`):
 
-1. **`loadout` Route (Recommended):** Calls the game's internal `Game.SetPlayerCharacter(playerId, skuId)` or `Avatar_ChangeAvatar(skuId)`. This cleans up active buffs, reloads the weapon loadout, and rebuilds the skill tree properly.
-2. **`legacy` Route:** Directly invokes the low-level actor spawn routines `Player_SpawnAvatar(name, x, y, z)`. Used when spawning AI companions or boss entities.
+1. **`loadout` route (default / recommended):** Swaps the character cleanly through the loadout/avatar path, reloading weapons and skill tree progression.
+2. **`legacy` route:** Invokes the legacy avatar swap routine directly when needed for alternate workflows.
 
 ---
 

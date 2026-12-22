@@ -177,20 +177,28 @@ function Crabe.VirtualReader.addCharacter(entry)
     return row
 end
 
--- Returns the SKU id allocated for the specified character name.
-function Crabe.VirtualReader.skuForName(name)
+-- Looks up an already-registered SKU id for name (case-insensitive) without allocating one.
+-- Returns nil when name is not registered in Crabe.VirtualReader._skus.
+function Crabe.VirtualReader.findSkuForName(name)
     local skus = Crabe.VirtualReader._skus
-    if skus then
-        if skus[name] then return skus[name] end
-        if type(name) == "string" then
-            local lowerName = string.lower(name)
-            for k, v in pairs(skus) do
-                if type(k) == "string" and string.lower(k) == lowerName then
-                    return v
-                end
+    if not skus or name == nil then return nil end
+    if skus[name] then return skus[name] end
+    if type(name) == "string" then
+        local lowerName = string.lower(name)
+        for k, v in pairs(skus) do
+            if type(k) == "string" and string.lower(k) == lowerName then
+                return v
             end
         end
     end
+    return nil
+end
+
+-- Returns the SKU id for name, allocating and registering one in the modding range if absent.
+-- Use findSkuForName(name) when you only want to query already-registered names.
+function Crabe.VirtualReader.skuForName(name)
+    local existing = Crabe.VirtualReader.findSkuForName(name)
+    if existing then return existing end
     if type(name) == "string" and name ~= "" then
         local sku = nil
         if type(Crabe._allocateSku) == "function" then

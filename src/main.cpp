@@ -8,30 +8,36 @@
 ** Authors: @LucasLhomme
 */
 
-#include "infrastructure/proxy.hpp"
+#include "infrastructure/runtime/proxy.hpp"
 #include <windows.h>
+#include <array>
 #include <filesystem>
+#include <format>
 #include <mutex>
 #include <thread>
 #include <string>
 #include "shared/logger.hpp"
 #include "shared/build_info.hpp"
 #include "shared/version.hpp"
-#include "application/loader.hpp"
-#include "application/plugin_api.hpp"
+#include "application/loader/loader.hpp"
+#include "application/plugins/plugin_api.hpp"
+#include "domain/runtime/config.hpp"
 #include "domain/game_profile.hpp"
-#include "infrastructure/asi_loader.hpp"
-#include "infrastructure/crash_reporter.hpp"
-#include "infrastructure/engine_resolution.hpp"
-#include "infrastructure/entry_point_hook.hpp"
-#include "infrastructure/loader_instance.hpp"
-#include "presentation/render_hook.hpp"
+#include "infrastructure/runtime/asi_loader.hpp"
+#include "infrastructure/diagnostics/crash_reporter.hpp"
+#include "infrastructure/engine/engine_resolution.hpp"
+#include "infrastructure/hooking/entry_point_hook.hpp"
+#include "infrastructure/hooking/hook_registry.hpp"
+#include "infrastructure/runtime/loader_instance.hpp"
+#include "infrastructure/vfs/vfs_hook.hpp"
+#include "infrastructure/vfs/vfs_override_manager.hpp"
+#include "presentation/render/render_hook.hpp"
 
 namespace {
     // Returns the folder of the game's executable, or the current folder if Windows cannot name it.
     std::filesystem::path executableDirectory() {
         std::wstring path(MAX_PATH, L'\0');
-        for (;;) {
+        while (true) {
             const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
             if (length == 0)
                 return std::filesystem::current_path();
@@ -82,6 +88,41 @@ namespace {
     bool g_asiOnScriptThread = false;
     std::filesystem::path g_gameRoot;
     std::once_flag g_asiOnce;
+    std::once_flag g_vfsOnce;
+}
+
+// Reserves the core Lua hook targets in HookRegistry before any .asi plugin can run.
+void reserveCoreLuaHooks() {
+    const crabe::domain::GameProfile* profile = crabe::domain::activeProfile();
+    if (!profile) {
+        crabe::shared::Logger::getInstance().debug(
+            "HookRegistry: no active game profile; core Lua hook targets will be claimed at LuaCall init.");
+        return;
+    }
+
+    const auto base = reinterpret_cast<std::uintptr_t>(GetModuleHandleW(nullptr));
+    if (!base)
+        return;
+
+    constexpr std::array<std::string_view, 3> kReservedLuaSymbols = {
+        "luaL_loadfile",
+        "luaL_loadbuffer",
+        "lua_pcall",
+    };
+
+    crabe::infrastructure::HookRegistry& registry = crabe::infrastructure::coreRegistry();
+    for (const std::string_view symbol : kReservedLuaSymbols) {
+        const std::uint32_t rva = profile->luaSymbolRva(symbol);
+        if (rva == crabe::domain::kUnmeasured) {
+            crabe::shared::Logger::getInstance().warning(
+                "HookRegistry: profile '{}' has no measured RVA for '{}'; cannot reserve it before ASI startup.",
+                profile->id, symbol);
+            continue;
+        }
+        registry.reserveAddress(crabe::infrastructure::kLuaCoreOwner,
+                                std::format("LuaCall::{}", symbol),
+                                base + rva);
+    }
 }
 
 // Loads the .asi plugins of the folder holding the game's executable, then hands the plugin API to each
@@ -95,11 +136,28 @@ void loadAsiPlugins() {
     });
 }
 
+// Indexes VFS mod overrides and installs Win32 file hooks once, outside the loader lock.
+void initEarlyVfs() {
+    std::call_once(g_vfsOnce, [] {
+        crabe::infrastructure::CrashReporter::pushBreadcrumb("main: early VFS init");
+        const std::filesystem::path root =
+            g_gameRoot.empty() ? executableDirectory() : g_gameRoot;
+        const crabe::domain::Config earlyConfig = crabe::domain::Config::peek(root);
+        crabe::infrastructure::VfsOverrideManager::get().initialize(root);
+        if (!crabe::infrastructure::VfsHook::get().initialize(earlyConfig.looseOverPacked())) {
+            crabe::shared::Logger::getInstance().warning(
+                "main: early VFS hook installation failed; Loader::initialize() will retry.");
+        }
+    });
+}
+
 // Called by the bootstrap dinput8.dll right after it loaded this file at the game's entry point, outside
-// the loader lock and before any game code: the .asi plugins load there and then, as they expect to.
+// the loader lock and before any game code: VFS hooks and .asi plugins start synchronously before game I/O.
 extern "C" __declspec(dllexport) void __cdecl CrabeLoaderBootstrap() {
-    if (!g_forwardOnly)
+    if (!g_forwardOnly) {
+        initEarlyVfs();
         loadAsiPlugins();
+    }
 }
 
 void initMain() {
@@ -107,6 +165,7 @@ void initMain() {
         crabe::infrastructure::ThreadRole::Script);
     crabe::infrastructure::CrashReporter::pushBreadcrumb("main: script thread started");
 
+    initEarlyVfs();
     initCrashReporting();
 
     if (g_asiOnScriptThread)
@@ -151,6 +210,7 @@ bool APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
             "CrabeLoader: crash reports and minidumps will be written to '{}'.", crashFolder);
 
         crabe::shared::Logger::getInstance().debug("CrabeLoader DLL loaded.");
+        reserveCoreLuaHooks();
         scheduleAsiPlugins(lpReserved != nullptr);
         std::thread(initMain).detach();
     }
@@ -162,7 +222,7 @@ bool APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
 
 int main()
 {
-    DllMain(GetModuleHandle(NULL), DLL_PROCESS_ATTACH, NULL);
+    DllMain(GetModuleHandle(nullptr), DLL_PROCESS_ATTACH, nullptr);
     crabe::shared::Logger::getInstance().info("CrabeLoader started.");
 
     return 0;
